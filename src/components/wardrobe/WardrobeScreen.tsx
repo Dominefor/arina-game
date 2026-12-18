@@ -1,6 +1,7 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {Check, Gem, PackageOpen, Sparkles} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
+import {pickNextCompliment} from '../../data/compliments';
 import {
   CATEGORY_LABELS,
   CHEST_COST,
@@ -58,6 +59,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
     item?: CatalogItem;
     bonusDiamonds: number;
   } | null>(null);
+  const [compliment, setCompliment] = useState<{id: number; text: string} | null>(null);
+  const complimentTimerRef = useRef<number | null>(null);
 
   const items = WARDROBE_CATALOG.filter((i) => i.category === activeCategory);
   const equippedId = state.avatar[activeCategory as keyof AvatarConfig];
@@ -66,6 +69,19 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
 
   const chestOpensToday = state.quests.chestOpensToday || 0;
   const chestsRemaining = Math.max(0, DAILY_CHEST_LIMIT - chestOpensToday);
+
+  const handleTapArina = () => {
+    audioEngine.playSfx('pet');
+    const text = pickNextCompliment();
+    const next = {id: Date.now(), text};
+    setCompliment(next);
+    if (complimentTimerRef.current) {
+      window.clearTimeout(complimentTimerRef.current);
+    }
+    complimentTimerRef.current = window.setTimeout(() => {
+      setCompliment((cur) => (cur?.id === next.id ? null : cur));
+    }, 4500);
+  };
 
   const handleChestClick = () => {
     if (state.diamonds < CHEST_COST || chestShaking || chestsRemaining <= 0) return;
@@ -91,9 +107,28 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
             </span>
           </div>
 
-          <div className="my-1 flex items-center justify-center">
+          {compliment && (
+            <div
+              key={compliment.id}
+              data-testid="wardrobe-compliment-bubble"
+              className="mt-1 mb-1 max-w-xs rounded-2xl border border-pink-300/45 bg-gradient-to-r from-pink-500/25 to-amber-400/20 px-3.5 py-2 text-center text-xs font-extrabold text-amber-100 shadow-lg animate-fade-in"
+            >
+              ✨ {compliment.text}
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="wardrobe-avatar-btn"
+            onClick={handleTapArina}
+            aria-label="Нажми на Арину для комплимента"
+            className="game-btn my-1 flex flex-col items-center justify-center rounded-3xl px-4 py-1 hover:bg-white/5 active:scale-95 transition cursor-pointer"
+          >
             <ArinaAvatar avatar={state.avatar} className="w-40 h-44" showPet />
-          </div>
+            <span className="mt-0.5 text-[10px] font-bold text-indigo-300/80">
+              Тапни по Арине ✨
+            </span>
+          </button>
 
           <div className="mt-1 text-center text-xs text-indigo-200">
             <span>{equippedOutfit?.name}</span>

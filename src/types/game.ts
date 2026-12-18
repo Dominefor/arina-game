@@ -31,6 +31,16 @@ export interface AvatarConfig {
   pet: string;
 }
 
+export type PetEffectKind =
+  | 'shield'
+  | 'combo'
+  | 'firefly'
+  | 'charge'
+  | 'dragon'
+  | 'damage'
+  | 'diamonds'
+  | 'crit';
+
 export interface CatalogItem {
   id: string;
   category: ItemCategory;
@@ -41,6 +51,8 @@ export interface CatalogItem {
   defaultOwned?: boolean;
   previewColors: [string, string];
   petBonus?: string;
+  petEffect?: PetEffectKind;
+  variant?: string;
 }
 
 export type MathOperation = '+' | '-' | '×' | '÷';

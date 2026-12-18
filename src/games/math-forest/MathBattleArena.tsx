@@ -51,6 +51,19 @@ interface MathBattleArenaProps {
 
 type HitFxKind = 'slash' | 'crit' | 'super' | 'block';
 
+const MAX_PLAYER_HP = 3;
+
+const PET_SHORT_BADGE: Record<string, string> = {
+  shield: '+1 🛡️',
+  combo: '+5 комбо',
+  firefly: '×2 ✨',
+  charge: 'заряд 3',
+  dragon: '+10 ⚔️',
+  damage: '+8 ⚔️',
+  diamonds: '+2 💎',
+  crit: '+15 крит',
+};
+
 export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   state,
   config,
@@ -60,7 +73,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const totalStages = config.waveCount;
   const petId = state.avatar.pet;
   const activePet = useMemo(() => getItemById(petId), [petId]);
-  const superMax = petId === 'pet_fire_fox' ? 3 : 4;
+  const petEffect = activePet?.petEffect || 'shield';
+  const superMax = petEffect === 'charge' ? 3 : 4;
 
   // Pick 30-pool monsters + final Boss from 15-pool
   const monsters = useMemo(
@@ -81,8 +95,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [stageIdx, setStageIdx] = useState(0);
   const [monsterHp, setMonsterHp] = useState(monsters[0]?.baseHp ?? 40);
   const [bossEnragedAnnounced, setBossEnragedAnnounced] = useState(false);
-  const [playerHp, setPlayerHp] = useState(5);
-  const [shieldCount, setShieldCount] = useState(petId === 'pet_fawn' ? 1 : 0);
+  const [playerHp, setPlayerHp] = useState(MAX_PLAYER_HP);
+  const [shieldCount, setShieldCount] = useState(petEffect === 'shield' ? 1 : 0);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [superCharge, setSuperCharge] = useState(0);
@@ -135,10 +149,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }
   }, [isBossStage, phase]);
 
-  // Spawn Golden Firefly periodically (Bee pet doubles frequency)
+  // Spawn Golden Firefly periodically (firefly pets double frequency)
   useEffect(() => {
     if (phase !== 'combat' || hintModal || helpOpen || turnCounter === 0) return;
-    const intervalTurns = petId === 'pet_bee' ? 2 : 4;
+    const intervalTurns = petEffect === 'firefly' ? 2 : 4;
     if (turnCounter % intervalTurns === 0) {
       const id = Date.now();
       setFirefly({
@@ -151,7 +165,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       }, 4500);
       return () => window.clearTimeout(timer);
     }
-  }, [turnCounter, phase, hintModal, helpOpen, petId]);
+  }, [turnCounter, phase, hintModal, helpOpen, petEffect]);
 
   // Extreme mode 12s timer
   useEffect(() => {
@@ -244,7 +258,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     if (isBossStage) earnedHere += 1;
     if (defeated) {
       if (isBossStage) {
-        earnedHere += (config.bossDoubleReward ? 8 : 4) + (petId === 'pet_cube_cat' ? 2 : 0);
+        const bonusFromPet = petEffect === 'combo' || petEffect === 'diamonds' ? 2 : 0;
+        earnedHere += (config.bossDoubleReward ? 8 : 4) + bonusFromPet;
       } else {
         earnedHere += config.bossDoubleReward ? 2 : 1;
       }
@@ -300,9 +315,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           if (nextMonster.isBoss) {
             window.setTimeout(() => {
               audioEngine.playSfx('bossRoar');
-              if (petId === 'pet_dragon') {
-                setPlayerHp((hp) => Math.min(5, hp + 1));
-                showPopup('Дракончик лечит: +1 ❤️!', '#34d399');
+              if (petEffect === 'dragon') {
+                setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
+                showPopup(`${activePet?.name || 'Питомец'} лечит: +1 ❤️!`, '#34d399');
               } else {
                 showPopup(`БОСС: ${nextMonster.name}!`, '#fb7185');
               }
@@ -327,7 +342,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     actionLockRef.current = true;
     setSuperCharge(0);
     audioEngine.playSfx('superStrike', streak);
-    const dmg = 110 + (petId === 'pet_dragon' ? 10 : 0);
+    const dmg = 110 + (petEffect === 'dragon' ? 10 : petEffect === 'damage' ? 8 : 0);
     applyDamageToCurrentEnemy(dmg, {
       isCrit: false,
       isSuper: true,
@@ -368,12 +383,14 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       if (currentProblem.isRevanche) {
         setRevanchesWon((r) => r + 1);
-        setPlayerHp((hp) => Math.min(5, hp + 1));
+        setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
       }
 
       const petBonusDmg =
-        (petId === 'pet_dragon' ? 10 : 0) +
-        (petId === 'pet_cube_cat' && nextStreak >= 2 ? 5 : 0);
+        (petEffect === 'dragon' ? 10 : 0) +
+        (petEffect === 'damage' ? 8 : 0) +
+        (petEffect === 'combo' && nextStreak >= 2 ? 5 : 0) +
+        (petEffect === 'crit' && isCrit ? 15 : 0);
       const dmg = (isCrit ? 55 : 35) + petBonusDmg;
 
       audioEngine.playSfx(isCrit ? 'crit' : 'hit', nextStreak);
@@ -517,11 +534,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           {/* Top Combat HUD Bar */}
           <div className="flex items-center justify-between gap-1.5 text-xs mb-2">
             <div className="flex items-center gap-1 shrink-0 rounded-xl bg-black/35 px-2 py-1">
-              <div className="flex items-center gap-0.5" aria-label={`Здоровье ${playerHp} из 5`}>
-                {[0, 1, 2, 3, 4].map((i) => (
+              <div
+                className="flex items-center gap-0.5"
+                data-testid="player-hearts"
+                aria-label={`Здоровье ${playerHp} из ${MAX_PLAYER_HP}`}
+              >
+                {[0, 1, 2].map((i) => (
                   <Heart
                     key={i}
-                    className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                    className={`w-4 h-4 ${
                       i < playerHp ? 'fill-rose-500 text-rose-400' : 'text-slate-600'
                     }`}
                   />
@@ -589,15 +610,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 whitespace-nowrap">
                   <PetSprite petId={activePet.id} className="w-4 h-4 shrink-0" />
                   <span>
-                    {petId === 'pet_fawn'
-                      ? 'Оленёнок · +1 🛡️'
-                      : petId === 'pet_cube_cat'
-                      ? 'Котик · +5 комбо'
-                      : petId === 'pet_bee'
-                      ? 'Пчёлка · ×2 ✨'
-                      : petId === 'pet_fire_fox'
-                      ? 'Лиса · заряд 3'
-                      : 'Дракон · +10 ⚔️'}
+                    {activePet.name.split(' ')[0]} · {PET_SHORT_BADGE[petEffect] || '+бонус'}
                   </span>
                 </div>
               )}

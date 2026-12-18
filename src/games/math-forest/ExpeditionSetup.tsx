@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Dices,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -36,6 +37,111 @@ const FORMAT_OPTIONS: Array<{id: QuestionFormat; label: string; example: string}
   {id: 'true-false', label: 'Правда / Ложь', example: '7 × 8 = 54'},
   {id: 'logic-life', label: 'Логика и жизнь', example: 'Задачи в 2–3 шага'},
 ];
+
+const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
+  switch (presetId) {
+    case 'sunny_warmup':
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#451a03" stroke="#f59e0b" strokeWidth="2" />
+          <circle cx="28" cy="24" r="10" fill="#fde047" />
+          <path d="M28 8 V12 M28 36 V40 M12 24 H16 M40 24 H44 M17 13 L20 16 M39 35 L36 32 M39 13 L36 16 M17 35 L20 32" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
+          <text x="28" y="47" textAnchor="middle" fill="#fef3c7" fontSize="11" fontWeight="900">+ −</text>
+        </svg>
+      );
+    case 'mul_hunt':
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#064e3b" stroke="#34d399" strokeWidth="2" />
+          <polygon points="28,8 42,24 28,44 14,24" fill="#34d399" stroke="#a7f3d0" strokeWidth="2" />
+          <path d="M22 20 L34 32 M34 20 L22 32" stroke="#022c22" strokeWidth="4" strokeLinecap="round" />
+          <circle cx="43" cy="14" r="3" fill="#fde047" />
+        </svg>
+      );
+    case 'div_mystery':
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#0c4a6e" stroke="#38bdf8" strokeWidth="2" />
+          <circle cx="28" cy="17" r="4.5" fill="#7dd3fc" />
+          <rect x="14" y="26" width="28" height="5" rx="2.5" fill="#e0f2fe" />
+          <circle cx="28" cy="39" r="4.5" fill="#7dd3fc" />
+          <circle cx="14" cy="15" r="2" fill="#fde047" />
+          <circle cx="43" cy="40" r="2" fill="#fde047" />
+        </svg>
+      );
+    case 'keen_eye':
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#2e1065" stroke="#a78bfa" strokeWidth="2" />
+          <path d="M10 28 Q28 11 46 28 Q28 45 10 28 Z" fill="#ddd6fe" stroke="#7c3aed" strokeWidth="2" />
+          <circle cx="28" cy="28" r="8" fill="#6d28d9" />
+          <circle cx="28" cy="28" r="3.5" fill="#fde047" />
+          <circle cx="31" cy="25" r="1.5" fill="#fff" />
+        </svg>
+      );
+    case 'night_deer_boss':
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#4c0519" stroke="#f472b6" strokeWidth="2" />
+          <path d="M19 20 L13 9 M17 15 L10 15 M37 20 L43 9 M39 15 L46 15" stroke="#f9a8d4" strokeWidth="2.5" strokeLinecap="round" />
+          <ellipse cx="28" cy="32" rx="11" ry="12" fill="#831843" stroke="#f472b6" strokeWidth="2" />
+          <circle cx="23" cy="31" r="2.6" fill="#fde047" />
+          <circle cx="33" cy="31" r="2.6" fill="#fde047" />
+          <polygon points="26,38 30,38 28,41" fill="#fbcfe8" />
+        </svg>
+      );
+    case 'logic_stories':
+    default:
+      return (
+        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#431407" stroke="#fb923c" strokeWidth="2" />
+          <rect x="13" y="13" width="30" height="30" rx="5" fill="#fef3c7" stroke="#d97706" strokeWidth="2" />
+          <line x1="19" y1="21" x2="37" y2="21" stroke="#b45309" strokeWidth="2.5" strokeLinecap="round" />
+          <line x1="19" y1="28" x2="33" y2="28" stroke="#b45309" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="36" cy="36" r="6" fill="#fb923c" stroke="#fff" strokeWidth="1.5" />
+          <text x="36" y="39" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="900">?</text>
+        </svg>
+      );
+  }
+};
+
+export function createRandomAdventureConfig(state: PlayerState): ExpeditionConfig {
+  const randomPreset =
+    EXPEDITION_PRESETS[Math.floor(Math.random() * EXPEDITION_PRESETS.length)];
+  const opPools: MathOperation[][] = [
+    ['×'],
+    ['÷'],
+    ['×', '÷'],
+    ['+', '-'],
+    ['+', '-', '×', '÷'],
+  ];
+  const formatPools: QuestionFormat[][] = [
+    ['classic', 'missing'],
+    ['classic', 'find-operator', 'true-false'],
+    ['logic-life'],
+    ['classic', 'missing', 'logic-life'],
+  ];
+  const waveChoices: Array<8 | 12 | 15> = [8, 12, 15];
+  const pickedOps = opPools[Math.floor(Math.random() * opPools.length)];
+  const pickedFormats = formatPools[Math.floor(Math.random() * formatPools.length)];
+  const pickedWaves = waveChoices[Math.floor(Math.random() * waveChoices.length)];
+  const smartTables = pickSmartTables(state.factStats);
+  const tables =
+    smartTables.length >= 4 ? smartTables : [2, 3, 4, 5, 6, 7, 8, 9];
+
+  return {
+    presetId: randomPreset.id,
+    title: 'Случайное приключение',
+    operations: pickedOps,
+    tables,
+    addSubRange: 100,
+    formats: pickedFormats,
+    answerMode: Math.random() < 0.35 ? 'mix' : 'crystals',
+    tempo: Math.random() < 0.4 ? 'cozy' : 'crit-bonus',
+    waveCount: pickedWaves,
+    bossDoubleReward: pickedWaves === 15,
+  };
+}
 
 export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   state,
@@ -116,7 +222,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             Кристальный Лес: Выбор похода
           </h1>
           <p className="text-xs sm:text-sm text-indigo-200">
-            Выбери готовую тропу в 1 тап или настрой свой заход
+            Выбери случайный поход, готовую тропу или настрой свой заход
           </p>
         </div>
         <button
@@ -130,6 +236,35 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
           В лагерь
         </button>
       </div>
+
+      {/* Prominent Top Random Adventure Button */}
+      <button
+        type="button"
+        data-testid="random-adventure-btn"
+        onClick={() => {
+          audioEngine.playSfx('portal');
+          onStart(createRandomAdventureConfig(state));
+        }}
+        className="game-btn w-full flex items-center justify-between gap-3 rounded-3xl border-2 border-amber-300/60 bg-gradient-to-r from-fuchsia-600 via-violet-600 to-amber-500 p-4 text-left shadow-[0_0_24px_rgba(244,114,182,0.35)] hover:brightness-110 active:scale-[0.98] transition"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-black/25 text-amber-200 border border-white/25">
+            <Dices className="w-7 h-7" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display text-base sm:text-lg font-black text-white">
+              Случайное приключение
+            </div>
+            <div className="text-xs font-bold text-amber-100/95">
+              Сюрприз: случайный биом, задания и босс!
+            </div>
+          </div>
+        </div>
+        <span className="shrink-0 inline-flex items-center gap-1 rounded-2xl bg-amber-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow">
+          <Play className="w-3.5 h-3.5 fill-current" />
+          Вперёд!
+        </span>
+      </button>
 
       {/* Active Pet Companion Perk */}
       {activePet && (
@@ -146,7 +281,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
         </div>
       )}
 
-      {/* 1-Tap Presets */}
+      {/* 1-Tap Presets with Custom Picture Icons */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {EXPEDITION_PRESETS.map((preset) => (
           <button
@@ -159,21 +294,24 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             }}
             className="game-btn group relative flex flex-col justify-between rounded-3xl border border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] p-4 text-left shadow-lg hover:border-emerald-400/60 active:scale-[0.98] transition"
           >
-            <div>
-              <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
-                <span className="font-extrabold" style={{color: preset.accentColor}}>
-                  {preset.badge}
-                </span>
-                <span className="text-indigo-300 tabular-nums">
-                  {preset.config.waveCount} этапов
-                </span>
+            <div className="flex items-start gap-3">
+              <ModePresetIcon presetId={preset.id} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                  <span className="font-extrabold truncate" style={{color: preset.accentColor}}>
+                    {preset.badge}
+                  </span>
+                  <span className="text-indigo-300 tabular-nums shrink-0">
+                    {preset.config.waveCount} этапов
+                  </span>
+                </div>
+                <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors leading-snug">
+                  {preset.title}
+                </div>
+                <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
+                  {preset.subtitle}
+                </p>
               </div>
-              <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors">
-                {preset.title}
-              </div>
-              <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
-                {preset.subtitle}
-              </p>
             </div>
 
             <div className="mt-3 flex items-center justify-between pt-2 border-t border-white/10">

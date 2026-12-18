@@ -20,10 +20,6 @@ export type SfxName =
 const SILENT_WAV =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
-function midiToFreq(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
-
 class AudioEngineImpl {
   private ctx: AudioContext | null = null;
   private unlocked = false;
@@ -34,10 +30,13 @@ class AudioEngineImpl {
     sfxVolume: 0.75,
   };
   private currentTrack: TrackId | null = null;
-  private missingAudioCache = new Set<string>();
+  private trackIndices: Record<TrackId, number> = {
+    hub: 0,
+    wardrobe: 0,
+    'math-forest': 0,
+    boss: 0,
+  };
   private htmlAudio: HTMLAudioElement | null = null;
-  private synthTimer: number | null = null;
-  private synthStep = 0;
   private isHidden = false;
   private initializedListeners = false;
   private noiseBuffer: AudioBuffer | null = null;
@@ -65,12 +64,13 @@ class AudioEngineImpl {
         this.pausePlayback();
       } else {
         this.isHidden = false;
+        this.resumeAudioContext();
         if (this.settings.musicEnabled && this.currentTrack) {
-          this.resumeAudioContext().then(() => {
-            if (!this.isHidden && this.settings.musicEnabled && this.currentTrack) {
-              this.startTrackInternal(this.currentTrack);
-            }
-          });
+          if (this.htmlAudio) {
+            this.htmlAudio.play().catch(() => {});
+          } else {
+            this.startTrackInternal(this.currentTrack);
+          }
         }
       }
     });
@@ -125,6 +125,13 @@ class AudioEngineImpl {
   public unlockAudio(): void {
     if (this.unlocked) {
       this.resumeAudioContext();
+      if (this.settings.musicEnabled && this.currentTrack && !this.isHidden) {
+        if (this.htmlAudio && this.htmlAudio.paused) {
+          this.htmlAudio.play().catch(() => {});
+        } else if (!this.htmlAudio) {
+          this.startTrackInternal(this.currentTrack);
+        }
+      }
       return;
     }
     const ctx = this.getContext();
@@ -153,7 +160,11 @@ class AudioEngineImpl {
     }
     this.unlocked = true;
     if (this.settings.musicEnabled && this.currentTrack && !this.isHidden) {
-      this.startTrackInternal(this.currentTrack);
+      if (this.htmlAudio) {
+        this.htmlAudio.play().catch(() => {});
+      } else {
+        this.startTrackInternal(this.currentTrack);
+      }
     }
   }
 
@@ -168,12 +179,19 @@ class AudioEngineImpl {
     if (!next.musicEnabled) {
       this.pausePlayback();
     } else if (!musicWasEnabled && this.currentTrack && !this.isHidden) {
-      this.startTrackInternal(this.currentTrack);
+      if (this.htmlAudio) {
+        this.htmlAudio.play().catch(() => {});
+      } else {
+        this.startTrackInternal(this.currentTrack);
+      }
     }
   }
 
   public playTrack(trackId: TrackId): void {
-    if (this.currentTrack === trackId && (this.htmlAudio || this.synthTimer !== null)) {
+    if (this.currentTrack === trackId && this.htmlAudio) {
+      if (this.settings.musicEnabled && !this.isHidden && this.htmlAudio.paused) {
+        this.htmlAudio.play().catch(() => {});
+      }
       return;
     }
     this.currentTrack = trackId;
@@ -189,46 +207,41 @@ class AudioEngineImpl {
         // Ignore
       }
     }
-    if (this.synthTimer !== null) {
-      window.clearInterval(this.synthTimer);
-      this.synthTimer = null;
-    }
     if (this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
     }
   }
 
-  private async startTrackInternal(trackId: TrackId): Promise<void> {
+  private startTrackInternal(trackId: TrackId): void {
     if (typeof window === 'undefined') return;
     const track = MUSIC_TRACKS[trackId];
-    if (!track) return;
+    if (!track || track.urls.length === 0) return;
 
     this.stopCurrentMusicNodes();
 
-    // Check if custom MP3 exists in public/audio/
-    if (!this.missingAudioCache.has(track.url)) {
-      try {
-        const res = await fetch(track.url, {method: 'HEAD'});
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('audio')) {
-          if (this.currentTrack !== trackId || !this.settings.musicEnabled || this.isHidden) return;
-          const audio = new Audio(track.url);
-          audio.loop = true;
-          audio.volume = this.settings.musicVolume;
-          this.htmlAudio = audio;
-          await audio.play();
-          return;
-        } else {
-          this.missingAudioCache.add(track.url);
+    const idx = this.trackIndices[trackId] % track.urls.length;
+    const url = track.urls[idx];
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.volume = Math.max(0, Math.min(1, this.settings.musicVolume));
+
+    if (track.urls.length === 1) {
+      audio.loop = true;
+    } else {
+      audio.loop = false;
+      audio.addEventListener('ended', () => {
+        if (this.htmlAudio !== audio) return;
+        this.trackIndices[trackId] = (idx + 1) % track.urls.length;
+        if (this.currentTrack === trackId && this.settings.musicEnabled && !this.isHidden) {
+          this.startTrackInternal(trackId);
         }
-      } catch {
-        this.missingAudioCache.add(track.url);
-      }
+      });
     }
 
-    // Seamless built-in procedural Web Audio synth fallback
-    if (this.currentTrack !== trackId || !this.settings.musicEnabled || this.isHidden) return;
-    this.startSynthLoop(trackId);
+    this.htmlAudio = audio;
+    audio.play().catch(() => {
+      // Browser autoplay blocked until first user tap; unlockAudio will play it
+    });
   }
 
   private stopCurrentMusicNodes(): void {
@@ -241,44 +254,6 @@ class AudioEngineImpl {
       }
       this.htmlAudio = null;
     }
-    if (this.synthTimer !== null) {
-      window.clearInterval(this.synthTimer);
-      this.synthTimer = null;
-    }
-  }
-
-  private startSynthLoop(trackId: TrackId): void {
-    const track = MUSIC_TRACKS[trackId];
-    const stepMs = Math.round((60 / track.bpm / 2) * 1000);
-    this.synthStep = 0;
-
-    const tick = () => {
-      if (!this.settings.musicEnabled || this.isHidden || this.currentTrack !== trackId) return;
-      const ctx = this.getContext();
-      if (!ctx || ctx.state !== 'running') return;
-
-      const midi = track.notes[this.synthStep % track.notes.length];
-      this.synthStep++;
-      if (midi <= 0) return;
-
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = track.wave;
-      osc.frequency.setValueAtTime(midiToFreq(midi), now);
-
-      const peak = Math.max(0.01, this.settings.musicVolume * (track.wave === 'square' || track.wave === 'sawtooth' ? 0.075 : 0.13));
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + (stepMs / 1000) * 0.9);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + stepMs / 1000);
-    };
-
-    this.synthTimer = window.setInterval(tick, stepMs);
   }
 
   public playSfx(name: SfxName, comboCount = 1): void {
@@ -369,21 +344,18 @@ class AudioEngineImpl {
         break;
       case 'hit': {
         const pitchBoost = Math.min(8, comboCount) * 32;
-        // Sword whoosh + meaty punch + bright crystal confirm
         playNoiseBurst(2200, 700, 0.11, 'bandpass', 0, 0.75);
         playTone(170, 58, 0.12, 'triangle', 0.015, 0.95);
         playTone(480 + pitchBoost, 760 + pitchBoost, 0.12, 'sine', 0.03, 0.75);
         break;
       }
       case 'crit':
-        // Crisp slash + metallic chime + sub punch
         playNoiseBurst(3400, 950, 0.15, 'highpass', 0, 0.8);
         playTone(190, 50, 0.16, 'sawtooth', 0.02, 0.65);
         playTone(659, 987, 0.14, 'triangle', 0.03, 0.85);
         playTone(987, 1318, 0.2, 'sine', 0.07, 0.95);
         break;
       case 'superStrike':
-        // Charge sweep + explosion thud + sparkling chord
         playNoiseBurst(600, 4200, 0.18, 'bandpass', 0, 0.85);
         playNoiseBurst(1600, 220, 0.28, 'lowpass', 0.12, 0.95);
         playTone(140, 38, 0.28, 'sawtooth', 0.12, 0.85);

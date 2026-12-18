@@ -53,7 +53,8 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
-              urlPattern: ({url}) => url.pathname.includes('/audio/'),
+              urlPattern: ({url}) =>
+                url.pathname.includes('/audio/') || url.pathname.endsWith('.mp3'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'arina-audio-cache',
