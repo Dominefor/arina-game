@@ -4,12 +4,14 @@ import {audioEngine} from '../../audio/AudioEngine';
 import {
   CATEGORY_LABELS,
   CHEST_COST,
+  DAILY_CHEST_LIMIT,
   WARDROBE_CATALOG,
   getItemById,
   rollLuckyChest,
 } from '../../data/wardrobeCatalog';
 import type {AvatarConfig, CatalogItem, ItemCategory, PlayerState} from '../../types/game';
 import {ArinaAvatar} from '../avatar/ArinaAvatar';
+import {CatalogItemIcon} from './CatalogItemIcon';
 
 interface WardrobeScreenProps {
   state: PlayerState;
@@ -20,12 +22,12 @@ interface WardrobeScreenProps {
 
 const ORDERED_CATEGORIES: ItemCategory[] = [
   'outfit',
+  'pet',
   'hairStyle',
   'hairColor',
   'headAccessory',
   'backItem',
   'weapon',
-  'pet',
   'faceExpr',
   'skinTone',
 ];
@@ -62,8 +64,11 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   const equippedOutfit = getItemById(state.avatar.outfit);
   const equippedPet = getItemById(state.avatar.pet);
 
+  const chestOpensToday = state.quests.chestOpensToday || 0;
+  const chestsRemaining = Math.max(0, DAILY_CHEST_LIMIT - chestOpensToday);
+
   const handleChestClick = () => {
-    if (state.diamonds < CHEST_COST || chestShaking) return;
+    if (state.diamonds < CHEST_COST || chestShaking || chestsRemaining <= 0) return;
     audioEngine.playSfx('chest');
     setChestShaking(true);
     window.setTimeout(() => {
@@ -93,11 +98,17 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
           <div className="mt-1 text-center text-xs text-indigo-200">
             <span>{equippedOutfit?.name}</span>
             <span aria-hidden="true"> · </span>
-            <span className="text-amber-300">{equippedPet?.name}</span>
+            <span className="text-amber-300 font-bold">{equippedPet?.name}</span>
           </div>
+
+          {equippedPet?.petBonus && (
+            <div className="mt-2 rounded-xl bg-amber-400/10 border border-amber-400/30 px-3 py-1.5 text-[11px] font-bold text-amber-200 text-center">
+              Бонус питомца: {equippedPet.petBonus}
+            </div>
+          )}
         </div>
 
-        {/* Lucky Chest Card */}
+        {/* Limited Daily Lucky Chest Card */}
         <div className="rounded-3xl border border-amber-400/30 bg-gradient-to-r from-[#2c214b] to-[#1f1c45] p-4 flex items-center justify-between gap-3 shadow-lg">
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -112,7 +123,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 Сундук Удачи
               </div>
               <div className="text-xs text-indigo-200">
-                Случайная вещь, крылья или питомец!
+                {chestsRemaining > 0
+                  ? `Осталось сегодня: ${chestsRemaining} из ${DAILY_CHEST_LIMIT}`
+                  : 'На сегодня лимит исчерпан — приходи завтра!'}
               </div>
             </div>
           </div>
@@ -120,12 +133,16 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
           <button
             type="button"
             onClick={handleChestClick}
-            disabled={state.diamonds < CHEST_COST || chestShaking}
+            disabled={state.diamonds < CHEST_COST || chestShaking || chestsRemaining <= 0}
             className="game-btn shrink-0 flex items-center gap-1.5 rounded-2xl bg-amber-400 px-3.5 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed active:scale-95 transition"
           >
-            <span>Открыть</span>
-            <Gem className="w-3.5 h-3.5" />
-            <span className="tabular-nums">{CHEST_COST}</span>
+            <span>{chestsRemaining > 0 ? 'Открыть' : 'Завтра'}</span>
+            {chestsRemaining > 0 && (
+              <>
+                <Gem className="w-3.5 h-3.5" />
+                <span className="tabular-nums">{CHEST_COST}</span>
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -191,12 +208,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 }`}
               >
                 <div className="w-full flex items-center justify-between gap-2 mb-2">
-                  <div
-                    className="h-9 w-9 rounded-xl border border-white/15 shrink-0"
-                    style={{
-                      background: `linear-gradient(135deg, ${item.previewColors[0]}, ${item.previewColors[1]})`,
-                    }}
-                  />
+                  <CatalogItemIcon item={item} className="w-11 h-11 shrink-0" />
+
                   {isEquipped ? (
                     <span className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-0.5 text-[11px] font-extrabold text-emerald-300">
                       <Check className="w-3 h-3" /> Надет
@@ -215,7 +228,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   )}
                 </div>
 
-                <div>
+                <div className="w-full">
                   <div className={`text-[11px] font-bold ${RARITY_STYLES[item.rarity]}`}>
                     {RARITY_LABELS[item.rarity]}
                   </div>
@@ -223,7 +236,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     {item.name}
                   </div>
                   <div className="text-[11px] text-indigo-200/80 mt-0.5 line-clamp-2">
-                    {item.description}
+                    {item.petBonus ? item.petBonus : item.description}
                   </div>
                 </div>
               </button>
@@ -253,14 +266,11 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   {chestReward.item.name}
                 </p>
                 <p className="mt-1 text-xs text-indigo-200">
-                  {chestReward.item.description}
+                  {chestReward.item.petBonus || chestReward.item.description}
                 </p>
-                <div
-                  className="mx-auto mt-4 h-14 w-14 rounded-2xl border-2 border-white/25"
-                  style={{
-                    background: `linear-gradient(135deg, ${chestReward.item.previewColors[0]}, ${chestReward.item.previewColors[1]})`,
-                  }}
-                />
+                <div className="mx-auto mt-4 flex justify-center">
+                  <CatalogItemIcon item={chestReward.item} className="w-20 h-20" />
+                </div>
               </>
             ) : (
               <p className="mt-2 text-base font-extrabold text-white">

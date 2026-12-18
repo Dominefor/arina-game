@@ -390,6 +390,7 @@ export const WARDROBE_CATALOG: CatalogItem[] = [
     category: 'pet',
     name: 'Маленький Оленёнок',
     description: 'Пятнистый хранитель костра',
+    petBonus: '+1 Щит в начале каждого боя',
     price: 0,
     rarity: 'common',
     defaultOwned: true,
@@ -400,6 +401,7 @@ export const WARDROBE_CATALOG: CatalogItem[] = [
     category: 'pet',
     name: 'Кубический Котик',
     description: 'Мурлычет и прыгает по пикселям',
+    petBonus: '+5 к урону комбо и +2 💎 за босса',
     price: 25,
     rarity: 'rare',
     previewColors: ['#f9a8d4', '#f472b6'],
@@ -409,6 +411,7 @@ export const WARDROBE_CATALOG: CatalogItem[] = [
     category: 'pet',
     name: 'Волшебная Пчёлка',
     description: 'Жужжит над поляной и приносит удачу',
+    petBonus: 'Золотые светлячки прилетают в 2 раза чаще',
     price: 22,
     rarity: 'rare',
     previewColors: ['#fde047', '#451a03'],
@@ -418,6 +421,7 @@ export const WARDROBE_CATALOG: CatalogItem[] = [
     category: 'pet',
     name: 'Лисичка-огонёк',
     description: 'Пушистый хвостик светится в темноте',
+    petBonus: 'Супер-удар заряжается за 3 ответа вместо 4',
     price: 36,
     rarity: 'epic',
     previewColors: ['#fb923c', '#ea580c'],
@@ -427,6 +431,7 @@ export const WARDROBE_CATALOG: CatalogItem[] = [
     category: 'pet',
     name: 'Светлячок-дракончик',
     description: 'Редкий питомец из Кристального замка',
+    petBonus: '+10 урона ко всем атакам и +1 ❤️ при входе к боссу',
     price: 55,
     rarity: 'legendary',
     previewColors: ['#34d399', '#818cf8'],
@@ -454,6 +459,7 @@ export function getItemById(id: string): CatalogItem | undefined {
 }
 
 export const CHEST_COST = 20;
+export const DAILY_CHEST_LIMIT = 2;
 
 export function rollLuckyChest(ownedItems: string[], rng: () => number = Math.random): {
   type: 'item' | 'diamonds';
@@ -462,7 +468,7 @@ export function rollLuckyChest(ownedItems: string[], rng: () => number = Math.ra
 } {
   const locked = WARDROBE_CATALOG.filter((item) => !ownedItems.includes(item.id) && item.price > 0);
   if (locked.length === 0) {
-    return {type: 'diamonds', bonusDiamonds: 35};
+    return {type: 'diamonds', bonusDiamonds: 25};
   }
   const index = Math.floor(rng() * locked.length);
   return {type: 'item', item: locked[index], bonusDiamonds: 0};

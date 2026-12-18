@@ -7,8 +7,10 @@ import {
   Settings,
   Shirt,
   Swords,
+  Sun,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {audioEngine} from './audio/AudioEngine';
 import {ArinaAvatar} from './components/avatar/ArinaAvatar';
@@ -17,10 +19,10 @@ import {ParentDashboard} from './components/parent/ParentDashboard';
 import {PWAInstallBanner} from './components/pwa/PWAInstallBanner';
 import {QuestsScreen} from './components/quests/QuestsScreen';
 import {WardrobeScreen} from './components/wardrobe/WardrobeScreen';
-import {CHEST_COST} from './data/wardrobeCatalog';
+import {CHEST_COST, DAILY_CHEST_LIMIT} from './data/wardrobeCatalog';
 import {ExpeditionSetup} from './games/math-forest/ExpeditionSetup';
 import {type BattleResultSummary, MathBattleArena} from './games/math-forest/MathBattleArena';
-import {CAMPFIRE_CALENDAR, applyQuestEvent} from './quests/questGenerator';
+import {CAMPFIRE_CALENDAR, applyQuestEvent, getLocalDateKey} from './quests/questGenerator';
 import {hashOutfit, loadPlayerState, savePlayerState} from './state/storage';
 import type {CatalogItem, ExpeditionConfig, ItemCategory, PlayerState, ScreenId} from './types/game';
 
@@ -44,6 +46,7 @@ export default function App() {
 
   const [activeConfig, setActiveConfig] = useState<ExpeditionConfig | null>(null);
   const [battleSummary, setBattleSummary] = useState<BattleResultSummary | null>(null);
+  const [nightsInfoOpen, setNightsInfoOpen] = useState(false);
 
   // Sync audio settings & screen state attribute
   useEffect(() => {
@@ -136,8 +139,16 @@ export default function App() {
 
   const handleOpenChest = (reward: {item?: CatalogItem; bonusDiamonds: number}) => {
     setState((prev) => {
-      if (prev.diamonds < CHEST_COST) return prev;
+      const todayKey = getLocalDateKey();
+      const openedToday =
+        prev.quests.chestLastDate === todayKey ? prev.quests.chestOpensToday || 0 : 0;
+      if (prev.diamonds < CHEST_COST || openedToday >= DAILY_CHEST_LIMIT) return prev;
       const nextDiamonds = prev.diamonds - CHEST_COST + reward.bonusDiamonds;
+      const nextQuests = {
+        ...prev.quests,
+        chestOpensToday: openedToday + 1,
+        chestLastDate: todayKey,
+      };
       if (reward.item) {
         const nextAvatar = {...prev.avatar, [reward.item.category]: reward.item.id};
         return {
@@ -146,11 +157,13 @@ export default function App() {
           ownedItems: Array.from(new Set([...prev.ownedItems, reward.item.id])),
           avatar: nextAvatar,
           outfitChangedSinceLastBattle: true,
+          quests: nextQuests,
         };
       }
       return {
         ...prev,
         diamonds: nextDiamonds,
+        quests: nextQuests,
       };
     });
   };
@@ -247,12 +260,17 @@ export default function App() {
       }
 
       const nextNights = summary.won ? prev.nightsSurvived + 1 : prev.nightsSurvived;
+      let milestoneBonus = 0;
+      if (summary.won && nextNights > prev.nightsSurvived) {
+        if (nextNights === 99) milestoneBonus = 150;
+        else if (MILESTONE_NIGHTS.has(nextNights)) milestoneBonus = 10;
+      }
 
       return {
         ...prev,
         nightsSurvived: nextNights,
         campfireWarmth: Math.min(100, prev.campfireWarmth + (summary.won ? 20 : 5)),
-        diamonds: prev.diamonds + summary.diamondsEarned,
+        diamonds: prev.diamonds + summary.diamondsEarned + milestoneBonus,
         wood: prev.wood + summary.woodEarned,
         lastBattleOutfitHash: hashOutfit(prev.avatar),
         outfitChangedSinceLastBattle: false,
@@ -339,10 +357,26 @@ export default function App() {
             <Gem className="w-3.5 h-3.5" />
             <span data-testid="hud-diamonds">{state.diamonds}</span>
           </div>
-          <div className="flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-orange-400/25 px-2.5 py-1.5 text-orange-300">
-            <Flame className="w-3.5 h-3.5" />
-            <span data-testid="hud-nights">Ночь {state.nightsSurvived}/99</span>
-          </div>
+          <button
+            type="button"
+            data-testid="nights-info-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setNightsInfoOpen(true);
+            }}
+            className="game-btn flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-orange-400/35 px-2.5 py-1.5 text-orange-300 hover:bg-indigo-900"
+          >
+            {state.nightsSurvived >= 99 ? (
+              <Sun className="w-3.5 h-3.5 text-amber-300" />
+            ) : (
+              <Flame className="w-3.5 h-3.5" />
+            )}
+            <span data-testid="hud-nights">
+              {state.nightsSurvived >= 99
+                ? `Ночь ${state.nightsSurvived} ☀️`
+                : `Ночь ${state.nightsSurvived}/99`}
+            </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -381,6 +415,7 @@ export default function App() {
               hasUnclaimedQuests={hasUnclaimedQuests}
               onNavigate={navigateTo}
               onStokeCampfire={handleStokeCampfire}
+              onOpenNightsInfo={() => setNightsInfoOpen(true)}
             />
           </div>
         )}
@@ -446,7 +481,9 @@ export default function App() {
 
             {battleSummary.won && MILESTONE_NIGHTS.has(state.nightsSurvived) && (
               <div className="rounded-2xl border border-amber-300/50 bg-amber-400/15 p-2.5 text-xs font-black text-amber-200">
-                Юбилейная Ночь {state.nightsSurvived}! Костёр сияет ярче!
+                {state.nightsSurvived === 99
+                  ? 'ВЕЛИКИЙ РАССВЕТ! Ночь 99 пройдена! Бонус +150 💎 и титул «Хранительница Рассвета»!'
+                  : `Юбилейная Ночь ${state.nightsSurvived}! Бонус костра +10 💎!`}
               </div>
             )}
 
@@ -499,6 +536,71 @@ export default function App() {
                 Ещё разок!
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 99 Nights Lore & Progress Modal */}
+      {nightsInfoOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Тайна 99 Ночей"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-orange-400/40 bg-[#1a1640] p-5 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flame className="w-5 h-5 text-orange-400" />
+                <h2 className="font-display text-lg font-black text-amber-300">
+                  Тайна 99 Ночей
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNightsInfoOpen(false)}
+                aria-label="Закрыть"
+                className="rounded-xl p-1 text-indigo-200 hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-indigo-950/90 p-3 text-center">
+              <div className="text-xs text-indigo-300">Твой прогресс у костра</div>
+              <div className="mt-1 font-display text-2xl font-black text-white tabular-nums">
+                {state.nightsSurvived >= 99
+                  ? `Ночь ${state.nightsSurvived} · Рассвет настал!`
+                  : `Ночь ${state.nightsSurvived} из 99`}
+              </div>
+              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
+                <div
+                  className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-400 transition-all"
+                  style={{width: `${Math.min(100, Math.round((state.nightsSurvived / 99) * 100))}%`}}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs text-indigo-100 leading-relaxed">
+              <div className="rounded-2xl bg-indigo-950/70 p-2.5">
+                <strong className="text-amber-300">1 победа = +1 Ночь:</strong> Каждая пройденная экспедиция помогает пережить ещё одну ночь в лесу.
+              </div>
+              <div className="rounded-2xl bg-indigo-950/70 p-2.5">
+                <strong className="text-orange-300">Юбилейные вехи (5, 10, 25, 50, 75):</strong> На этих ночах костёр вспыхивает с новой силой и дарит +10 💎!
+              </div>
+              <div className="rounded-2xl bg-gradient-to-r from-amber-500/20 to-rose-500/20 border border-amber-400/35 p-2.5">
+                <strong className="text-emerald-300">Что будет на 99 Ночи?</strong><br />
+                Рассеется Тень Леса и наступит <strong>Великий Рассвет</strong>! Арина получит титул <strong>«Хранительница Рассвета»</strong> и сундук с <strong>+150 💎</strong>, а дальше откроются бесконечные Ночи Легенд (100+).
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setNightsInfoOpen(false)}
+              className="game-btn w-full rounded-2xl bg-amber-400 py-2.5 text-sm font-black text-slate-950"
+            >
+              К костру!
+            </button>
           </div>
         </div>
       )}

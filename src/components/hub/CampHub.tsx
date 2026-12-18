@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Flame, Lock, ScrollText, Shirt, Sparkles} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
+import {getItemById} from '../../data/wardrobeCatalog';
 import {GAME_MODULES} from '../../games/registry';
 import type {PlayerState, ScreenId} from '../../types/game';
 import {ArinaAvatar, PetSprite} from '../avatar/ArinaAvatar';
@@ -10,6 +11,7 @@ interface CampHubProps {
   hasUnclaimedQuests: boolean;
   onNavigate: (screen: ScreenId) => void;
   onStokeCampfire: () => void;
+  onOpenNightsInfo?: () => void;
 }
 
 interface Vec2 {
@@ -53,6 +55,7 @@ export const CampHub: React.FC<CampHubProps> = ({
   hasUnclaimedQuests,
   onNavigate,
   onStokeCampfire,
+  onOpenNightsInfo,
 }) => {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const playerDomRef = useRef<HTMLDivElement | null>(null);
@@ -60,8 +63,8 @@ export const CampHub: React.FC<CampHubProps> = ({
 
   // Mutable 60Hz simulation state (never forces 60Hz React re-renders!)
   const simRef = useRef({
-    pos: {x: 50, y: 63} as Vec2,
-    petPos: {x: 42, y: 66} as Vec2,
+    pos: {x: 50, y: 71} as Vec2,
+    petPos: {x: 41, y: 74} as Vec2,
     target: null as Vec2 | null,
     pendingAction: null as (() => void) | null,
     facingLeft: false,
@@ -507,7 +510,7 @@ export const CampHub: React.FC<CampHubProps> = ({
           });
         }}
         aria-label="Костёр 99 Ночей"
-        style={{left: '50%', top: '49%'}}
+        style={{left: '50%', top: '45%'}}
         className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1"
       >
         <div className="relative flex h-20 w-24 items-center justify-center">
@@ -535,17 +538,32 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       </button>
 
+      {onOpenNightsInfo && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            audioEngine.playSfx('tap');
+            onOpenNightsInfo();
+          }}
+          style={{left: '74%', top: '49%'}}
+          className="game-btn -translate-x-1/2 -translate-y-1/2 absolute rounded-xl bg-[#13112c]/90 border border-amber-400/35 px-2.5 py-1 text-[10px] font-extrabold text-amber-200 hover:bg-[#1e1b4b] shadow whitespace-nowrap"
+        >
+          99 ночей?
+        </button>
+      )}
+
       {/* Saved animal sitting near campfire */}
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           audioEngine.playSfx('pet');
-          spawnHeart(36, 51, '❤️ Мур!');
+          spawnHeart(30, 46, '❤️ Мур!');
           showToast('Зверёк радуется твоему возвращению!');
         }}
         aria-label="Погладить спасённого зверька у костра"
-        style={{left: '36%', top: '54%'}}
+        style={{left: '29%', top: '49%'}}
         className="game-btn absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-1 hover:scale-110 active:scale-95 transition"
       >
         <PetSprite petId="pet_fire_fox" className="w-10 h-10 drop-shadow-md" />
@@ -579,7 +597,7 @@ export const CampHub: React.FC<CampHubProps> = ({
       {/* Pet trailing behind Arina */}
       <div
         ref={petDomRef}
-        style={{left: '42%', top: '66%', transform: 'translate(-50%, -70%)'}}
+        style={{left: '41%', top: '74%', transform: 'translate(-50%, -70%)'}}
         className="absolute z-20"
       >
         <button
@@ -589,6 +607,10 @@ export const CampHub: React.FC<CampHubProps> = ({
             audioEngine.playSfx('pet');
             const pos = simRef.current.petPos;
             spawnHeart(pos.x, pos.y - 6, '💛');
+            const pet = getItemById(state.avatar.pet);
+            if (pet) {
+              showToast(`${pet.name}: ${pet.petBonus || pet.description}`);
+            }
           }}
           aria-label="Погладить питомца"
           className="game-btn p-1 rounded-full active:scale-110 transition"
@@ -601,7 +623,7 @@ export const CampHub: React.FC<CampHubProps> = ({
       <div
         ref={playerDomRef}
         data-testid="hub-player-avatar"
-        style={{left: '50%', top: '63%', transform: 'translate(-50%, -82%)'}}
+        style={{left: '50%', top: '71%', transform: 'translate(-50%, -82%)'}}
         className="pointer-events-none absolute z-30"
       >
         <div style={{transform: facingLeft ? 'scaleX(-1)' : 'scaleX(1)'}}>

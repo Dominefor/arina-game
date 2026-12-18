@@ -101,4 +101,22 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       bossDoubleReward: true,
     },
   },
+  {
+    id: 'logic_stories',
+    title: 'Тайны и Логика',
+    subtitle: '100+ жизненных и логических задач в 2–3 действия!',
+    accentColor: '#fb923c',
+    badge: 'Логика · 2–3 шага',
+    config: {
+      presetId: 'logic_stories',
+      title: 'Тайны и Логика',
+      operations: ['+', '-', '×', '÷'],
+      tables: [2, 3, 4, 5, 6, 7, 8, 9],
+      addSubRange: 100,
+      formats: ['logic-life'],
+      answerMode: 'crystals',
+      tempo: 'cozy',
+      waveCount: 8,
+    },
+  },
 ];

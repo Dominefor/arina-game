@@ -9,6 +9,9 @@ export type SfxName =
   | 'crit'
   | 'superStrike'
   | 'miss'
+  | 'shieldBlock'
+  | 'defeatEnemy'
+  | 'bossRoar'
   | 'chest'
   | 'diamond'
   | 'pet'
@@ -37,6 +40,7 @@ class AudioEngineImpl {
   private synthStep = 0;
   private isHidden = false;
   private initializedListeners = false;
+  private noiseBuffer: AudioBuffer | null = null;
 
   constructor() {
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -61,7 +65,6 @@ class AudioEngineImpl {
         this.pausePlayback();
       } else {
         this.isHidden = false;
-        // Resume cleanly on return
         if (this.settings.musicEnabled && this.currentTrack) {
           this.resumeAudioContext().then(() => {
             if (!this.isHidden && this.settings.musicEnabled && this.currentTrack) {
@@ -88,6 +91,23 @@ class AudioEngineImpl {
       }
     }
     return this.ctx;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
+    if (this.noiseBuffer) return this.noiseBuffer;
+    try {
+      const sampleRate = ctx.sampleRate;
+      const length = Math.floor(sampleRate * 0.6);
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+      return buffer;
+    } catch {
+      return null;
+    }
   }
 
   private async resumeAudioContext(): Promise<void> {
@@ -247,10 +267,10 @@ class AudioEngineImpl {
       osc.type = track.wave;
       osc.frequency.setValueAtTime(midiToFreq(midi), now);
 
-      const peak = Math.max(0.01, this.settings.musicVolume * (track.wave === 'square' || track.wave === 'sawtooth' ? 0.08 : 0.14));
+      const peak = Math.max(0.01, this.settings.musicVolume * (track.wave === 'square' || track.wave === 'sawtooth' ? 0.075 : 0.13));
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.exponentialRampToValueAtTime(peak, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + stepMs / 1000 * 0.9);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (stepMs / 1000) * 0.9);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -269,7 +289,7 @@ class AudioEngineImpl {
       ctx.resume().catch(() => {});
     }
 
-    const vol = Math.max(0.02, this.settings.sfxVolume * 0.25);
+    const vol = Math.max(0.02, this.settings.sfxVolume * 0.28);
     const now = ctx.currentTime;
 
     const playTone = (
@@ -286,10 +306,10 @@ class AudioEngineImpl {
         osc.type = type;
         osc.frequency.setValueAtTime(freqStart, now + delay);
         if (freqEnd !== freqStart) {
-          osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + delay + duration);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + delay + duration);
         }
         gain.gain.setValueAtTime(0.001, now + delay);
-        gain.gain.exponentialRampToValueAtTime(vol * gainScale, now + delay + 0.015);
+        gain.gain.exponentialRampToValueAtTime(vol * gainScale, now + delay + 0.012);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -300,51 +320,114 @@ class AudioEngineImpl {
       }
     };
 
+    const playNoiseBurst = (
+      filterFreqStart: number,
+      filterFreqEnd: number,
+      duration: number,
+      filterType: BiquadFilterType = 'bandpass',
+      delay = 0,
+      gainScale = 0.8
+    ) => {
+      const buf = this.getNoiseBuffer(ctx);
+      if (!buf) return;
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = filterType;
+        filter.Q.value = 1.6;
+        filter.frequency.setValueAtTime(filterFreqStart, now + delay);
+        if (filterFreqEnd !== filterFreqStart) {
+          filter.frequency.exponentialRampToValueAtTime(Math.max(80, filterFreqEnd), now + delay + duration);
+        }
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now + delay);
+        gain.gain.exponentialRampToValueAtTime(vol * gainScale, now + delay + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(now + delay);
+        src.stop(now + delay + duration + 0.02);
+      } catch {
+        // Ignore noise scheduling errors
+      }
+    };
+
     switch (name) {
       case 'tap':
-        playTone(540, 720, 0.06, 'sine', 0, 0.55);
+        playTone(620, 820, 0.05, 'sine', 0, 0.45);
         break;
       case 'step':
-        playTone(170, 110, 0.05, 'triangle', 0, 0.35);
+        playNoiseBurst(420, 180, 0.045, 'lowpass', 0, 0.25);
+        playTone(135, 85, 0.045, 'triangle', 0, 0.32);
         break;
       case 'portal':
-        playTone(330, 660, 0.18, 'triangle', 0, 0.8);
-        playTone(495, 990, 0.22, 'sine', 0.07, 0.7);
+        playNoiseBurst(900, 2400, 0.25, 'bandpass', 0, 0.35);
+        playTone(330, 660, 0.2, 'triangle', 0, 0.75);
+        playTone(495, 990, 0.25, 'sine', 0.06, 0.75);
         break;
       case 'hit': {
-        const pitchBoost = Math.min(8, comboCount) * 35;
-        playTone(380 + pitchBoost, 620 + pitchBoost, 0.11, 'triangle', 0, 0.85);
-        playTone(570 + pitchBoost, 860 + pitchBoost, 0.12, 'sine', 0.04, 0.7);
+        const pitchBoost = Math.min(8, comboCount) * 32;
+        // Sword whoosh + meaty punch + bright crystal confirm
+        playNoiseBurst(2200, 700, 0.11, 'bandpass', 0, 0.75);
+        playTone(170, 58, 0.12, 'triangle', 0.015, 0.95);
+        playTone(480 + pitchBoost, 760 + pitchBoost, 0.12, 'sine', 0.03, 0.75);
         break;
       }
       case 'crit':
-        playTone(523, 784, 0.1, 'triangle', 0, 0.9);
-        playTone(784, 1046, 0.16, 'sine', 0.06, 0.95);
+        // Crisp slash + metallic chime + sub punch
+        playNoiseBurst(3400, 950, 0.15, 'highpass', 0, 0.8);
+        playTone(190, 50, 0.16, 'sawtooth', 0.02, 0.65);
+        playTone(659, 987, 0.14, 'triangle', 0.03, 0.85);
+        playTone(987, 1318, 0.2, 'sine', 0.07, 0.95);
         break;
       case 'superStrike':
-        playTone(440, 880, 0.14, 'sawtooth', 0, 0.6);
-        playTone(659, 1318, 0.22, 'triangle', 0.08, 0.85);
-        playTone(880, 1760, 0.28, 'sine', 0.16, 0.9);
+        // Charge sweep + explosion thud + sparkling chord
+        playNoiseBurst(600, 4200, 0.18, 'bandpass', 0, 0.85);
+        playNoiseBurst(1600, 220, 0.28, 'lowpass', 0.12, 0.95);
+        playTone(140, 38, 0.28, 'sawtooth', 0.12, 0.85);
+        playTone(523, 1046, 0.22, 'triangle', 0.06, 0.85);
+        playTone(784, 1568, 0.26, 'sine', 0.14, 0.9);
+        playTone(1046, 2093, 0.3, 'sine', 0.2, 0.85);
+        break;
+      case 'defeatEnemy':
+        playNoiseBurst(1400, 320, 0.18, 'bandpass', 0, 0.65);
+        playTone(587, 880, 0.14, 'triangle', 0.04, 0.85);
+        playTone(880, 1175, 0.22, 'sine', 0.11, 0.9);
+        break;
+      case 'bossRoar':
+        playNoiseBurst(450, 120, 0.38, 'lowpass', 0, 0.95);
+        playTone(125, 62, 0.36, 'sawtooth', 0, 0.85);
+        playTone(185, 92, 0.32, 'triangle', 0.05, 0.75);
+        break;
+      case 'shieldBlock':
+        playNoiseBurst(2800, 1400, 0.1, 'bandpass', 0, 0.65);
+        playTone(920, 580, 0.16, 'triangle', 0, 0.9);
+        playTone(1380, 820, 0.18, 'sine', 0.02, 0.7);
         break;
       case 'miss':
-        playTone(280, 190, 0.18, 'triangle', 0, 0.65);
+        playNoiseBurst(520, 160, 0.16, 'lowpass', 0, 0.55);
+        playTone(230, 115, 0.22, 'triangle', 0, 0.75);
         break;
       case 'chest':
+        playNoiseBurst(1800, 3600, 0.12, 'highpass', 0, 0.45);
         playTone(440, 554, 0.12, 'triangle', 0, 0.8);
-        playTone(554, 659, 0.12, 'triangle', 0.1, 0.85);
-        playTone(659, 880, 0.26, 'sine', 0.2, 0.95);
+        playTone(554, 659, 0.12, 'triangle', 0.09, 0.85);
+        playTone(659, 987, 0.28, 'sine', 0.18, 0.95);
         break;
       case 'diamond':
-        playTone(987, 1318, 0.12, 'sine', 0, 0.75);
-        playTone(1318, 1760, 0.18, 'sine', 0.06, 0.7);
+        playTone(1046, 1568, 0.12, 'sine', 0, 0.75);
+        playTone(1318, 2093, 0.18, 'sine', 0.05, 0.75);
         break;
       case 'pet':
-        playTone(680, 920, 0.09, 'sine', 0, 0.65);
-        playTone(840, 1080, 0.1, 'sine', 0.09, 0.65);
+        playTone(680, 960, 0.09, 'sine', 0, 0.65);
+        playTone(880, 1180, 0.11, 'sine', 0.08, 0.65);
         break;
       case 'victory':
+        playNoiseBurst(2200, 4800, 0.25, 'highpass', 0.22, 0.4);
         [523, 659, 784, 1046].forEach((f, idx) => {
-          playTone(f, f * 1.02, 0.18, 'triangle', idx * 0.09, 0.85);
+          playTone(f, f * 1.02, 0.22, 'triangle', idx * 0.09, 0.85);
         });
         break;
     }

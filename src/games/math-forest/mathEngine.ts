@@ -5,6 +5,7 @@ import type {
   MathOperation,
   QuestionFormat,
 } from '../../types/game';
+import {pickRandomLogicProblem} from './content/logicProblems';
 
 export interface MathProblem {
   id: string;
@@ -168,6 +169,23 @@ export function generateProblem(
 
   const op = ops[Math.floor(rng() * ops.length)];
   const format = formats[Math.floor(rng() * formats.length)];
+
+  if (format === 'logic-life') {
+    const logicProb = pickRandomLogicProblem(rng);
+    return {
+      id: makeProblemId(rng),
+      prompt: logicProb.prompt,
+      format: 'logic-life',
+      operation: '×',
+      isAttention: true,
+      isWordProblem: true,
+      correctAnswer: String(logicProb.answer),
+      choices: buildNumberDistractors(logicProb.answer, rng, true),
+      inputKind: 'number',
+      hintTitle: 'Разбор задачи по шагам',
+      hintExplanation: logicProb.explanation,
+    };
+  }
 
   let a = 0;
   let b = 0;

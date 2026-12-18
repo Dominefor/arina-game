@@ -658,7 +658,15 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {(['classic', 'missing', 'find-operator', 'true-false'] as QuestionFormat[]).map((fmt) => (
+                  {(
+                    [
+                      ['classic', 'Классика'],
+                      ['missing', 'Пропуск'],
+                      ['find-operator', 'Найди знак'],
+                      ['true-false', 'Правда / Ложь'],
+                      ['logic-life', 'Логика и жизнь'],
+                    ] as Array<[QuestionFormat, string]>
+                  ).map(([fmt, lbl]) => (
                     <button
                       key={fmt}
                       type="button"
@@ -675,7 +683,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                           : 'bg-indigo-950 text-indigo-300'
                       }`}
                     >
-                      {fmt}
+                      {lbl}
                     </button>
                   ))}
                 </div>

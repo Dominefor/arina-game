@@ -16,6 +16,8 @@ import type {
   QuestionFormat,
   TempoMode,
 } from '../../types/game';
+import {getItemById} from '../../data/wardrobeCatalog';
+import {PetSprite} from '../../components/avatar/ArinaAvatar';
 import {EXPEDITION_PRESETS} from './content/presets';
 import {pickSmartTables} from './mathEngine';
 
@@ -32,6 +34,7 @@ const FORMAT_OPTIONS: Array<{id: QuestionFormat; label: string; example: string}
   {id: 'missing', label: 'Пропуск числа', example: '6 × ? = 42'},
   {id: 'find-operator', label: 'Найди знак', example: '8 [?] 4 = 32'},
   {id: 'true-false', label: 'Правда / Ложь', example: '7 × 8 = 54'},
+  {id: 'logic-life', label: 'Логика и жизнь', example: 'Задачи в 2–3 шага'},
 ];
 
 export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
@@ -103,6 +106,8 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
     }));
   };
 
+  const activePet = getItemById(state.avatar.pet);
+
   return (
     <div className="w-full px-3 py-3 pb-24 max-w-5xl mx-auto space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -126,6 +131,21 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
         </button>
       </div>
 
+      {/* Active Pet Companion Perk */}
+      {activePet && (
+        <div className="flex items-center gap-3 rounded-2xl border border-amber-400/25 bg-[#1b1742] px-3.5 py-2.5">
+          <PetSprite petId={activePet.id} className="w-10 h-10 shrink-0" />
+          <div className="min-w-0 text-xs">
+            <div className="font-extrabold text-white">
+              Спутник: {activePet.name}
+            </div>
+            <div className="text-amber-300 font-bold">
+              Бонус в бою: {activePet.petBonus}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1-Tap Presets */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {EXPEDITION_PRESETS.map((preset) => (
@@ -145,7 +165,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
                   {preset.badge}
                 </span>
                 <span className="text-indigo-300 tabular-nums">
-                  {preset.config.waveCount} волн
+                  {preset.config.waveCount} этапов
                 </span>
               </div>
               <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors">
@@ -389,7 +409,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
                           : 'bg-indigo-950 text-indigo-200'
                       }`}
                     >
-                      {w} волн
+                      {w} этапов
                     </button>
                   ))}
                 </div>

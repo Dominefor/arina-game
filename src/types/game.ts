@@ -40,10 +40,11 @@ export interface CatalogItem {
   rarity: Rarity;
   defaultOwned?: boolean;
   previewColors: [string, string];
+  petBonus?: string;
 }
 
 export type MathOperation = '+' | '-' | '×' | '÷';
-export type QuestionFormat = 'classic' | 'missing' | 'find-operator' | 'true-false';
+export type QuestionFormat = 'classic' | 'missing' | 'find-operator' | 'true-false' | 'logic-life';
 export type AnswerMode = 'crystals' | 'keypad' | 'mix';
 export type TempoMode = 'cozy' | 'crit-bonus' | 'extreme';
 
@@ -156,6 +157,8 @@ export interface PlayerState {
     loginStreak: number;
     lastLoginDate: string;
     claimedLoginDays: number[]; // 1..7
+    chestOpensToday: number;
+    chestLastDate: string;
   };
   audio: AudioSettings;
   push: PushSettings;

@@ -83,3 +83,15 @@ test('scheduleRevanche inserts missed problem 2 turns later with isRevanche flag
   assert.equal(updated[2].isRevanche, true);
   assert.equal(updated[2].prompt, p1.prompt);
 });
+
+import {LOGIC_PROBLEMS_BANK} from './content/logicProblems';
+
+test('LOGIC_PROBLEMS_BANK contains at least 100 unique multi-step and logic problems', () => {
+  assert.ok(LOGIC_PROBLEMS_BANK.length >= 100, `Expected >= 100, got ${LOGIC_PROBLEMS_BANK.length}`);
+  const prompts = new Set(LOGIC_PROBLEMS_BANK.map((p) => p.prompt));
+  assert.equal(prompts.size, LOGIC_PROBLEMS_BANK.length);
+  const prob = generateProblem({...baseConfig, formats: ['logic-life']}, {}, []);
+  assert.equal(prob.format, 'logic-life');
+  assert.equal(prob.choices.length, 4);
+  assert.ok(prob.choices.includes(prob.correctAnswer));
+});

@@ -40,7 +40,7 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     name: 'Арина',
     nightsSurvived: 1,
     campfireWarmth: 65,
-    diamonds: 30,
+    diamonds: 15,
     wood: 4,
     savedAnimals: ['fawn', 'bunny'],
     ownedItems: getDefaultOwnedIds(),
@@ -75,6 +75,8 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
       loginStreak: 1,
       lastLoginDate: todayKey,
       claimedLoginDays: [],
+      chestOpensToday: 0,
+      chestLastDate: todayKey,
     },
     audio: {
       musicEnabled: true,
@@ -122,6 +124,8 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     }
   }
 
+  const chestReset = state.quests.chestLastDate !== todayKey;
+
   return {
     ...state,
     quests: {
@@ -130,6 +134,8 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
       loginStreak,
       lastLoginDate: todayKey,
       claimedLoginDays,
+      chestOpensToday: chestReset ? 0 : (state.quests.chestOpensToday || 0),
+      chestLastDate: todayKey,
     },
   };
 }
