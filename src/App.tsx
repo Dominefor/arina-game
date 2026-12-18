@@ -50,14 +50,23 @@ export default function App() {
   const [battleSummary, setBattleSummary] = useState<BattleResultSummary | null>(null);
   const [campfireModalOpen, setCampfireModalOpen] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
-  const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() => audioEngine.getStatus());
+  const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() =>
+    typeof audioEngine?.getStatus === 'function'
+      ? audioEngine.getStatus()
+      : {unlocked: false, isPlaying: false, needsPrompt: true, currentTrack: 'hub'}
+  );
 
   // Sync audio settings, playback status, & storage
   useEffect(() => {
     audioEngine.updateSettings(state.audio);
   }, [state.audio]);
 
-  useEffect(() => audioEngine.subscribeStatus(setAudioStatus), []);
+  useEffect(() => {
+    if (typeof audioEngine?.subscribeStatus === 'function') {
+      return audioEngine.subscribeStatus(setAudioStatus);
+    }
+    return undefined;
+  }, []);
 
   useEffect(() => {
     savePlayerState(state);

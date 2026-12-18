@@ -4,13 +4,24 @@ import App from './App.tsx';
 import './index.css';
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  import('virtual:pwa-register')
-    .then(({registerSW}) => {
-      registerSW({immediate: true});
-    })
-    .catch(() => {
-      // Ignore SW registration failure in unsupported preview contexts
-    });
+  if (import.meta.env.PROD) {
+    import('virtual:pwa-register')
+      .then(({registerSW}) => {
+        registerSW({immediate: true});
+      })
+      .catch(() => {
+        // Ignore SW registration failure in unsupported preview contexts
+      });
+  } else {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => {
+          reg.unregister().catch(() => {});
+        });
+      })
+      .catch(() => {});
+  }
 }
 
 createRoot(document.getElementById('root')!).render(
