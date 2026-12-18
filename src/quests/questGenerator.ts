@@ -1,0 +1,449 @@
+import type {QuestInstance, QuestMetric, QuestScope} from '../types/game';
+
+export interface QuestTemplate {
+  id: string;
+  scope: QuestScope;
+  title: (param?: number) => string;
+  description: (param?: number, target?: number) => string;
+  metric: QuestMetric;
+  targets: number[];
+  params?: number[];
+  rewardDiamonds: (target: number) => number;
+  rewardWood: (target: number) => number;
+}
+
+// Parameterized templates expand to 100+ unique quest variations
+export const QUEST_TEMPLATES: QuestTemplate[] = [
+  // Multiplication table mastery (8 tables * multiple targets = 24+ variations)
+  {
+    id: 'mul_table_master',
+    scope: 'daily',
+    title: (p) => `Покори таблицу на ${p}`,
+    description: (p, t) => `Реши верно ${t} примеров на умножение с числом ${p}`,
+    metric: 'solve_mul_table',
+    params: [2, 3, 4, 5, 6, 7, 8, 9],
+    targets: [5, 8, 10],
+    rewardDiamonds: (t) => 12 + t,
+    rewardWood: () => 2,
+  },
+  {
+    id: 'mul_table_owl',
+    scope: 'owl',
+    title: (p) => `Совиный вызов: таблица ${p}`,
+    description: (p, t) => `Мудрая Сова просит решить ${t} примеров из таблицы на ${p}`,
+    metric: 'solve_mul_table',
+    params: [3, 4, 6, 7, 8, 9],
+    targets: [10, 12],
+    rewardDiamonds: (t) => 20 + t,
+    rewardWood: () => 4,
+  },
+  {
+    id: 'mul_table_weekly',
+    scope: 'weekly',
+    title: (p) => `Марафон таблицы на ${p}`,
+    description: (p, t) => `Собери ${t} верных ответов в таблице умножения на ${p} за неделю`,
+    metric: 'solve_mul_table',
+    params: [4, 6, 7, 8, 9],
+    targets: [25, 35],
+    rewardDiamonds: (t) => 30 + t,
+    rewardWood: () => 6,
+  },
+
+  // Division quests
+  {
+    id: 'div_hunter_daily',
+    scope: 'daily',
+    title: () => 'Искательница деления',
+    description: (_, t) => `Реши ${t} примеров на деление без подсказки босса`,
+    metric: 'solve_div',
+    targets: [6, 8, 10, 12],
+    rewardDiamonds: (t) => 14 + t,
+    rewardWood: () => 2,
+  },
+  {
+    id: 'div_owl_challenge',
+    scope: 'owl',
+    title: () => 'Кристаллы поровну',
+    description: (_, t) => `Раздели добычу честно: реши ${t} задач на деление`,
+    metric: 'solve_div',
+    targets: [12, 15],
+    rewardDiamonds: (t) => 22 + t,
+    rewardWood: () => 4,
+  },
+  {
+    id: 'div_weekly_marathon',
+    scope: 'weekly',
+    title: () => 'Большой марафон деления',
+    description: (_, t) => `Реши ${t} примеров на деление в любых экспедициях`,
+    metric: 'solve_div',
+    targets: [30, 40, 50],
+    rewardDiamonds: (t) => 25 + Math.round(t * 0.8),
+    rewardWood: () => 7,
+  },
+
+  // Attention / Zorky Glaz quests
+  {
+    id: 'attention_signs_daily',
+    scope: 'daily',
+    title: () => 'Зоркий Глаз у костра',
+    description: (_, t) => `Реши ${t} заданий на внимательность («Найди знак» или «Верно/Ложь»)`,
+    metric: 'solve_attention',
+    targets: [5, 6, 8, 10],
+    rewardDiamonds: (t) => 14 + t,
+    rewardWood: () => 2,
+  },
+  {
+    id: 'attention_owl',
+    scope: 'owl',
+    title: () => 'Ночной дозор Совы',
+    description: (_, t) => `Раскрой ${t} ловушек и загадок на внимательность`,
+    metric: 'solve_attention',
+    targets: [10, 14],
+    rewardDiamonds: (t) => 24 + t,
+    rewardWood: () => 4,
+  },
+
+  // Streaks & Combos
+  {
+    id: 'combo_spark_daily',
+    scope: 'daily',
+    title: () => 'Искра комбо-серии',
+    description: (_, t) => `Сделай серию из ${t} верных ответов подряд в одном бою`,
+    metric: 'streak_best',
+    targets: [4, 5, 6, 8],
+    rewardDiamonds: (t) => 15 + t * 2,
+    rewardWood: () => 3,
+  },
+  {
+    id: 'combo_owl_perfect',
+    scope: 'owl',
+    title: () => 'Безупречный луч света',
+    description: (_, t) => `Достигни комбо-серии ${t} подряд без единой ошибки`,
+    metric: 'streak_best',
+    targets: [7, 9, 10],
+    rewardDiamonds: (t) => 22 + t * 2,
+    rewardWood: () => 5,
+  },
+
+  // Fireflies
+  {
+    id: 'firefly_catcher_daily',
+    scope: 'daily',
+    title: () => 'Ловец светлячков',
+    description: (_, t) => `Поймай ${t} золотых светлячков прямо во время боя`,
+    metric: 'catch_fireflies',
+    targets: [2, 3, 4],
+    rewardDiamonds: (t) => 16 + t * 3,
+    rewardWood: () => 2,
+  },
+  {
+    id: 'firefly_weekly',
+    scope: 'weekly',
+    title: () => 'Фонарик светлячков',
+    description: (_, t) => `Поймай ${t} золотых светлячков за эту неделю`,
+    metric: 'catch_fireflies',
+    targets: [8, 12],
+    rewardDiamonds: (t) => 30 + t * 2,
+    rewardWood: () => 6,
+  },
+
+  // Revanches
+  {
+    id: 'revanche_hero_daily',
+    scope: 'daily',
+    title: () => 'Мастер Реванша',
+    description: (_, t) => `Исправь ошибку и победи в раунде «РЕВАНШ!» ${t} раз(а)`,
+    metric: 'win_revanche',
+    targets: [1, 2, 3],
+    rewardDiamonds: (t) => 15 + t * 4,
+    rewardWood: () => 3,
+  },
+  {
+    id: 'revanche_weekly',
+    scope: 'weekly',
+    title: () => 'Несгибаемый дух',
+    description: (_, t) => `Успешно возьми реванш над ошибками ${t} раз за неделю`,
+    metric: 'win_revanche',
+    targets: [5, 8],
+    rewardDiamonds: (t) => 30 + t * 3,
+    rewardWood: () => 5,
+  },
+
+  // Dress-up + Battle synergy
+  {
+    id: 'dress_battle_daily',
+    scope: 'daily',
+    title: () => 'Модный поход',
+    description: () => 'Переодень Арину (новый наряд, крылья или питомец) и выйди в бой!',
+    metric: 'dress_change_battle',
+    targets: [1],
+    rewardDiamonds: () => 18,
+    rewardWood: () => 2,
+  },
+
+  // Expeditions & Bosses
+  {
+    id: 'expedition_clear_daily',
+    scope: 'daily',
+    title: () => 'Тропа к костру',
+    description: (_, t) => `Пройди до конца ${t} экспедицию в Кристальном Лесу`,
+    metric: 'win_expeditions',
+    targets: [1, 2],
+    rewardDiamonds: (t) => 16 * t,
+    rewardWood: (t) => 3 * t,
+  },
+  {
+    id: 'boss_hunter_owl',
+    scope: 'owl',
+    title: () => 'Победитель Теневого Оленя',
+    description: (_, t) => `Одолей финального босса в экспедиции ${t} раз(а)`,
+    metric: 'defeat_boss',
+    targets: [1, 2],
+    rewardDiamonds: (t) => 26 * t,
+    rewardWood: (t) => 4 * t,
+  },
+  {
+    id: 'total_solve_weekly',
+    scope: 'weekly',
+    title: () => 'Большой поход знаний',
+    description: (_, t) => `Реши ${t} любых примеров за неделю`,
+    metric: 'solve_total',
+    targets: [40, 60, 80],
+    rewardDiamonds: (t) => Math.round(t * 0.75),
+    rewardWood: () => 8,
+  },
+  {
+    id: 'diamonds_weekly',
+    scope: 'weekly',
+    title: () => 'Сокровищница лагеря',
+    description: (_, t) => `Собери ${t} алмазов в боях и сундуках за неделю`,
+    metric: 'collect_diamonds',
+    targets: [60, 90, 120],
+    rewardDiamonds: () => 40,
+    rewardWood: () => 8,
+  },
+];
+
+export interface CampfireCalendarReward {
+  day: number;
+  label: string;
+  diamonds: number;
+  wood: number;
+  bonusItemId?: string;
+}
+
+export const CAMPFIRE_CALENDAR: CampfireCalendarReward[] = [
+  {day: 1, label: 'Искорка', diamonds: 10, wood: 2},
+  {day: 2, label: 'Тёплый свет', diamonds: 14, wood: 2},
+  {day: 3, label: 'Звёздный чай', diamonds: 18, wood: 3},
+  {day: 4, label: 'Кристалл удачи', diamonds: 22, wood: 3},
+  {day: 5, label: 'Песня костра', diamonds: 26, wood: 4},
+  {day: 6, label: 'Сияние ночи', diamonds: 32, wood: 5},
+  {day: 7, label: 'Светлячок-дракончик!', diamonds: 40, wood: 6, bonusItemId: 'pet_dragon'},
+];
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getIsoWeekKey(date: Date = new Date()): string {
+  const tmp = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = tmp.getUTCDay() || 7;
+  tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((tmp.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createRng(seedStr: string): () => number {
+  let s = hashSeed(seedStr) || 123456789;
+  return () => {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function instantiateTemplate(
+  tpl: QuestTemplate,
+  scopeKey: string,
+  rng: () => number
+): {quest: QuestInstance; comboKey: string} {
+  const param =
+    tpl.params && tpl.params.length > 0
+      ? tpl.params[Math.floor(rng() * tpl.params.length)]
+      : undefined;
+  const target = tpl.targets[Math.floor(rng() * tpl.targets.length)];
+  const comboKey = param !== undefined ? `${tpl.id}:${param}` : tpl.id;
+
+  return {
+    comboKey,
+    quest: {
+      id: `${scopeKey}_${comboKey}_${Math.floor(rng() * 10000)}`,
+      templateId: comboKey,
+      scope: tpl.scope,
+      title: tpl.title(param),
+      description: tpl.description(param, target),
+      metric: tpl.metric,
+      target,
+      progress: 0,
+      rewardDiamonds: tpl.rewardDiamonds(target),
+      rewardWood: tpl.rewardWood(target),
+      claimed: false,
+      filterValue: param,
+    },
+  };
+}
+
+function pickUniqueQuests(
+  scope: QuestScope,
+  count: number,
+  seedKey: string,
+  recentHistory: string[]
+): {quests: QuestInstance[]; pickedKeys: string[]} {
+  const rng = createRng(`${scope}:${seedKey}`);
+  const pool = QUEST_TEMPLATES.filter((t) => t.scope === scope);
+  const picked: QuestInstance[] = [];
+  const pickedKeys: string[] = [];
+  const usedMetrics = new Set<string>();
+
+  // Expand all template+param combos so anti-repeat filters cleanly
+  const candidates: Array<{tpl: QuestTemplate; param?: number; comboKey: string}> = [];
+  for (const tpl of pool) {
+    if (tpl.params && tpl.params.length > 0) {
+      for (const p of tpl.params) {
+        candidates.push({tpl, param: p, comboKey: `${tpl.id}:${p}`});
+      }
+    } else {
+      candidates.push({tpl, comboKey: tpl.id});
+    }
+  }
+
+  // Deterministic Fisher-Yates shuffle
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+
+  // Prefer not in recentHistory and distinct metric
+  const pass1 = candidates.filter((c) => !recentHistory.includes(c.comboKey));
+  const ordered = [...pass1, ...candidates.filter((c) => recentHistory.includes(c.comboKey))];
+
+  for (const cand of ordered) {
+    if (picked.length >= count) break;
+    if (pickedKeys.includes(cand.comboKey)) continue;
+    if (usedMetrics.has(cand.tpl.metric) && pool.length >= count) continue;
+
+    const target = cand.tpl.targets[Math.floor(rng() * cand.tpl.targets.length)];
+    pickedKeys.push(cand.comboKey);
+    usedMetrics.add(cand.tpl.metric);
+    picked.push({
+      id: `${seedKey}_${cand.comboKey}`,
+      templateId: cand.comboKey,
+      scope,
+      title: cand.tpl.title(cand.param),
+      description: cand.tpl.description(cand.param, target),
+      metric: cand.tpl.metric,
+      target,
+      progress: 0,
+      rewardDiamonds: cand.tpl.rewardDiamonds(target),
+      rewardWood: cand.tpl.rewardWood(target),
+      claimed: false,
+      filterValue: cand.param,
+    });
+  }
+
+  // Fallback if unique metric constraint left < count
+  if (picked.length < count) {
+    for (const cand of ordered) {
+      if (picked.length >= count) break;
+      if (pickedKeys.includes(cand.comboKey)) continue;
+      const inst = instantiateTemplate(cand.tpl, seedKey, rng);
+      pickedKeys.push(inst.comboKey);
+      picked.push(inst.quest);
+    }
+  }
+
+  return {quests: picked, pickedKeys};
+}
+
+export function refreshQuestsIfNeeded(
+  current: {
+    dailyDateKey: string;
+    weeklyKey: string;
+    items: QuestInstance[];
+    recentTemplateIds: string[];
+  },
+  now: Date = new Date()
+): {
+  dailyDateKey: string;
+  weeklyKey: string;
+  items: QuestInstance[];
+  recentTemplateIds: string[];
+} {
+  const todayKey = getLocalDateKey(now);
+  const weekKey = getIsoWeekKey(now);
+
+  let items = [...current.items];
+  let recent = [...current.recentTemplateIds];
+
+  if (current.dailyDateKey !== todayKey || items.filter((q) => q.scope !== 'weekly').length === 0) {
+    const weeklyKeep = items.filter((q) => q.scope === 'weekly');
+    const daily = pickUniqueQuests('daily', 3, todayKey, recent);
+    recent = [...daily.pickedKeys, ...recent].slice(0, 20);
+    const owl = pickUniqueQuests('owl', 1, `${todayKey}_owl`, recent);
+    recent = [...owl.pickedKeys, ...recent].slice(0, 20);
+    items = [...daily.quests, ...owl.quests, ...weeklyKeep];
+  }
+
+  if (current.weeklyKey !== weekKey || items.filter((q) => q.scope === 'weekly').length === 0) {
+    const nonWeekly = items.filter((q) => q.scope !== 'weekly');
+    const weekly = pickUniqueQuests('weekly', 3, weekKey, recent);
+    recent = [...weekly.pickedKeys, ...recent].slice(0, 20);
+    items = [...nonWeekly, ...weekly.quests];
+  }
+
+  return {
+    dailyDateKey: todayKey,
+    weeklyKey: weekKey,
+    items,
+    recentTemplateIds: recent.slice(0, 20),
+  };
+}
+
+export interface QuestProgressEvent {
+  type: QuestMetric;
+  amount: number;
+  tableNumber?: number;
+  isAbsoluteMax?: boolean;
+}
+
+export function applyQuestEvent(
+  items: QuestInstance[],
+  event: QuestProgressEvent
+): QuestInstance[] {
+  return items.map((q) => {
+    if (q.claimed || q.metric !== event.type) return q;
+    if (q.metric === 'solve_mul_table' && q.filterValue !== undefined) {
+      if (event.tableNumber !== Number(q.filterValue)) return q;
+    }
+    const nextProgress = event.isAbsoluteMax
+      ? Math.max(q.progress, event.amount)
+      : q.progress + event.amount;
+    return {
+      ...q,
+      progress: Math.min(q.target, nextProgress),
+    };
+  });
+}

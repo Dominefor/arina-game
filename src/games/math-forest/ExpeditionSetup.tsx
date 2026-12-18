@@ -1,0 +1,451 @@
+import React, {useState} from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
+import {audioEngine} from '../../audio/AudioEngine';
+import type {
+  AnswerMode,
+  ExpeditionConfig,
+  MathOperation,
+  PlayerState,
+  QuestionFormat,
+  TempoMode,
+} from '../../types/game';
+import {EXPEDITION_PRESETS} from './content/presets';
+import {pickSmartTables} from './mathEngine';
+
+interface ExpeditionSetupProps {
+  state: PlayerState;
+  onStart: (config: ExpeditionConfig) => void;
+  onBack: () => void;
+}
+
+const ALL_OPS: MathOperation[] = ['+', '-', '×', '÷'];
+const ALL_TABLES = [2, 3, 4, 5, 6, 7, 8, 9];
+const FORMAT_OPTIONS: Array<{id: QuestionFormat; label: string; example: string}> = [
+  {id: 'classic', label: 'Классика', example: '6 × 7 = ?'},
+  {id: 'missing', label: 'Пропуск числа', example: '6 × ? = 42'},
+  {id: 'find-operator', label: 'Найди знак', example: '8 [?] 4 = 32'},
+  {id: 'true-false', label: 'Правда / Ложь', example: '7 × 8 = 54'},
+];
+
+export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
+  state,
+  onStart,
+  onBack,
+}) => {
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [custom, setCustom] = useState<ExpeditionConfig>({
+    title: 'Свой заход',
+    operations: ['×', '÷'],
+    tables: pickSmartTables(state.factStats),
+    addSubRange: 100,
+    formats: ['classic', 'missing'],
+    answerMode: 'crystals',
+    tempo: 'crit-bonus',
+    waveCount: 12,
+  });
+
+  const toggleOp = (op: MathOperation) => {
+    audioEngine.playSfx('tap');
+    setCustom((prev) => {
+      const exists = prev.operations.includes(op);
+      if (exists && prev.operations.length === 1) return prev;
+      return {
+        ...prev,
+        operations: exists
+          ? prev.operations.filter((o) => o !== op)
+          : [...prev.operations, op],
+      };
+    });
+  };
+
+  const toggleTable = (t: number) => {
+    audioEngine.playSfx('tap');
+    setCustom((prev) => {
+      const exists = prev.tables.includes(t);
+      if (exists && prev.tables.length === 1) return prev;
+      return {
+        ...prev,
+        tables: exists
+          ? prev.tables.filter((x) => x !== t)
+          : [...prev.tables, t].sort((a, b) => a - b),
+      };
+    });
+  };
+
+  const toggleFormat = (fmt: QuestionFormat) => {
+    audioEngine.playSfx('tap');
+    setCustom((prev) => {
+      const exists = prev.formats.includes(fmt);
+      if (exists && prev.formats.length === 1) return prev;
+      return {
+        ...prev,
+        formats: exists
+          ? prev.formats.filter((f) => f !== fmt)
+          : [...prev.formats, fmt],
+      };
+    });
+  };
+
+  const handleSmartPick = () => {
+    audioEngine.playSfx('portal');
+    const smart = pickSmartTables(state.factStats);
+    setCustom((prev) => ({
+      ...prev,
+      tables: smart,
+      operations: prev.operations.includes('×') ? prev.operations : ['×', ...prev.operations],
+    }));
+  };
+
+  return (
+    <div className="w-full px-3 py-3 pb-24 max-w-5xl mx-auto space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl sm:text-2xl font-black text-white">
+            Кристальный Лес: Выбор похода
+          </h1>
+          <p className="text-xs sm:text-sm text-indigo-200">
+            Выбери готовую тропу в 1 тап или настрой свой заход
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            onBack();
+          }}
+          className="game-btn shrink-0 rounded-2xl border border-indigo-400/30 bg-indigo-950/80 px-3.5 py-2 text-xs font-bold text-indigo-100 hover:bg-indigo-900"
+        >
+          В лагерь
+        </button>
+      </div>
+
+      {/* 1-Tap Presets */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {EXPEDITION_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            data-testid={`preset-${preset.id}`}
+            onClick={() => {
+              audioEngine.playSfx('portal');
+              onStart(preset.config);
+            }}
+            className="game-btn group relative flex flex-col justify-between rounded-3xl border border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] p-4 text-left shadow-lg hover:border-emerald-400/60 active:scale-[0.98] transition"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                <span className="font-extrabold" style={{color: preset.accentColor}}>
+                  {preset.badge}
+                </span>
+                <span className="text-indigo-300 tabular-nums">
+                  {preset.config.waveCount} волн
+                </span>
+              </div>
+              <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors">
+                {preset.title}
+              </div>
+              <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
+                {preset.subtitle}
+              </p>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between pt-2 border-t border-white/10">
+              <span className="text-xs font-bold text-indigo-300 font-mono-nums">
+                {preset.config.operations.join(' · ')}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-slate-950">
+                <Play className="w-3.5 h-3.5 fill-current" />
+                В бой!
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* Expandable Custom Builder */}
+      <div className="rounded-3xl border border-indigo-400/25 bg-[#19163d] shadow-xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setBuilderOpen((v) => !v);
+          }}
+          aria-expanded={builderOpen}
+          className="game-btn w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/5 transition"
+        >
+          <div className="flex items-center gap-2.5">
+            <SlidersHorizontal className="w-5 h-5 text-amber-300" />
+            <div>
+              <div className="font-display text-base font-extrabold text-white">
+                Конструктор «Свой заход»
+              </div>
+              <div className="text-xs text-indigo-200">
+                Операции, нужные таблицы умножения, форматы внимания и наборы
+              </div>
+            </div>
+          </div>
+          {builderOpen ? (
+            <ChevronUp className="w-5 h-5 text-indigo-300 shrink-0" />
+          ) : (
+            <ChevronDown className="w-5 h-5 text-indigo-300 shrink-0" />
+          )}
+        </button>
+
+        {builderOpen && (
+          <div className="px-4 pb-5 pt-2 space-y-4 border-t border-white/10">
+            {/* Operations */}
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-2">
+                1. Какие действия тренируем:
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {ALL_OPS.map((op) => {
+                  const active = custom.operations.includes(op);
+                  return (
+                    <button
+                      key={op}
+                      type="button"
+                      onClick={() => toggleOp(op)}
+                      className={`game-btn rounded-2xl py-2.5 text-lg font-black transition ${
+                        active
+                          ? 'bg-emerald-400 text-slate-950 shadow'
+                          : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
+                      }`}
+                    >
+                      {op}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Multiplication / Division tables */}
+            {(custom.operations.includes('×') || custom.operations.includes('÷')) && (
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-bold text-indigo-200">
+                    2. Таблицы умножения и деления:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSmartPick}
+                    className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 px-2.5 py-1 text-xs font-extrabold text-amber-300 hover:bg-amber-400/30"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    Умный выбор (слабые места)
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                  {ALL_TABLES.map((t) => {
+                    const active = custom.tables.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleTable(t)}
+                        className={`game-btn rounded-xl py-2 text-sm font-black tabular-nums transition ${
+                          active
+                            ? 'bg-indigo-500 text-white shadow'
+                            : 'bg-indigo-950 text-indigo-300 border border-indigo-400/20'
+                        }`}
+                      >
+                        ×{t}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Range for + and - */}
+            {(custom.operations.includes('+') || custom.operations.includes('-')) && (
+              <div>
+                <div className="text-xs font-bold text-indigo-200 mb-2">
+                  Диапазон для сложения и вычитания:
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {([20, 100, 1000] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playSfx('tap');
+                        setCustom((prev) => ({...prev, addSubRange: r}));
+                      }}
+                      className={`game-btn rounded-xl py-2 text-xs font-extrabold tabular-nums ${
+                        custom.addSubRange === r
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
+                      }`}
+                    >
+                      до {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Question Formats */}
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-2">
+                3. Форматы заданий (можно выбрать несколько):
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {FORMAT_OPTIONS.map((f) => {
+                  const active = custom.formats.includes(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => toggleFormat(f.id)}
+                      className={`game-btn rounded-2xl border p-2.5 text-left transition ${
+                        active
+                          ? 'border-violet-400 bg-violet-500/25 text-white'
+                          : 'border-indigo-400/20 bg-indigo-950 text-indigo-300'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{f.label}</div>
+                      <div className="text-[11px] opacity-80 font-mono-nums mt-0.5">
+                        {f.example}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Answer Mode + Tempo + Waves */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <div className="text-xs font-bold text-indigo-200 mb-1.5">Способ ответа:</div>
+                <div className="flex flex-col gap-1.5">
+                  {(
+                    [
+                      ['crystals', '4 Кристалла'],
+                      ['keypad', 'Своя клавиатура'],
+                      ['mix', 'Микс (клавиатура боссу)'],
+                    ] as Array<[AnswerMode, string]>
+                  ).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setCustom((p) => ({...p, answerMode: id}))}
+                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
+                        custom.answerMode === id
+                          ? 'bg-pink-500 text-white'
+                          : 'bg-indigo-950 text-indigo-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-bold text-indigo-200 mb-1.5">Темп игры:</div>
+                <div className="flex flex-col gap-1.5">
+                  {(
+                    [
+                      ['cozy', 'Уютный (без таймера)'],
+                      ['crit-bonus', 'Крит за скорость'],
+                      ['extreme', 'Экстрим (12 сек)'],
+                    ] as Array<[TempoMode, string]>
+                  ).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setCustom((p) => ({...p, tempo: id}))}
+                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
+                        custom.tempo === id
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-indigo-950 text-indigo-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-bold text-indigo-200 mb-1.5">Длина захода:</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([8, 12, 15, 20] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setCustom((p) => ({...p, waveCount: w}))}
+                      className={`game-btn rounded-xl py-2.5 text-xs font-black tabular-nums ${
+                        custom.waveCount === w
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-indigo-950 text-indigo-200'
+                      }`}
+                    >
+                      {w} волн
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Content Pack selector */}
+            {state.contentPacks.length > 0 && (
+              <div>
+                <div className="text-xs font-bold text-indigo-200 mb-1.5">
+                  Набор заданий (из Родительского раздела):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCustom((p) => ({...p, contentPackId: undefined}))}
+                    className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
+                      !custom.contentPackId
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-indigo-950 text-indigo-200'
+                    }`}
+                  >
+                    По настройкам выше
+                  </button>
+                  {state.contentPacks.map((pack) => (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      onClick={() => setCustom((p) => ({...p, contentPackId: pack.id}))}
+                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
+                        custom.contentPackId === pack.id
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'bg-indigo-950 text-indigo-200'
+                      }`}
+                    >
+                      {pack.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playSfx('portal');
+                onStart(custom);
+              }}
+              className="game-btn w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 py-3.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] transition"
+            >
+              <Sparkles className="w-4 h-4" />
+              Начать свой поход!
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

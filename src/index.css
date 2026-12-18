@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Rubik', 'Nunito', system-ui, -apple-system, sans-serif;
+    --font-body: 'Nunito', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body {
+    font-family: var(--font-body);
+    background-color: #13112c;
+    color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* iPhone Safe Area helpers */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+.pb-nav-safe {
+  padding-bottom: calc(max(var(--safe-area-inset-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 10px);
+}
+
+.game-viewport {
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.game-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes breathe {
+  0%, 100% {
+    transform: scaleY(1) translateY(0px);
+  }
+  50% {
+    transform: scaleY(1.03) translateY(-1.5px);
+  }
+}
+
+@keyframes flameFlicker {
+  0%, 100% {
+    transform: scale(1) rotate(-1deg);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.08, 1.12) rotate(2deg);
+    opacity: 1;
+  }
+}
+
+@keyframes hitShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px) rotate(-1.5deg); }
+  40% { transform: translateX(8px) rotate(1.5deg); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+@keyframes slashLunge {
+  0% { transform: translateX(0) scale(1); }
+  35% { transform: translateX(46px) scale(1.1) rotate(6deg); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes monsterRecoil {
+  0% { transform: translateX(0) scale(1); filter: brightness(1); }
+  25% { transform: translateX(18px) scale(0.92, 1.08); filter: brightness(2.2); }
+  100% { transform: translateX(0) scale(1); filter: brightness(1); }
+}
+
+@keyframes floatDamage {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(0.95);
+  }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes chestShake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-7deg) scale(1.06); }
+  40% { transform: rotate(7deg) scale(1.08); }
+  60% { transform: rotate(-4deg) scale(1.04); }
+  80% { transform: rotate(4deg) scale(1.02); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 3.2s ease-in-out infinite;
+}
+
+.animate-breathe {
+  animation: breathe 2.6s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-flame {
+  animation: flameFlicker 1.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.animate-hit-shake {
+  animation: hitShake 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-lunge {
+  animation: slashLunge 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-recoil {
+  animation: monsterRecoil 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-float-damage {
+  animation: floatDamage 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-twinkle {
+  animation: twinkle 2.8s ease-in-out infinite;
+}
+
+.animate-chest-shake {
+  animation: chestShake 0.42s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-breathe,
+  .animate-flame,
+  .animate-twinkle {
+    animation: none !important;
+  }
+}

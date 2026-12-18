@@ -1,0 +1,6 @@
+{
+  "name": "Лес Арины: 99 Ночей",
+  "description": "Волшебная приключенческая PWA-игра для тренировки устного счёта, внимательности и стиля у костра.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,368 @@
+import type {
+  ContentPack,
+  ExpeditionConfig,
+  FactStat,
+  MathOperation,
+  QuestionFormat,
+} from '../../types/game';
+
+export interface MathProblem {
+  id: string;
+  prompt: string;
+  format: QuestionFormat;
+  operation: MathOperation;
+  isAttention: boolean;
+  isWordProblem?: boolean;
+  tableNumber?: number;
+  factKey?: string;
+  correctAnswer: string;
+  choices: string[];
+  inputKind: 'number' | 'operator' | 'boolean';
+  hintTitle: string;
+  hintExplanation: string;
+  visualGrid?: {rows: number; cols: number};
+  isRevanche?: boolean;
+}
+
+export function pickSmartTables(factStats: Record<string, FactStat>): number[] {
+  const scores: Array<{table: number; score: number; attempts: number}> = [];
+  for (let a = 2; a <= 9; a++) {
+    let totalAtt = 0;
+    let totalCorr = 0;
+    for (let b = 2; b <= 9; b++) {
+      const k1 = `${a}x${b}`;
+      const k2 = `${b}x${a}`;
+      const s1 = factStats[k1];
+      const s2 = factStats[k2];
+      if (s1) {
+        totalAtt += s1.attempts;
+        totalCorr += s1.correct;
+      }
+      if (s2 && k1 !== k2) {
+        totalAtt += s2.attempts;
+        totalCorr += s2.correct;
+      }
+    }
+    const accuracy = totalAtt > 0 ? totalCorr / totalAtt : 0.55;
+    // Lower accuracy or untested tricky tables (6,7,8,9) get priority
+    const difficultyBias = a >= 6 ? 0.08 : 0;
+    scores.push({table: a, score: accuracy - difficultyBias, attempts: totalAtt});
+  }
+
+  const hasData = scores.some((s) => s.attempts > 0);
+  if (!hasData) {
+    return [3, 4, 6, 7];
+  }
+
+  scores.sort((x, y) => x.score - y.score);
+  return scores
+    .slice(0, 4)
+    .map((s) => s.table)
+    .sort((a, b) => a - b);
+}
+
+export function parseCustomPackLines(lines: string[]): Array<{
+  prompt: string;
+  answer: string;
+  isWordProblem: boolean;
+}> {
+  const parsed: Array<{prompt: string; answer: string; isWordProblem: boolean}> = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || !line.includes('=')) continue;
+    const eqIndex = line.lastIndexOf('=');
+    const left = line.slice(0, eqIndex).trim();
+    const right = line.slice(eqIndex + 1).trim();
+    if (!left || !right) continue;
+
+    const formattedLeft = left.replace(/\*/g, '×').replace(/\//g, '÷');
+    const isWordProblem = /[а-яА-Яa-zA-Z]{2,}/.test(left);
+    const prompt = isWordProblem ? formattedLeft : `${formattedLeft} = ?`;
+    parsed.push({
+      prompt,
+      answer: right,
+      isWordProblem,
+    });
+  }
+  return parsed;
+}
+
+function buildNumberDistractors(correct: number, rng: () => number, isMulOrDiv = false): string[] {
+  const set = new Set<number>([correct]);
+  const deltas = isMulOrDiv ? [-1, 1, -2, 2, -3, 3, -10, 10, -4, 4] : [-1, 1, -2, 2, -10, 10, -5, 5, -3, 3];
+  let guard = 0;
+  while (set.size < 4 && guard < 40) {
+    guard++;
+    const delta = deltas[Math.floor(rng() * deltas.length)];
+    const candidate = correct + delta;
+    if (candidate >= 0 && candidate !== correct) {
+      set.add(candidate);
+    }
+  }
+  let fallback = correct + 1;
+  while (set.size < 4) {
+    if (!set.has(fallback)) set.add(fallback);
+    fallback++;
+  }
+  const arr = Array.from(set).map(String);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function makeProblemId(rng: () => number): string {
+  return `q_${Math.floor(rng() * 1e9).toString(36)}`;
+}
+
+export function generateProblem(
+  config: ExpeditionConfig,
+  factStats: Record<string, FactStat>,
+  contentPacks: ContentPack[],
+  rng: () => number = Math.random
+): MathProblem {
+  // Check if custom content pack is selected
+  if (config.contentPackId) {
+    const pack = contentPacks.find((p) => p.id === config.contentPackId);
+    if (pack) {
+      if (pack.mode === 'custom-lines' && pack.customLines && pack.customLines.length > 0) {
+        const items = parseCustomPackLines(pack.customLines);
+        if (items.length > 0) {
+          const picked = items[Math.floor(rng() * items.length)];
+          const numAns = Number(picked.answer);
+          const isNumeric = !Number.isNaN(numAns) && /^\d+$/.test(picked.answer);
+          const choices = isNumeric
+            ? buildNumberDistractors(numAns, rng, true)
+            : [picked.answer, 'Другое', 'Не знаю', '0'];
+          return {
+            id: makeProblemId(rng),
+            prompt: picked.prompt,
+            format: 'classic',
+            operation: '×',
+            isAttention: picked.isWordProblem,
+            isWordProblem: picked.isWordProblem,
+            correctAnswer: picked.answer,
+            choices,
+            inputKind: isNumeric ? 'number' : 'number',
+            hintTitle: 'Подсказка из набора',
+            hintExplanation: `Внимательно перечитай условие: правильный ответ — ${picked.answer}.`,
+          };
+        }
+      } else if (pack.mode === 'rules' && pack.rules) {
+        config = {
+          ...config,
+          operations: pack.rules.operations.length ? pack.rules.operations : config.operations,
+          tables: pack.rules.tables.length ? pack.rules.tables : config.tables,
+          addSubRange: pack.rules.addSubRange || config.addSubRange,
+          formats: pack.rules.formats.length ? pack.rules.formats : config.formats,
+          contentPackId: undefined,
+        };
+      }
+    }
+  }
+
+  const ops = config.operations.length > 0 ? config.operations : (['×'] as MathOperation[]);
+  const formats = config.formats.length > 0 ? config.formats : (['classic'] as QuestionFormat[]);
+  const tables = config.tables.length > 0 ? config.tables : [2, 3, 4, 5, 6, 7, 8, 9];
+
+  const op = ops[Math.floor(rng() * ops.length)];
+  const format = formats[Math.floor(rng() * formats.length)];
+
+  let a = 0;
+  let b = 0;
+  let res = 0;
+  let tableNumber: number | undefined;
+  let factKey: string | undefined;
+
+  if (op === '×') {
+    a = tables[Math.floor(rng() * tables.length)];
+    // Weight toward weaker facts if stats exist
+    const bCandidates = [2, 3, 4, 5, 6, 7, 8, 9];
+    b = bCandidates[Math.floor(rng() * bCandidates.length)];
+    // Optionally swap order 40% of time
+    const displaySwap = rng() < 0.4;
+    tableNumber = a;
+    factKey = `${a}x${b}`;
+    if (displaySwap) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    res = a * b;
+  } else if (op === '÷') {
+    const divisor = tables[Math.floor(rng() * tables.length)];
+    const quotient = 2 + Math.floor(rng() * 8); // 2..9
+    a = divisor * quotient;
+    b = divisor;
+    res = quotient;
+    tableNumber = divisor;
+    factKey = `${divisor}x${quotient}`;
+  } else if (op === '+') {
+    const max = config.addSubRange;
+    a = 3 + Math.floor(rng() * Math.max(10, Math.floor(max * 0.7)));
+    b = 2 + Math.floor(rng() * Math.max(5, max - a));
+    res = a + b;
+  } else {
+    // '-'
+    const max = config.addSubRange;
+    a = 10 + Math.floor(rng() * Math.max(10, max - 10));
+    b = 2 + Math.floor(rng() * Math.max(2, a - 1));
+    res = a - b;
+  }
+
+  // Build hint
+  let hintTitle = 'Разложим по шагам';
+  let hintExplanation = `${a} ${op} ${b} = ${res}`;
+  let visualGrid: {rows: number; cols: number} | undefined;
+
+  if (op === '×') {
+    visualGrid = {rows: Math.min(a, 9), cols: Math.min(b, 9)};
+    if (b > 5) {
+      const part1 = a * 5;
+      const part2 = a * (b - 5);
+      hintTitle = `Секрет пятёрки`;
+      hintExplanation = `${a} × ${b} = ${a} × 5 + ${a} × ${b - 5} = ${part1} + ${part2} = ${res}`;
+    } else {
+      hintTitle = `Считаем группами`;
+      hintExplanation = `${b} раз(а) по ${a} — получается ровно ${res}.`;
+    }
+  } else if (op === '÷') {
+    visualGrid = {rows: Math.min(b, 9), cols: Math.min(res, 9)};
+    hintTitle = 'Обратное умножение';
+    hintExplanation = `Подумай: на сколько нужно умножить ${b}, чтобы вышло ${a}? ${b} × ${res} = ${a}!`;
+  } else if (op === '+') {
+    hintTitle = 'Удобный счёт';
+    hintExplanation = `Сложи сначала десятки, потом единицы: ${a} + ${b} = ${res}.`;
+  } else {
+    hintTitle = 'Проверка сложением';
+    hintExplanation = `Чтобы найти разность: ${res} + ${b} = ${a}, значит ${a} - ${b} = ${res}.`;
+  }
+
+  // Format question
+  if (format === 'find-operator') {
+    // Ensure operator is unambiguous (e.g. avoid 2+2 === 2*2)
+    let safeA = a;
+    let safeB = b;
+    let safeRes = res;
+    let safeOp = op;
+    if (safeA === 2 && safeB === 2 && (safeOp === '+' || safeOp === '×')) {
+      safeA = 3;
+      safeRes = safeOp === '+' ? 5 : 6;
+    }
+    if (safeB === 1 && (safeOp === '×' || safeOp === '÷')) {
+      safeB = 3;
+      safeRes = safeOp === '×' ? safeA * 3 : safeA;
+      if (safeOp === '÷') safeA = safeRes * 3;
+    }
+    return {
+      id: makeProblemId(rng),
+      prompt: `${safeA} [?] ${safeB} = ${safeRes}`,
+      format: 'find-operator',
+      operation: safeOp,
+      isAttention: true,
+      tableNumber,
+      factKey,
+      correctAnswer: safeOp,
+      choices: ['+', '-', '×', '÷'],
+      inputKind: 'operator',
+      hintTitle: 'Подбери знак',
+      hintExplanation: `Проверь знак «${safeOp}»: ${safeA} ${safeOp} ${safeB} = ${safeRes}.`,
+      visualGrid,
+    };
+  }
+
+  if (format === 'true-false') {
+    const isTrue = rng() < 0.5;
+    let shownRes = res;
+    if (!isTrue) {
+      const shift = rng() < 0.5 ? (op === '×' ? tableNumber || 2 : 2) : -(op === '×' ? tableNumber || 2 : 2);
+      shownRes = Math.max(1, res + (shift === 0 ? 3 : shift));
+      if (shownRes === res) shownRes = res + 1;
+    }
+    return {
+      id: makeProblemId(rng),
+      prompt: `${a} ${op} ${b} = ${shownRes}`,
+      format: 'true-false',
+      operation: op,
+      isAttention: true,
+      tableNumber,
+      factKey,
+      correctAnswer: isTrue ? 'Верно!' : 'Ловушка!',
+      choices: ['Верно!', 'Ловушка!'],
+      inputKind: 'boolean',
+      hintTitle: isTrue ? 'Это правда!' : 'Монстр схитрил!',
+      hintExplanation: `На самом деле ${a} ${op} ${b} = ${res}${isTrue ? ', всё верно!' : `, а не ${shownRes}!`}`,
+      visualGrid,
+    };
+  }
+
+  if (format === 'missing') {
+    const hideFirst = rng() < 0.5;
+    if (hideFirst) {
+      return {
+        id: makeProblemId(rng),
+        prompt: `? ${op} ${b} = ${res}`,
+        format: 'missing',
+        operation: op,
+        isAttention: false,
+        tableNumber,
+        factKey,
+        correctAnswer: String(a),
+        choices: buildNumberDistractors(a, rng, op === '×' || op === '÷'),
+        inputKind: 'number',
+        hintTitle,
+        hintExplanation,
+        visualGrid,
+      };
+    }
+    return {
+      id: makeProblemId(rng),
+      prompt: `${a} ${op} ? = ${res}`,
+      format: 'missing',
+      operation: op,
+      isAttention: false,
+      tableNumber,
+      factKey,
+      correctAnswer: String(b),
+      choices: buildNumberDistractors(b, rng, op === '×' || op === '÷'),
+      inputKind: 'number',
+      hintTitle,
+      hintExplanation,
+      visualGrid,
+    };
+  }
+
+  // Classic
+  return {
+    id: makeProblemId(rng),
+    prompt: `${a} ${op} ${b} = ?`,
+    format: 'classic',
+    operation: op,
+    isAttention: false,
+    tableNumber,
+    factKey,
+    correctAnswer: String(res),
+    choices: buildNumberDistractors(res, rng, op === '×' || op === '÷'),
+    inputKind: 'number',
+    hintTitle,
+    hintExplanation,
+    visualGrid,
+  };
+}
+
+// Re-queue a missed problem 2..3 turns later as a "РЕВАНШ!"
+export function scheduleRevanche(
+  queue: MathProblem[],
+  missed: MathProblem
+): MathProblem[] {
+  const revancheProblem: MathProblem = {
+    ...missed,
+    id: `${missed.id}_rev_${Date.now()}`,
+    isRevanche: true,
+  };
+  const copy = [...queue];
+  const insertAt = Math.min(copy.length, 2);
+  copy.splice(insertAt, 0, revancheProblem);
+  return copy;
+}
