@@ -41,6 +41,8 @@ export type PetEffectKind =
   | 'diamonds'
   | 'crit';
 
+export type WeaponEffectKind = 'wand' | 'diamond_sword' | 'pickaxe' | 'lantern';
+
 export interface CatalogItem {
   id: string;
   category: ItemCategory;
@@ -52,6 +54,8 @@ export interface CatalogItem {
   previewColors: [string, string];
   petBonus?: string;
   petEffect?: PetEffectKind;
+  weaponBonus?: string;
+  weaponEffect?: WeaponEffectKind;
   variant?: string;
 }
 
@@ -151,9 +155,12 @@ export interface PlayerState {
   name: string;
   nightsSurvived: number; // 1..99+
   campfireWarmth: number; // 0..100
+  campfireLevel?: number; // 1..6
+  campfireWoodSpent?: number;
   diamonds: number;
   wood: number;
   savedAnimals: string[];
+  encounteredMonsters?: string[];
   ownedItems: string[];
   avatar: AvatarConfig;
   lastBattleOutfitHash: string;
@@ -171,6 +178,9 @@ export interface PlayerState {
     claimedLoginDays: number[]; // 1..7
     chestOpensToday: number;
     chestLastDate: string;
+    freeChestLastDate?: string;
+    bossWinsTowardKey?: number; // 0..2
+    luckyKeys?: number;
   };
   audio: AudioSettings;
   push: PushSettings;

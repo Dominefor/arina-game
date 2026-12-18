@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildNumberDistractors,
   generateProblem,
   parseCustomPackLines,
   pickSmartTables,
   scheduleRevanche,
 } from './mathEngine';
+import {pickMonstersForRun} from './content/biomesAndMonsters';
+import {LOGIC_PROBLEMS_BANK} from './content/logicProblems';
 import type {ExpeditionConfig} from '../../types/game';
 
 const baseConfig: ExpeditionConfig = {
@@ -25,6 +28,25 @@ test('generates classic multiplication within selected tables and 4 unique choic
   assert.equal(problem.choices.length, 4);
   assert.equal(new Set(problem.choices).size, 4);
   assert.ok(problem.choices.includes(problem.correctAnswer));
+});
+
+test('buildNumberDistractors generates lookalike twins and adjacent table traps', () => {
+  const choices = buildNumberDistractors(42, () => 0.5, true, 6, 7);
+  assert.equal(choices.length, 4);
+  assert.equal(new Set(choices).size, 4);
+  assert.ok(choices.includes('42'));
+  const hasTwinOrNeighbor = choices.some((c) => ['24', '48', '36', '35', '49'].includes(c));
+  assert.ok(hasTwinOrNeighbor, `Expected lookalike trap in ${choices.join(', ')}`);
+});
+
+test('pickMonstersForRun scales boss tier smoothly by nightsSurvived', () => {
+  const early = pickMonstersForRun(8, 'sunny_warmup', 1);
+  assert.equal(early.at(-1)?.name, 'Король Слизней');
+
+  const highRun = pickMonstersForRun(12, 'custom', 55);
+  const boss = highRun.at(-1);
+  assert.ok(boss?.isBoss);
+  assert.ok((boss?.baseHp ?? 0) >= 210);
 });
 
 test('generates exact integer division without remainder', () => {
@@ -83,8 +105,6 @@ test('scheduleRevanche inserts missed problem 2 turns later with isRevanche flag
   assert.equal(updated[2].isRevanche, true);
   assert.equal(updated[2].prompt, p1.prompt);
 });
-
-import {LOGIC_PROBLEMS_BANK} from './content/logicProblems';
 
 test('LOGIC_PROBLEMS_BANK contains at least 100 unique multi-step and logic problems', () => {
   assert.ok(LOGIC_PROBLEMS_BANK.length >= 100, `Expected >= 100, got ${LOGIC_PROBLEMS_BANK.length}`);

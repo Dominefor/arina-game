@@ -354,7 +354,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   const standalone = isRunningStandalone();
 
   return (
-    <div className="w-full px-3 py-3 pb-24 max-w-5xl mx-auto space-y-4">
+    <div className="w-full px-3 py-3 pb-28 max-w-5xl mx-auto space-y-4 no-scrollbar">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="font-display text-xl font-black text-white">Родительская панель</h1>

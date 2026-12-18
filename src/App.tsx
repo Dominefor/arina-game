@@ -10,16 +10,18 @@ import {
   Sun,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
-import {audioEngine} from './audio/AudioEngine';
+import {audioEngine, type AudioPlaybackStatus} from './audio/AudioEngine';
 import {ArinaAvatar} from './components/avatar/ArinaAvatar';
+import {CampfireModal} from './components/camp/CampfireModal';
+import {CollectionModal} from './components/camp/CollectionModal';
 import {CampHub} from './components/hub/CampHub';
 import {ParentDashboard} from './components/parent/ParentDashboard';
 import {PWAInstallBanner} from './components/pwa/PWAInstallBanner';
 import {QuestsScreen} from './components/quests/QuestsScreen';
-import {WardrobeScreen} from './components/wardrobe/WardrobeScreen';
-import {CHEST_COST, DAILY_CHEST_LIMIT} from './data/wardrobeCatalog';
+import {type ChestOpenMode, WardrobeScreen} from './components/wardrobe/WardrobeScreen';
+import {computeCampfireStateFromWood} from './data/campfireProgress';
+import {BOSS_WINS_FOR_KEY, CHEST_COST, DAILY_CHEST_LIMIT} from './data/wardrobeCatalog';
 import {ExpeditionSetup} from './games/math-forest/ExpeditionSetup';
 import {type BattleResultSummary, MathBattleArena} from './games/math-forest/MathBattleArena';
 import {CAMPFIRE_CALENDAR, applyQuestEvent, getLocalDateKey} from './quests/questGenerator';
@@ -46,12 +48,16 @@ export default function App() {
 
   const [activeConfig, setActiveConfig] = useState<ExpeditionConfig | null>(null);
   const [battleSummary, setBattleSummary] = useState<BattleResultSummary | null>(null);
-  const [nightsInfoOpen, setNightsInfoOpen] = useState(false);
+  const [campfireModalOpen, setCampfireModalOpen] = useState(false);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
+  const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() => audioEngine.getStatus());
 
-  // Sync audio settings & screen state attribute
+  // Sync audio settings, playback status, & storage
   useEffect(() => {
     audioEngine.updateSettings(state.audio);
   }, [state.audio]);
+
+  useEffect(() => audioEngine.subscribeStatus(setAudioStatus), []);
 
   useEffect(() => {
     savePlayerState(state);
@@ -99,11 +105,20 @@ export default function App() {
   const handleStokeCampfire = () => {
     setState((prev) => {
       if (prev.wood <= 0) return prev;
+      const nextWood = prev.wood - 1;
+      const nextSpent = (prev.campfireWoodSpent ?? 0) + 1;
+      const prevLevel = prev.campfireLevel ?? 1;
+      const {level: nextLevel, tier, unlockedAnimalIds} = computeCampfireStateFromWood(nextSpent);
+      const levelBonus = nextLevel > prevLevel ? tier.rewardDiamonds : 0;
+      const mergedAnimals = Array.from(new Set([...prev.savedAnimals, ...unlockedAnimalIds]));
       return {
         ...prev,
-        wood: prev.wood - 1,
+        wood: nextWood,
+        campfireWoodSpent: nextSpent,
+        campfireLevel: nextLevel,
         campfireWarmth: Math.min(100, prev.campfireWarmth + 15),
-        diamonds: prev.diamonds + 2,
+        savedAnimals: mergedAnimals,
+        diamonds: prev.diamonds + 2 + levelBonus,
       };
     });
   };
@@ -137,18 +152,34 @@ export default function App() {
     });
   };
 
-  const handleOpenChest = (reward: {item?: CatalogItem; bonusDiamonds: number}) => {
+  const handleOpenChest = (reward: {
+    mode: ChestOpenMode;
+    item?: CatalogItem;
+    bonusDiamonds: number;
+  }) => {
     setState((prev) => {
       const todayKey = getLocalDateKey();
-      const openedToday =
-        prev.quests.chestLastDate === todayKey ? prev.quests.chestOpensToday || 0 : 0;
-      if (prev.diamonds < CHEST_COST || openedToday >= DAILY_CHEST_LIMIT) return prev;
-      const nextDiamonds = prev.diamonds - CHEST_COST + reward.bonusDiamonds;
-      const nextQuests = {
-        ...prev.quests,
-        chestOpensToday: openedToday + 1,
-        chestLastDate: todayKey,
-      };
+      let nextDiamonds = prev.diamonds;
+      const nextQuests = {...prev.quests};
+
+      if (reward.mode === 'free') {
+        if (prev.quests.freeChestLastDate === todayKey) return prev;
+        nextQuests.freeChestLastDate = todayKey;
+        nextDiamonds += reward.bonusDiamonds;
+      } else if (reward.mode === 'key') {
+        const keys = prev.quests.luckyKeys ?? 0;
+        if (keys <= 0) return prev;
+        nextQuests.luckyKeys = keys - 1;
+        nextDiamonds += reward.bonusDiamonds;
+      } else {
+        const openedToday =
+          prev.quests.chestLastDate === todayKey ? prev.quests.chestOpensToday || 0 : 0;
+        if (prev.diamonds < CHEST_COST || openedToday >= DAILY_CHEST_LIMIT) return prev;
+        nextDiamonds = prev.diamonds - CHEST_COST + reward.bonusDiamonds;
+        nextQuests.chestOpensToday = openedToday + 1;
+        nextQuests.chestLastDate = todayKey;
+      }
+
       if (reward.item) {
         const nextAvatar = {...prev.avatar, [reward.item.category]: reward.item.id};
         return {
@@ -266,12 +297,27 @@ export default function App() {
         else if (MILESTONE_NIGHTS.has(nextNights)) milestoneBonus = 10;
       }
 
+      let nextBossWins = prev.quests.bossWinsTowardKey ?? 0;
+      let nextLuckyKeys = prev.quests.luckyKeys ?? 0;
+      if (summary.won && summary.bossDefeated) {
+        nextBossWins += 1;
+        if (nextBossWins >= BOSS_WINS_FOR_KEY) {
+          nextBossWins = 0;
+          nextLuckyKeys += 1;
+        }
+      }
+
+      const mergedMonsters = Array.from(
+        new Set([...(prev.encounteredMonsters ?? []), ...(summary.encounteredMonsterIds ?? [])])
+      );
+
       return {
         ...prev,
         nightsSurvived: nextNights,
         campfireWarmth: Math.min(100, prev.campfireWarmth + (summary.won ? 20 : 5)),
         diamonds: prev.diamonds + summary.diamondsEarned + milestoneBonus,
         wood: prev.wood + summary.woodEarned,
+        encounteredMonsters: mergedMonsters,
         lastBattleOutfitHash: hashOutfit(prev.avatar),
         outfitChangedSinceLastBattle: false,
         factStats: nextFactStats,
@@ -279,6 +325,8 @@ export default function App() {
         quests: {
           ...prev.quests,
           items: nextQuestItems,
+          bossWinsTowardKey: nextBossWins,
+          luckyKeys: nextLuckyKeys,
         },
         stats: {
           totalProblemsSolved: prev.stats.totalProblemsSolved + summary.correctCount,
@@ -352,9 +400,9 @@ export default function App() {
           <span className="text-xs font-extrabold text-white">{state.name}</span>
         </button>
 
-        <div className="flex items-center gap-2.5 text-xs font-black tabular-nums">
-          <div className="flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-amber-400/25 px-2.5 py-1.5 text-amber-300">
-            <Gem className="w-3.5 h-3.5" />
+        <div className="flex items-center gap-1.5 text-xs font-black tabular-nums">
+          <div className="flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-amber-400/25 px-2 py-1.5 text-amber-300 whitespace-nowrap">
+            <Gem className="w-3.5 h-3.5 shrink-0" />
             <span data-testid="hud-diamonds">{state.diamonds}</span>
           </div>
           <button
@@ -362,14 +410,14 @@ export default function App() {
             data-testid="nights-info-btn"
             onClick={() => {
               audioEngine.playSfx('tap');
-              setNightsInfoOpen(true);
+              setCampfireModalOpen(true);
             }}
-            className="game-btn flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-orange-400/35 px-2.5 py-1.5 text-orange-300 hover:bg-indigo-900"
+            className="game-btn flex items-center gap-1 rounded-xl bg-indigo-950/90 border border-orange-400/35 px-2 py-1.5 text-orange-300 hover:bg-indigo-900 whitespace-nowrap"
           >
             {state.nightsSurvived >= 99 ? (
-              <Sun className="w-3.5 h-3.5 text-amber-300" />
+              <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             ) : (
-              <Flame className="w-3.5 h-3.5" />
+              <Flame className="w-3.5 h-3.5 shrink-0" />
             )}
             <span data-testid="hud-nights">
               {state.nightsSurvived >= 99
@@ -406,16 +454,30 @@ export default function App() {
       {/* Non-intrusive iOS PWA Install Banner (hidden when standalone) */}
       {screen !== 'battle' && <PWAInstallBanner />}
 
+      {audioStatus.needsPrompt && screen !== 'battle' && (
+        <div className="flex justify-end px-3 pt-1.5">
+          <button
+            type="button"
+            data-testid="audio-unlock-pill"
+            onClick={() => {
+              audioEngine.unlockAudio();
+            }}
+            className="game-btn animate-pulse rounded-full bg-[#19153d]/95 border border-amber-300/65 px-3 py-1 text-[11px] font-black text-amber-200 shadow-lg whitespace-nowrap"
+          >
+            Вкл. звук 🎵
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <main className="relative flex-1 flex flex-col w-full">
+      <main className="relative flex-1 flex flex-col w-full no-scrollbar">
         {screen === 'hub' && (
           <div className="relative flex-1 w-full min-h-[520px]">
             <CampHub
               state={state}
               hasUnclaimedQuests={hasUnclaimedQuests}
               onNavigate={navigateTo}
-              onStokeCampfire={handleStokeCampfire}
-              onOpenNightsInfo={() => setNightsInfoOpen(true)}
+              onOpenCampfireModal={() => setCampfireModalOpen(true)}
             />
           </div>
         )}
@@ -451,6 +513,7 @@ export default function App() {
             state={state}
             onClaimQuest={handleClaimQuest}
             onClaimLoginDay={handleClaimLoginDay}
+            onOpenCollection={() => setCollectionModalOpen(true)}
           />
         )}
 
@@ -540,76 +603,29 @@ export default function App() {
         </div>
       )}
 
-      {/* 99 Nights Lore & Progress Modal */}
-      {nightsInfoOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Тайна 99 Ночей"
-        >
-          <div className="w-full max-w-sm rounded-3xl border border-orange-400/40 bg-[#1a1640] p-5 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Flame className="w-5 h-5 text-orange-400" />
-                <h2 className="font-display text-lg font-black text-amber-300">
-                  Тайна 99 Ночей
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNightsInfoOpen(false)}
-                aria-label="Закрыть"
-                className="rounded-xl p-1 text-indigo-200 hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* Interactive Campfire 99 Nights & Wood Upgrade Modal */}
+      {campfireModalOpen && (
+        <CampfireModal
+          state={state}
+          onClose={() => setCampfireModalOpen(false)}
+          onStokeWood={handleStokeCampfire}
+          onOpenCollection={() => {
+            setCampfireModalOpen(false);
+            setCollectionModalOpen(true);
+          }}
+        />
+      )}
 
-            <div className="rounded-2xl bg-indigo-950/90 p-3 text-center">
-              <div className="text-xs text-indigo-300">Твой прогресс у костра</div>
-              <div className="mt-1 font-display text-2xl font-black text-white tabular-nums">
-                {state.nightsSurvived >= 99
-                  ? `Ночь ${state.nightsSurvived} · Рассвет настал!`
-                  : `Ночь ${state.nightsSurvived} из 99`}
-              </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
-                <div
-                  className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-400 transition-all"
-                  style={{width: `${Math.min(100, Math.round((state.nightsSurvived / 99) * 100))}%`}}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2 text-xs text-indigo-100 leading-relaxed">
-              <div className="rounded-2xl bg-indigo-950/70 p-2.5">
-                <strong className="text-amber-300">1 победа = +1 Ночь:</strong> Каждая пройденная экспедиция помогает пережить ещё одну ночь в лесу.
-              </div>
-              <div className="rounded-2xl bg-indigo-950/70 p-2.5">
-                <strong className="text-orange-300">Юбилейные вехи (5, 10, 25, 50, 75):</strong> На этих ночах костёр вспыхивает с новой силой и дарит +10 💎!
-              </div>
-              <div className="rounded-2xl bg-gradient-to-r from-amber-500/20 to-rose-500/20 border border-amber-400/35 p-2.5">
-                <strong className="text-emerald-300">Что будет на 99 Ночи?</strong><br />
-                Рассеется Тень Леса и наступит <strong>Великий Рассвет</strong>! Арина получит титул <strong>«Хранительница Рассвета»</strong> и сундук с <strong>+150 💎</strong>, а дальше откроются бесконечные Ночи Легенд (100+).
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setNightsInfoOpen(false)}
-              className="game-btn w-full rounded-2xl bg-amber-400 py-2.5 text-sm font-black text-slate-950"
-            >
-              К костру!
-            </button>
-          </div>
-        </div>
+      {/* Forest Collection Journal Modal */}
+      {collectionModalOpen && (
+        <CollectionModal state={state} onClose={() => setCollectionModalOpen(false)} />
       )}
 
       {/* Bottom Quick-Nav Bar (hidden during active combat) */}
       {screen !== 'battle' && (
         <nav
           aria-label="Быстрая навигация"
-          className="pb-nav-safe fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#13112c]/95 px-3 pt-2"
+          className="pb-nav-safe fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#13112c]/95 backdrop-blur-md shadow-[0_-10px_28px_rgba(0,0,0,0.5)] px-3 pt-2"
         >
           <div className="mx-auto grid max-w-md grid-cols-4 gap-2">
             {(

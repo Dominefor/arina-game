@@ -17,8 +17,12 @@ export type SfxName =
   | 'pet'
   | 'victory';
 
-const SILENT_WAV =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+export interface AudioPlaybackStatus {
+  unlocked: boolean;
+  isPlaying: boolean;
+  needsPrompt: boolean;
+  currentTrack: TrackId | null;
+}
 
 class AudioEngineImpl {
   private ctx: AudioContext | null = null;
@@ -30,21 +34,96 @@ class AudioEngineImpl {
     sfxVolume: 0.75,
   };
   private currentTrack: TrackId | null = null;
+  private currentTrackUrl: string | null = null;
   private trackIndices: Record<TrackId, number> = {
     hub: 0,
     wardrobe: 0,
     'math-forest': 0,
     boss: 0,
   };
-  private htmlAudio: HTMLAudioElement | null = null;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private isPlayingMusic = false;
   private isHidden = false;
   private initializedListeners = false;
   private noiseBuffer: AudioBuffer | null = null;
+  private listeners = new Set<(status: AudioPlaybackStatus) => void>();
 
   constructor() {
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       this.bindLifecycle();
     }
+  }
+
+  public getStatus(): AudioPlaybackStatus {
+    return {
+      unlocked: this.unlocked,
+      isPlaying: this.isPlayingMusic,
+      needsPrompt: this.settings.musicEnabled && !this.isPlayingMusic,
+      currentTrack: this.currentTrack,
+    };
+  }
+
+  public subscribeStatus(cb: (status: AudioPlaybackStatus) => void): () => void {
+    this.listeners.add(cb);
+    cb(this.getStatus());
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+
+  private emitStatus(): void {
+    const snap = this.getStatus();
+    for (const cb of this.listeners) {
+      cb(snap);
+    }
+  }
+
+  private ensureBgmAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (this.bgmAudio) return this.bgmAudio;
+
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    audio.setAttribute('webkit-playsinline', 'true');
+    audio.volume = Math.max(0, Math.min(1, this.settings.musicVolume));
+
+    audio.addEventListener('playing', () => {
+      this.unlocked = true;
+      this.isPlayingMusic = true;
+      this.emitStatus();
+    });
+
+    audio.addEventListener('pause', () => {
+      this.isPlayingMusic = false;
+      this.emitStatus();
+    });
+
+    audio.addEventListener('ended', () => {
+      if (this.bgmAudio !== audio || !this.currentTrack) return;
+      const track = MUSIC_TRACKS[this.currentTrack];
+      if (!track || track.urls.length === 0) return;
+      this.trackIndices[this.currentTrack] =
+        (this.trackIndices[this.currentTrack] + 1) % track.urls.length;
+      if (this.settings.musicEnabled && !this.isHidden) {
+        this.startTrackInternal(this.currentTrack);
+      }
+    });
+
+    audio.addEventListener('error', () => {
+      if (this.bgmAudio !== audio || !this.currentTrack) return;
+      const track = MUSIC_TRACKS[this.currentTrack];
+      if (track && track.urls.length > 1) {
+        const nextIdx = (this.trackIndices[this.currentTrack] + 1) % track.urls.length;
+        if (nextIdx !== this.trackIndices[this.currentTrack]) {
+          this.trackIndices[this.currentTrack] = nextIdx;
+          this.startTrackInternal(this.currentTrack);
+        }
+      }
+    });
+
+    this.bgmAudio = audio;
+    return audio;
   }
 
   private bindLifecycle(): void {
@@ -54,8 +133,9 @@ class AudioEngineImpl {
     const unlock = () => {
       this.unlockAudio();
     };
+    window.addEventListener('click', unlock, {passive: true, capture: true});
+    window.addEventListener('touchend', unlock, {passive: true, capture: true});
     window.addEventListener('pointerdown', unlock, {passive: true});
-    window.addEventListener('touchstart', unlock, {passive: true});
     window.addEventListener('keydown', unlock, {passive: true});
 
     document.addEventListener('visibilitychange', () => {
@@ -66,11 +146,7 @@ class AudioEngineImpl {
         this.isHidden = false;
         this.resumeAudioContext();
         if (this.settings.musicEnabled && this.currentTrack) {
-          if (this.htmlAudio) {
-            this.htmlAudio.play().catch(() => {});
-          } else {
-            this.startTrackInternal(this.currentTrack);
-          }
+          this.attemptPlayBgm();
         }
       }
     });
@@ -122,18 +198,40 @@ class AudioEngineImpl {
     }
   }
 
-  public unlockAudio(): void {
-    if (this.unlocked) {
-      this.resumeAudioContext();
-      if (this.settings.musicEnabled && this.currentTrack && !this.isHidden) {
-        if (this.htmlAudio && this.htmlAudio.paused) {
-          this.htmlAudio.play().catch(() => {});
-        } else if (!this.htmlAudio) {
-          this.startTrackInternal(this.currentTrack);
-        }
-      }
-      return;
+  private attemptPlayBgm(): void {
+    const audio = this.ensureBgmAudio();
+    if (!audio || !this.settings.musicEnabled || this.isHidden) return;
+    if (!this.currentTrack) {
+      this.currentTrack = 'hub';
     }
+    const track = MUSIC_TRACKS[this.currentTrack];
+    if (!track || track.urls.length === 0) return;
+    const idx = this.trackIndices[this.currentTrack] % track.urls.length;
+    const targetUrl = track.urls[idx];
+    if (this.currentTrackUrl !== targetUrl) {
+      this.currentTrackUrl = targetUrl;
+      audio.src = targetUrl;
+      audio.load();
+    }
+    audio.loop = track.urls.length === 1;
+    audio.volume = Math.max(0, Math.min(1, this.settings.musicVolume));
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          this.unlocked = true;
+          this.isPlayingMusic = true;
+          this.emitStatus();
+        })
+        .catch(() => {
+          this.isPlayingMusic = false;
+          this.emitStatus();
+        });
+    }
+  }
+
+  public unlockAudio(): void {
     const ctx = this.getContext();
     if (ctx) {
       try {
@@ -146,25 +244,25 @@ class AudioEngineImpl {
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
-        osc.stop(ctx.currentTime + 0.01);
+        osc.stop(ctx.currentTime + 0.015);
       } catch {
         // Ignore
       }
     }
-    try {
-      const silent = new Audio(SILENT_WAV);
-      silent.volume = 0.01;
-      silent.play().catch(() => {});
-    } catch {
-      // Ignore
-    }
-    this.unlocked = true;
-    if (this.settings.musicEnabled && this.currentTrack && !this.isHidden) {
-      if (this.htmlAudio) {
-        this.htmlAudio.play().catch(() => {});
-      } else {
-        this.startTrackInternal(this.currentTrack);
+
+    if (this.settings.musicEnabled && !this.isHidden) {
+      const audio = this.ensureBgmAudio();
+      if (audio) {
+        if (!audio.src && !this.currentTrack) {
+          this.currentTrack = 'hub';
+        }
+        if (audio.paused || !this.isPlayingMusic) {
+          this.attemptPlayBgm();
+        }
       }
+    } else {
+      this.unlocked = true;
+      this.emitStatus();
     }
   }
 
@@ -172,44 +270,47 @@ class AudioEngineImpl {
     const musicWasEnabled = this.settings.musicEnabled;
     this.settings = {...next};
 
-    if (this.htmlAudio) {
-      this.htmlAudio.volume = Math.max(0, Math.min(1, next.musicVolume));
+    const audio = this.bgmAudio;
+    if (audio) {
+      audio.volume = Math.max(0, Math.min(1, next.musicVolume));
     }
 
     if (!next.musicEnabled) {
       this.pausePlayback();
-    } else if (!musicWasEnabled && this.currentTrack && !this.isHidden) {
-      if (this.htmlAudio) {
-        this.htmlAudio.play().catch(() => {});
-      } else {
-        this.startTrackInternal(this.currentTrack);
-      }
+      this.emitStatus();
+    } else if ((!musicWasEnabled || !this.isPlayingMusic) && this.currentTrack && !this.isHidden) {
+      this.attemptPlayBgm();
+    } else {
+      this.emitStatus();
     }
   }
 
   public playTrack(trackId: TrackId): void {
-    if (this.currentTrack === trackId && this.htmlAudio) {
-      if (this.settings.musicEnabled && !this.isHidden && this.htmlAudio.paused) {
-        this.htmlAudio.play().catch(() => {});
-      }
+    const trackChanged = this.currentTrack !== trackId;
+    this.currentTrack = trackId;
+    if (!this.settings.musicEnabled || this.isHidden) {
+      this.emitStatus();
       return;
     }
-    this.currentTrack = trackId;
-    if (!this.settings.musicEnabled || this.isHidden) return;
+    if (!trackChanged && this.bgmAudio && !this.bgmAudio.paused) {
+      return;
+    }
     this.startTrackInternal(trackId);
   }
 
   private pausePlayback(): void {
-    if (this.htmlAudio) {
+    if (this.bgmAudio) {
       try {
-        this.htmlAudio.pause();
+        this.bgmAudio.pause();
       } catch {
         // Ignore
       }
     }
+    this.isPlayingMusic = false;
     if (this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
     }
+    this.emitStatus();
   }
 
   private startTrackInternal(trackId: TrackId): void {
@@ -217,43 +318,22 @@ class AudioEngineImpl {
     const track = MUSIC_TRACKS[trackId];
     if (!track || track.urls.length === 0) return;
 
-    this.stopCurrentMusicNodes();
+    const audio = this.ensureBgmAudio();
+    if (!audio) return;
 
     const idx = this.trackIndices[trackId] % track.urls.length;
     const url = track.urls[idx];
-    const audio = new Audio(url);
-    audio.preload = 'auto';
+    this.currentTrack = trackId;
+    audio.loop = track.urls.length === 1;
     audio.volume = Math.max(0, Math.min(1, this.settings.musicVolume));
 
-    if (track.urls.length === 1) {
-      audio.loop = true;
-    } else {
-      audio.loop = false;
-      audio.addEventListener('ended', () => {
-        if (this.htmlAudio !== audio) return;
-        this.trackIndices[trackId] = (idx + 1) % track.urls.length;
-        if (this.currentTrack === trackId && this.settings.musicEnabled && !this.isHidden) {
-          this.startTrackInternal(trackId);
-        }
-      });
+    if (this.currentTrackUrl !== url) {
+      this.currentTrackUrl = url;
+      audio.src = url;
+      audio.load();
     }
 
-    this.htmlAudio = audio;
-    audio.play().catch(() => {
-      // Browser autoplay blocked until first user tap; unlockAudio will play it
-    });
-  }
-
-  private stopCurrentMusicNodes(): void {
-    if (this.htmlAudio) {
-      try {
-        this.htmlAudio.pause();
-        this.htmlAudio.src = '';
-      } catch {
-        // Ignore
-      }
-      this.htmlAudio = null;
-    }
+    this.attemptPlayBgm();
   }
 
   public playSfx(name: SfxName, comboCount = 1): void {

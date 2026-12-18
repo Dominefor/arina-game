@@ -1,5 +1,5 @@
 import React from 'react';
-import {CheckCircle2, Flame, Gem, ScrollText, Sparkles, TreePine} from 'lucide-react';
+import {BookOpen, CheckCircle2, Flame, Gem, ScrollText, Sparkles, TreePine} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {CAMPFIRE_CALENDAR} from '../../quests/questGenerator';
 import type {PlayerState, QuestInstance} from '../../types/game';
@@ -8,12 +8,14 @@ interface QuestsScreenProps {
   state: PlayerState;
   onClaimQuest: (questId: string) => void;
   onClaimLoginDay: (day: number) => void;
+  onOpenCollection: () => void;
 }
 
 export const QuestsScreen: React.FC<QuestsScreenProps> = ({
   state,
   onClaimQuest,
   onClaimLoginDay,
+  onOpenCollection,
 }) => {
   const owlQuests = state.quests.items.filter((q) => q.scope === 'owl');
   const dailyQuests = state.quests.items.filter((q) => q.scope === 'daily');
@@ -89,17 +91,28 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
   };
 
   return (
-    <div className="w-full px-3 py-3 pb-24 max-w-4xl mx-auto space-y-5">
+    <div className="w-full px-3 py-3 pb-28 max-w-4xl mx-auto space-y-5 no-scrollbar">
       {/* 7-Day Campfire Login Calendar */}
       <section className="rounded-3xl border border-amber-400/30 bg-gradient-to-b from-[#251f4d] to-[#171436] p-4 shadow-xl">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <Flame className="w-5 h-5 text-amber-400" />
             <h2 className="font-display text-base sm:text-lg font-black text-white">
               Календарь Костра · День {state.quests.loginStreak} / 7
             </h2>
           </div>
-          <span className="text-xs font-bold text-amber-200">Заходи каждый день!</span>
+          <button
+            type="button"
+            data-testid="quests-open-collection-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              onOpenCollection();
+            }}
+            className="game-btn inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-900/80 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-indigo-800"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Коллекция</span>
+          </button>
         </div>
 
         <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">

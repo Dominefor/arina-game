@@ -40,9 +40,12 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     name: 'Арина',
     nightsSurvived: 1,
     campfireWarmth: 65,
+    campfireLevel: 1,
+    campfireWoodSpent: 0,
     diamonds: 15,
     wood: 4,
     savedAnimals: ['fawn', 'bunny'],
+    encounteredMonsters: [],
     ownedItems: getDefaultOwnedIds(),
     avatar: {...DEFAULT_AVATAR},
     lastBattleOutfitHash: hashOutfit(DEFAULT_AVATAR),
@@ -77,6 +80,9 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
       claimedLoginDays: [],
       chestOpensToday: 0,
       chestLastDate: todayKey,
+      freeChestLastDate: '',
+      bossWinsTowardKey: 0,
+      luckyKeys: 0,
     },
     audio: {
       musicEnabled: true,
@@ -128,6 +134,9 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
 
   return {
     ...state,
+    campfireLevel: Math.max(1, state.campfireLevel ?? 1),
+    campfireWoodSpent: state.campfireWoodSpent ?? 0,
+    encounteredMonsters: Array.isArray(state.encounteredMonsters) ? state.encounteredMonsters : [],
     quests: {
       ...state.quests,
       ...refreshed,
@@ -136,6 +145,9 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
       claimedLoginDays,
       chestOpensToday: chestReset ? 0 : (state.quests.chestOpensToday || 0),
       chestLastDate: todayKey,
+      freeChestLastDate: state.quests.freeChestLastDate ?? '',
+      bossWinsTowardKey: state.quests.bossWinsTowardKey ?? 0,
+      luckyKeys: state.quests.luckyKeys ?? 0,
     },
   };
 }
@@ -155,6 +167,11 @@ export function loadPlayerState(): PlayerState {
     const merged: PlayerState = {
       ...fallback,
       ...parsed,
+      campfireLevel: Math.max(1, parsed.campfireLevel ?? fallback.campfireLevel ?? 1),
+      campfireWoodSpent: parsed.campfireWoodSpent ?? fallback.campfireWoodSpent ?? 0,
+      encounteredMonsters: Array.isArray(parsed.encounteredMonsters)
+        ? parsed.encounteredMonsters
+        : fallback.encounteredMonsters,
       avatar: {...fallback.avatar, ...(parsed.avatar || {})},
       opStats: {...fallback.opStats, ...(parsed.opStats || {})},
       audio: {...fallback.audio, ...(parsed.audio || {})},
@@ -205,6 +222,11 @@ export function importPlayerStateJson(jsonStr: string): PlayerState | null {
     const merged: PlayerState = {
       ...fallback,
       ...parsed,
+      campfireLevel: Math.max(1, parsed.campfireLevel ?? fallback.campfireLevel ?? 1),
+      campfireWoodSpent: parsed.campfireWoodSpent ?? fallback.campfireWoodSpent ?? 0,
+      encounteredMonsters: Array.isArray(parsed.encounteredMonsters)
+        ? parsed.encounteredMonsters
+        : fallback.encounteredMonsters,
       avatar: {...fallback.avatar, ...(parsed.avatar || {})},
       opStats: {...fallback.opStats, ...(parsed.opStats || {})},
       audio: {...fallback.audio, ...(parsed.audio || {})},
@@ -214,6 +236,15 @@ export function importPlayerStateJson(jsonStr: string): PlayerState | null {
         ...fallback.quests,
         ...(parsed.quests || {}),
       },
+      ownedItems: Array.isArray(parsed.ownedItems)
+        ? Array.from(new Set([...getDefaultOwnedIds(), ...parsed.ownedItems]))
+        : fallback.ownedItems,
+      savedAnimals: Array.isArray(parsed.savedAnimals)
+        ? parsed.savedAnimals
+        : fallback.savedAnimals,
+      contentPacks: Array.isArray(parsed.contentPacks)
+        ? parsed.contentPacks
+        : fallback.contentPacks,
     };
     const synced = syncDailyLogin(merged);
     savePlayerState(synced);

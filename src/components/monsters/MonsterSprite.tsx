@@ -170,6 +170,31 @@ export const MonsterSprite: React.FC<MonsterSpriteProps> = ({
         )}
 
         {/* Towering Boss Archetypes */}
+        {monster.kind === 'slime_boss' && (
+          <g>
+            <rect x="16" y="34" width="108" height="88" rx="28" fill={c2} stroke="#0f172a" strokeWidth="3.5" />
+            <rect x="28" y="46" width="84" height="62" rx="18" fill={c1} opacity="0.82" />
+            <rect x="42" y="64" width="15" height="15" rx="3" fill="#0f172a" />
+            <rect x="83" y="64" width="15" height="15" rx="3" fill="#0f172a" />
+            <rect x="46" y="67" width="5" height="5" fill="#fde047" />
+            <rect x="87" y="67" width="5" height="5" fill="#fde047" />
+            <path d="M52 94 Q70 104 88 94" fill="none" stroke="#0f172a" strokeWidth="3.5" strokeLinecap="round" />
+          </g>
+        )}
+
+        {monster.kind === 'wolf_boss' && (
+          <g>
+            <polygon points="28,46 38,10 60,36" fill={c2} stroke="#0f172a" strokeWidth="3.5" />
+            <polygon points="112,46 102,10 80,36" fill={c2} stroke="#0f172a" strokeWidth="3.5" />
+            <rect x="24" y="32" width="92" height="86" rx="26" fill={c1} stroke="#0f172a" strokeWidth="3.5" />
+            <ellipse cx="70" cy="86" rx="28" ry="20" fill={c3} />
+            <circle cx="50" cy="64" r="7.5" fill="#22d3ee" stroke="#0f172a" strokeWidth="2" />
+            <circle cx="90" cy="64" r="7.5" fill="#22d3ee" stroke="#0f172a" strokeWidth="2" />
+            <polygon points="62,78 78,78 70,88" fill="#0f172a" />
+            <polygon points="56,96 62,105 68,96 74,105 80,96" fill="#fff" />
+          </g>
+        )}
+
         {monster.kind === 'deer_boss' && (
           <g>
             <path d="M46 42 L24 8 M32 26 L14 22 M38 30 L44 10" stroke={c3} strokeWidth="5.5" strokeLinecap="round" />

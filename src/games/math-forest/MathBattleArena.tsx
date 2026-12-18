@@ -32,6 +32,7 @@ export interface BattleResultSummary {
   firefliesCaught: number;
   revanchesWon: number;
   bossDefeated: boolean;
+  encounteredMonsterIds: string[];
   factEvents: Array<{
     factKey?: string;
     operation: MathOperation;
@@ -64,6 +65,48 @@ const PET_SHORT_BADGE: Record<string, string> = {
   crit: '+15 крит',
 };
 
+const WEAPON_SHORT_BADGE: Record<string, string> = {
+  wand: '5 комбо → +1 💎',
+  diamond_sword: '+12 ⚔️ · +1с',
+  pickaxe: '+20 по боссу',
+  lantern: '+1 🛡️ босс · ×2 ✨',
+};
+
+function renderMathPrompt(prompt: string, isWordProblem?: boolean): React.ReactNode {
+  if (isWordProblem) return prompt;
+  const parts = prompt.split(/(\[\?\]|\?|[+\-−×÷=])/g);
+  return parts.map((part, idx) => {
+    if (part === '+' || part === '-' || part === '−' || part === '×' || part === '÷') {
+      return (
+        <span
+          key={idx}
+          className="inline-block mx-1.5 text-amber-300 drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)] font-black scale-110"
+        >
+          {part}
+        </span>
+      );
+    }
+    if (part === '[?]' || part === '?') {
+      return (
+        <span
+          key={idx}
+          className="inline-flex items-center justify-center mx-1 px-2 py-0.5 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black"
+        >
+          {part}
+        </span>
+      );
+    }
+    if (part === '=') {
+      return (
+        <span key={idx} className="mx-1 text-emerald-300 font-black">
+          {part}
+        </span>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   state,
   config,
@@ -72,14 +115,17 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 }) => {
   const totalStages = config.waveCount;
   const petId = state.avatar.pet;
+  const weaponId = state.avatar.weapon;
   const activePet = useMemo(() => getItemById(petId), [petId]);
+  const activeWeapon = useMemo(() => getItemById(weaponId), [weaponId]);
   const petEffect = activePet?.petEffect || 'shield';
+  const weaponEffect = activeWeapon?.weaponEffect || 'wand';
   const superMax = petEffect === 'charge' ? 3 : 4;
 
-  // Pick 30-pool monsters + final Boss from 15-pool
+  // Pick 30-pool monsters + Night-scaled Boss from 15-pool
   const monsters = useMemo(
-    () => pickMonstersForRun(totalStages, config.presetId),
-    [totalStages, config.presetId]
+    () => pickMonstersForRun(totalStages, config.presetId, state.nightsSurvived),
+    [totalStages, config.presetId, state.nightsSurvived]
   );
 
   // Pre-build buffer of problems (expands dynamically for multi-HP monsters & boss)
@@ -149,10 +195,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }
   }, [isBossStage, phase]);
 
-  // Spawn Golden Firefly periodically (firefly pets double frequency)
+  // Spawn Golden Firefly periodically (firefly pets & lantern weapon double frequency)
   useEffect(() => {
     if (phase !== 'combat' || hintModal || helpOpen || turnCounter === 0) return;
-    const intervalTurns = petEffect === 'firefly' ? 2 : 4;
+    const intervalTurns = petEffect === 'firefly' || weaponEffect === 'lantern' ? 2 : 4;
     if (turnCounter % intervalTurns === 0) {
       const id = Date.now();
       setFirefly({
@@ -165,7 +211,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       }, 4500);
       return () => window.clearTimeout(timer);
     }
-  }, [turnCounter, phase, hintModal, helpOpen, petEffect]);
+  }, [turnCounter, phase, hintModal, helpOpen, petEffect, weaponEffect]);
 
   // Extreme mode 12s timer
   useEffect(() => {
@@ -223,6 +269,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     setPhase('done');
     const finalDiamonds = diamondsEarned + extraDiamonds;
     const woodEarned = didWin ? (config.bossDoubleReward ? 6 : 3) : 1;
+    const encounteredMonsterIds = Array.from(
+      new Set(monsters.slice(0, Math.min(stageIdx + 1, monsters.length)).map((m) => m.id))
+    );
     if (didWin) {
       audioEngine.playSfx('victory');
     }
@@ -236,6 +285,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       firefliesCaught,
       revanchesWon,
       bossDefeated: didWin,
+      encounteredMonsterIds,
       factEvents,
     });
   };
@@ -246,14 +296,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       isCrit: boolean;
       isSuper: boolean;
       isRevanche?: boolean;
+      isAttentionClear?: boolean;
+      wandBonusTriggered?: boolean;
       consumeQuestion: boolean;
     }
   ) => {
     const nextEnemyHp = Math.max(0, monsterHp - dmg);
     const defeated = nextEnemyHp <= 0;
 
-    // Slow, balanced crystal rewards
-    let earnedHere = 0;
+    // Slow, balanced crystal rewards + Wand 5-streak bonus
+    let earnedHere = opts.wandBonusTriggered ? 1 : 0;
     if (opts.isCrit && !opts.isSuper) earnedHere += 1;
     if (isBossStage) earnedHere += 1;
     if (defeated) {
@@ -276,6 +328,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       showPopup(`СУПЕР-УДАР! -${dmg} HP`, '#f472b6');
     } else if (opts.isRevanche) {
       showPopup(`РЕВАНШ! -${dmg} HP · +1 ❤️`, '#34d399');
+    } else if (opts.isAttentionClear) {
+      showPopup(`ОРЛИНЫЙ ГЛАЗ! 👁✨ -${dmg} HP`, '#a78bfa');
+    } else if (opts.wandBonusTriggered) {
+      showPopup(`+1 💎 (Палочка!) · -${dmg} HP`, '#f9a8d4');
     } else if (opts.isCrit) {
       showPopup(`КРИТ! -${dmg} HP`, '#fde047');
     } else {
@@ -313,11 +369,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           setStageIdx(nextStage);
           setMonsterHp(nextMonster.baseHp);
           if (nextMonster.isBoss) {
+            if (weaponEffect === 'lantern') {
+              setShieldCount((s) => s + 1);
+            }
             window.setTimeout(() => {
               audioEngine.playSfx('bossRoar');
               if (petEffect === 'dragon') {
                 setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
                 showPopup(`${activePet?.name || 'Питомец'} лечит: +1 ❤️!`, '#34d399');
+              } else if (weaponEffect === 'lantern') {
+                showPopup(`Фонарь дарит +1 🛡️ против Босса!`, '#fde047');
               } else {
                 showPopup(`БОСС: ${nextMonster.name}!`, '#fb7185');
               }
@@ -375,7 +436,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
     if (isCorrect) {
       const nextStreak = streak + 1;
-      const isCrit = config.tempo !== 'cozy' && elapsedMs < 4200;
+      const critThresholdMs = weaponEffect === 'diamond_sword' ? 5200 : 4200;
+      const isCrit = config.tempo !== 'cozy' && elapsedMs < critThresholdMs;
       setStreak(nextStreak);
       setBestStreak((b) => Math.max(b, nextStreak));
       setCorrectCount((c) => c + 1);
@@ -391,13 +453,21 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         (petEffect === 'damage' ? 8 : 0) +
         (petEffect === 'combo' && nextStreak >= 2 ? 5 : 0) +
         (petEffect === 'crit' && isCrit ? 15 : 0);
-      const dmg = (isCrit ? 55 : 35) + petBonusDmg;
+      const weaponBonusDmg =
+        (weaponEffect === 'diamond_sword' ? 12 : 0) +
+        (weaponEffect === 'pickaxe' && isBossStage ? 20 : 0);
+      const dmg = (isCrit ? 55 : 35) + petBonusDmg + weaponBonusDmg;
+      const wandBonusTriggered = weaponEffect === 'wand' && nextStreak > 0 && nextStreak % 5 === 0;
+      const isAttentionClear =
+        currentProblem.isAttention && currentProblem.format !== 'logic-life';
 
       audioEngine.playSfx(isCrit ? 'crit' : 'hit', nextStreak);
       applyDamageToCurrentEnemy(dmg, {
         isCrit,
         isSuper: false,
         isRevanche: currentProblem.isRevanche,
+        isAttentionClear,
+        wandBonusTriggered,
         consumeQuestion: true,
       });
     } else {
@@ -604,16 +674,28 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
           {/* Characters Stage */}
           <div className="relative flex items-end justify-between px-1 sm:px-6 pt-2 pb-1 min-h-[158px] sm:min-h-[184px]">
-            {/* Arina + Active Pet indicator */}
-            <div className="flex flex-col items-start">
-              {activePet && (
-                <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-black/50 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 whitespace-nowrap">
-                  <PetSprite petId={activePet.id} className="w-4 h-4 shrink-0" />
-                  <span>
-                    {activePet.name.split(' ')[0]} · {PET_SHORT_BADGE[petEffect] || '+бонус'}
-                  </span>
-                </div>
-              )}
+            {/* Arina + Active Pet & Weapon badges */}
+            <div className="flex flex-col items-start gap-1">
+              <div className="flex flex-wrap items-center gap-1 max-w-[185px] sm:max-w-[230px]">
+                {activePet && (
+                  <div className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 whitespace-nowrap">
+                    <PetSprite petId={activePet.id} className="w-4 h-4 shrink-0" />
+                    <span>
+                      {activePet.name.split(' ')[0]} · {PET_SHORT_BADGE[petEffect] || '+бонус'}
+                    </span>
+                  </div>
+                )}
+                {activeWeapon && (
+                  <div
+                    data-testid="battle-weapon-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-sky-400/25 px-2 py-0.5 text-[10px] font-bold text-sky-200 whitespace-nowrap"
+                  >
+                    <span>
+                      ⚔️ {WEAPON_SHORT_BADGE[weaponEffect] || 'Оружие'}
+                    </span>
+                  </div>
+                )}
+              </div>
               <div className={`transition-transform ${playerAnim === 'lunge' ? 'animate-lunge' : ''}`}>
                 <ArinaAvatar avatar={state.avatar} className="w-26 h-30 sm:w-32 sm:h-36" showPet />
               </div>
@@ -646,7 +728,17 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                       <path
                         d="M14 96 Q58 44 106 16"
                         fill="none"
-                        stroke={hitFx.kind === 'crit' ? '#fde047' : '#38bdf8'}
+                        stroke={
+                          hitFx.kind === 'crit'
+                            ? '#fde047'
+                            : weaponEffect === 'wand'
+                            ? '#f472b6'
+                            : weaponEffect === 'pickaxe'
+                            ? '#34d399'
+                            : weaponEffect === 'lantern'
+                            ? '#fbbf24'
+                            : '#38bdf8'
+                        }
                         strokeWidth={hitFx.kind === 'crit' ? '10' : '7'}
                         strokeLinecap="round"
                       />
@@ -657,6 +749,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                         strokeWidth="3.5"
                         strokeLinecap="round"
                       />
+                      {weaponEffect === 'wand' && (
+                        <polygon points="88,20 92,30 102,32 94,39 96,49 88,43 80,49 82,39 74,32 84,30" fill="#fde047" />
+                      )}
                     </g>
                   )}
                 </svg>
@@ -813,7 +908,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 : 'text-3xl sm:text-4xl font-mono-nums'
             }`}
           >
-            {currentProblem.prompt}
+            {renderMathPrompt(currentProblem.prompt, currentProblem.isWordProblem)}
           </div>
         </div>
       )}
@@ -933,8 +1028,14 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 <strong className="text-amber-300">Твой питомец ({activePet?.name}):</strong>{' '}
                 {activePet?.petBonus || 'Помогает в экспедиции!'}
               </div>
+              {activeWeapon && (
+                <div className="rounded-2xl bg-indigo-950/80 p-2.5">
+                  <strong className="text-sky-300">Твоё оружие ({activeWeapon.name}):</strong>{' '}
+                  {activeWeapon.weaponBonus || 'Усиливает атаки в экспедиции!'}
+                </div>
+              )}
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-sky-300">Светлячки:</strong> Лови жёлтых светлячков на экране — они дарят Щит 🛡️ и Алмазы 💎!
+                <strong className="text-emerald-300">Светлячки:</strong> Лови жёлтых светлячков на экране — они дарят Щит 🛡️ и Алмазы 💎!
               </div>
             </div>
             <button

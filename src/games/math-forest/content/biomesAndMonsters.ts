@@ -24,6 +24,8 @@ export type MonsterArchetype =
   | 'crab'
   | 'cactus'
   | 'ghost'
+  | 'slime_boss'
+  | 'wolf_boss'
   | 'deer_boss'
   | 'dragon_boss'
   | 'titan_boss'
@@ -157,21 +159,21 @@ export const REGULAR_MONSTERS: MonsterDef[] = [
 
 // 15 powerful, towering Boss varieties
 export const BOSS_MONSTERS: MonsterDef[] = [
-  {id: 'b01', name: 'Теневой Олень 99 Ночей', kind: 'deer_boss', accessory: 'horns', isBoss: true, baseHp: 160, taunt: 'Докажи силу у костра!', colors: ['#6366f1', '#312e81', '#fbbf24']},
-  {id: 'b02', name: 'Кристальный Дракон', kind: 'dragon_boss', accessory: 'wings', isBoss: true, baseHp: 180, taunt: 'Сокровища под защитой!', colors: ['#ec4899', '#7e22ce', '#22d3ee']},
-  {id: 'b03', name: 'Король Обсидиана', kind: 'titan_boss', accessory: 'crown', isBoss: true, baseHp: 200, taunt: 'Моя броня — тысячи рун!', colors: ['#4f46e5', '#1e1b4b', '#38bdf8']},
-  {id: 'b04', name: 'Звёздный Феникс', kind: 'phoenix_boss', accessory: 'flames', isBoss: true, baseHp: 170, taunt: 'Ярче всех комет!', colors: ['#fb923c', '#e11d48', '#fef08a']},
-  {id: 'b05', name: 'Снежный Мамонт-Король', kind: 'mammoth_boss', accessory: 'horns', isBoss: true, baseHp: 210, taunt: 'Топ-топ по сугробам!', colors: ['#93c5fd', '#1d4ed8', '#f8fafc']},
-  {id: 'b06', name: 'Изумрудный Василиск', kind: 'basilisk_boss', accessory: 'crystals', isBoss: true, baseHp: 190, taunt: 'Хитрые задачи ждут!', colors: ['#34d399', '#065f46', '#fde047']},
-  {id: 'b07', name: 'Космический Сфинкс', kind: 'sphinx_boss', accessory: 'crown', isBoss: true, baseHp: 200, taunt: 'Разгадай мою загадку!', colors: ['#fbbf24', '#92400e', '#a78bfa']},
-  {id: 'b08', name: 'Владыка Ночных Теней', kind: 'shadow_lord', accessory: 'wings', isBoss: true, baseHp: 220, taunt: 'Только знания зажгут свет!', colors: ['#a855f7', '#2e1065', '#f472b6']},
-  {id: 'b09', name: 'Древний Лесной Энтыч', kind: 'titan_boss', accessory: 'crystals', isBoss: true, baseHp: 195, taunt: 'Корни держат тайну!', colors: ['#22c55e', '#14532d', '#fbbf24']},
-  {id: 'b10', name: 'Император Лавы', kind: 'dragon_boss', accessory: 'flames', isBoss: true, baseHp: 230, taunt: 'Не обожгись в счёте!', colors: ['#f97316', '#991b1b', '#fde047']},
-  {id: 'b11', name: 'Повелитель Грибов', kind: 'mammoth_boss', accessory: 'crown', isBoss: true, baseHp: 185, taunt: 'Грибное войско вперёд!', colors: ['#fb7185', '#9f1239', '#fef3c7']},
-  {id: 'b12', name: 'Олень Полярного Сияния', kind: 'deer_boss', accessory: 'crystals', isBoss: true, baseHp: 215, taunt: 'Северное сияние зовёт!', colors: ['#2dd4bf', '#0f766e', '#e0f2fe']},
-  {id: 'b13', name: 'Механический Титан', kind: 'titan_boss', accessory: 'spikes', isBoss: true, baseHp: 225, taunt: 'Шестерёнки крутятся!', colors: ['#94a3b8', '#334155', '#22d3ee']},
-  {id: 'b14', name: 'Грозовой Феникс', kind: 'phoenix_boss', accessory: 'wings', isBoss: true, baseHp: 205, taunt: 'Молния в каждом ответе!', colors: ['#38bdf8', '#1e40af', '#fde047']},
-  {id: 'b15', name: 'Хранитель 99 Ночи', kind: 'shadow_lord', accessory: 'crown', isBoss: true, baseHp: 240, taunt: 'Финальное испытание костра!', colors: ['#f472b6', '#312e81', '#fde047']},
+  {id: 'b01', name: 'Король Слизней', kind: 'slime_boss', accessory: 'crown', isBoss: true, baseHp: 150, taunt: 'Мой желейный замок непобедим!', colors: ['#34d399', '#059669', '#fde047']},
+  {id: 'b02', name: 'Ледяной Волк', kind: 'wolf_boss', accessory: 'crystals', isBoss: true, baseHp: 170, taunt: 'Морозный ветер проверит твой счёт!', colors: ['#7dd3fc', '#0369a1', '#e0f2fe']},
+  {id: 'b03', name: 'Теневой Олень 99 Ночей', kind: 'deer_boss', accessory: 'horns', isBoss: true, baseHp: 185, taunt: 'Докажи силу у костра!', colors: ['#6366f1', '#312e81', '#fbbf24']},
+  {id: 'b04', name: 'Кристальный Дракон', kind: 'dragon_boss', accessory: 'wings', isBoss: true, baseHp: 210, taunt: 'Сокровища под защитой!', colors: ['#ec4899', '#7e22ce', '#22d3ee']},
+  {id: 'b05', name: 'Король Обсидиана', kind: 'titan_boss', accessory: 'crown', isBoss: true, baseHp: 200, taunt: 'Моя броня — тысячи рун!', colors: ['#4f46e5', '#1e1b4b', '#38bdf8']},
+  {id: 'b06', name: 'Звёздный Феникс', kind: 'phoenix_boss', accessory: 'flames', isBoss: true, baseHp: 180, taunt: 'Ярче всех комет!', colors: ['#fb923c', '#e11d48', '#fef08a']},
+  {id: 'b07', name: 'Снежный Мамонт-Король', kind: 'mammoth_boss', accessory: 'horns', isBoss: true, baseHp: 210, taunt: 'Топ-топ по сугробам!', colors: ['#93c5fd', '#1d4ed8', '#f8fafc']},
+  {id: 'b08', name: 'Изумрудный Василиск', kind: 'basilisk_boss', accessory: 'crystals', isBoss: true, baseHp: 195, taunt: 'Хитрые задачи ждут!', colors: ['#34d399', '#065f46', '#fde047']},
+  {id: 'b09', name: 'Космический Сфинкс', kind: 'sphinx_boss', accessory: 'crown', isBoss: true, baseHp: 205, taunt: 'Разгадай мою загадку!', colors: ['#fbbf24', '#92400e', '#a78bfa']},
+  {id: 'b10', name: 'Владыка Ночных Теней', kind: 'shadow_lord', accessory: 'wings', isBoss: true, baseHp: 225, taunt: 'Только знания зажгут свет!', colors: ['#a855f7', '#2e1065', '#f472b6']},
+  {id: 'b11', name: 'Древний Лесной Энтыч', kind: 'titan_boss', accessory: 'crystals', isBoss: true, baseHp: 195, taunt: 'Корни держат тайну!', colors: ['#22c55e', '#14532d', '#fbbf24']},
+  {id: 'b12', name: 'Император Лавы', kind: 'dragon_boss', accessory: 'flames', isBoss: true, baseHp: 230, taunt: 'Не обожгись в счёте!', colors: ['#f97316', '#991b1b', '#fde047']},
+  {id: 'b13', name: 'Повелитель Грибов', kind: 'mammoth_boss', accessory: 'crown', isBoss: true, baseHp: 185, taunt: 'Грибное войско вперёд!', colors: ['#fb7185', '#9f1239', '#fef3c7']},
+  {id: 'b14', name: 'Олень Полярного Сияния', kind: 'deer_boss', accessory: 'crystals', isBoss: true, baseHp: 215, taunt: 'Северное сияние зовёт!', colors: ['#2dd4bf', '#0f766e', '#e0f2fe']},
+  {id: 'b15', name: 'Хранитель 99 Ночи', kind: 'shadow_lord', accessory: 'crown', isBoss: true, baseHp: 245, taunt: 'Финальное испытание костра!', colors: ['#f472b6', '#312e81', '#fde047']},
 ];
 
 export function getBiomeForWave(waveIndex: number, totalWaves: number): BiomeDef {
@@ -180,7 +182,34 @@ export function getBiomeForWave(waveIndex: number, totalWaves: number): BiomeDef
   return BIOMES[idx];
 }
 
-export function pickMonstersForRun(totalWaves: number, presetId?: string): MonsterDef[] {
+export function pickBossForNight(nightsSurvived: number, presetId?: string): MonsterDef {
+  if (presetId === 'night_deer_boss') {
+    return BOSS_MONSTERS.find((b) => b.id === 'b03') || BOSS_MONSTERS[0];
+  }
+  if (presetId === 'sunny_warmup') {
+    return BOSS_MONSTERS[0]; // Король Слизней
+  }
+  if (nightsSurvived < 10) {
+    const early = BOSS_MONSTERS.filter((b) => ['b01', 'b02', 'b13', 'b06'].includes(b.id));
+    return early[Math.floor(Math.random() * early.length)];
+  }
+  if (nightsSurvived < 25) {
+    const mid = BOSS_MONSTERS.filter((b) => ['b02', 'b03', 'b08', 'b11', 'b05'].includes(b.id));
+    return mid[Math.floor(Math.random() * mid.length)];
+  }
+  if (nightsSurvived < 50) {
+    const high = BOSS_MONSTERS.filter((b) => ['b03', 'b04', 'b07', 'b09', 'b14'].includes(b.id));
+    return high[Math.floor(Math.random() * high.length)];
+  }
+  const legend = BOSS_MONSTERS.filter((b) => ['b04', 'b10', 'b12', 'b14', 'b15'].includes(b.id));
+  return legend[Math.floor(Math.random() * legend.length)];
+}
+
+export function pickMonstersForRun(
+  totalWaves: number,
+  presetId?: string,
+  nightsSurvived = 1
+): MonsterDef[] {
   const pool = [...REGULAR_MONSTERS];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -191,10 +220,6 @@ export function pickMonstersForRun(totalWaves: number, presetId?: string): Monst
   for (let i = 0; i < stageCount - 1; i++) {
     list.push(pool[i % pool.length]);
   }
-  const boss =
-    presetId === 'night_deer_boss'
-      ? BOSS_MONSTERS[0]
-      : BOSS_MONSTERS[Math.floor(Math.random() * BOSS_MONSTERS.length)];
-  list.push(boss);
+  list.push(pickBossForNight(nightsSurvived, presetId));
   return list;
 }

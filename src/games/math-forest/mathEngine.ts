@@ -88,23 +88,77 @@ export function parseCustomPackLines(lines: string[]): Array<{
   return parsed;
 }
 
-function buildNumberDistractors(correct: number, rng: () => number, isMulOrDiv = false): string[] {
-  const set = new Set<number>([correct]);
-  const deltas = isMulOrDiv ? [-1, 1, -2, 2, -3, 3, -10, 10, -4, 4] : [-1, 1, -2, 2, -10, 10, -5, 5, -3, 3];
-  let guard = 0;
-  while (set.size < 4 && guard < 40) {
-    guard++;
-    const delta = deltas[Math.floor(rng() * deltas.length)];
-    const candidate = correct + delta;
-    if (candidate >= 0 && candidate !== correct) {
-      set.add(candidate);
+export function buildNumberDistractors(
+  correct: number,
+  rng: () => number = Math.random,
+  isMulOrDiv = false,
+  factorA?: number,
+  factorB?: number
+): string[] {
+  const candidates: number[] = [];
+
+  // 1. Digit-swapped lookalike twin (e.g. 42 -> 24, 56 -> 65)
+  if (correct >= 12 && correct <= 99) {
+    const tens = Math.floor(correct / 10);
+    const ones = correct % 10;
+    if (ones !== 0 && ones !== tens) {
+      candidates.push(ones * 10 + tens);
     }
   }
+
+  // 2. Adjacent multiplication table traps (e.g. 6*7=42 -> 48, 36, 35, 49)
+  if (factorA && factorB) {
+    const tableNeighbors = [
+      factorA * (factorB + 1),
+      factorA * Math.max(1, factorB - 1),
+      (factorA + 1) * factorB,
+      Math.max(1, factorA - 1) * factorB,
+      correct + 2,
+      correct - 2,
+    ];
+    for (const val of tableNeighbors) {
+      if (val > 0 && val !== correct) {
+        candidates.push(val);
+      }
+    }
+  }
+
+  // 3. Lookalike same-tens / close offset distractors (e.g. 48 -> 46, 54, 38)
+  const lookalikeOffsets = isMulOrDiv
+    ? [2, -2, 6, -6, 4, -4, 10, -10, 1, -1]
+    : [10, -10, 2, -2, 1, -1, 5, -5, 3, -3];
+  for (const off of lookalikeOffsets) {
+    const v = correct + off;
+    if (v > 0 && v !== correct) {
+      candidates.push(v);
+    }
+  }
+
+  // Shuffle candidate pool softly while preserving high priority of traps
+  const uniqueTraps = Array.from(new Set(candidates)).filter(
+    (v) => v >= 0 && v !== correct
+  );
+  const set = new Set<number>([correct]);
+  const topSlice = uniqueTraps.slice(0, 6);
+  for (let i = topSlice.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [topSlice[i], topSlice[j]] = [topSlice[j], topSlice[i]];
+  }
+  for (const v of topSlice) {
+    if (set.size >= 4) break;
+    set.add(v);
+  }
+  for (const v of uniqueTraps) {
+    if (set.size >= 4) break;
+    set.add(v);
+  }
+
   let fallback = correct + 1;
   while (set.size < 4) {
     if (!set.has(fallback)) set.add(fallback);
     fallback++;
   }
+
   const arr = Array.from(set).map(String);
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -294,9 +348,15 @@ export function generateProblem(
     const isTrue = rng() < 0.5;
     let shownRes = res;
     if (!isTrue) {
-      const shift = rng() < 0.5 ? (op === '×' ? tableNumber || 2 : 2) : -(op === '×' ? tableNumber || 2 : 2);
-      shownRes = Math.max(1, res + (shift === 0 ? 3 : shift));
-      if (shownRes === res) shownRes = res + 1;
+      if (op === '×' && res >= 12) {
+        const swapped = (res % 10) * 10 + Math.floor(res / 10);
+        const adjacent = rng() < 0.5 ? a * (b + 1) : a * Math.max(2, b - 1);
+        shownRes = res % 10 !== 0 && swapped !== res && rng() < 0.45 ? swapped : adjacent;
+      } else {
+        const shift = rng() < 0.5 ? (op === '×' ? tableNumber || 2 : 2) : -(op === '×' ? tableNumber || 2 : 2);
+        shownRes = Math.max(1, res + (shift === 0 ? 3 : shift));
+      }
+      if (shownRes === res) shownRes = res + 2;
     }
     return {
       id: makeProblemId(rng),
@@ -361,7 +421,13 @@ export function generateProblem(
     tableNumber,
     factKey,
     correctAnswer: String(res),
-    choices: buildNumberDistractors(res, rng, op === '×' || op === '÷'),
+    choices: buildNumberDistractors(
+      res,
+      rng,
+      op === '×' || op === '÷',
+      op === '×' ? a : undefined,
+      op === '×' ? b : undefined
+    ),
     inputKind: 'number',
     hintTitle,
     hintExplanation,

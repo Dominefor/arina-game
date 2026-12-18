@@ -1,8 +1,8 @@
 import React, {useState} from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Dices,
+  Gem,
+  Map,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -37,6 +37,13 @@ const FORMAT_OPTIONS: Array<{id: QuestionFormat; label: string; example: string}
   {id: 'true-false', label: 'Правда / Ложь', example: '7 × 8 = 54'},
   {id: 'logic-life', label: 'Логика и жизнь', example: 'Задачи в 2–3 шага'},
 ];
+
+const OP_PILLS: Record<MathOperation, {label: string; cls: string}> = {
+  '+': {label: '➕ Сложение', cls: 'bg-amber-400/15 text-amber-200 border-amber-400/35'},
+  '-': {label: '➖ Вычитание', cls: 'bg-orange-400/15 text-orange-200 border-orange-400/35'},
+  '×': {label: '✖️ Умножение', cls: 'bg-emerald-400/15 text-emerald-200 border-emerald-400/35'},
+  '÷': {label: '➗ Деление', cls: 'bg-sky-400/15 text-sky-200 border-sky-400/35'},
+};
 
 const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
   switch (presetId) {
@@ -143,12 +150,18 @@ export function createRandomAdventureConfig(state: PlayerState): ExpeditionConfi
   };
 }
 
+function getPresetRewardPreview(config: ExpeditionConfig): {diamonds: string; wood: number} {
+  if (config.bossDoubleReward) return {diamonds: '30–48', wood: 6};
+  if (config.waveCount >= 12) return {diamonds: '18–30', wood: 3};
+  return {diamonds: '12–22', wood: 3};
+}
+
 export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   state,
   onStart,
   onBack,
 }) => {
-  const [builderOpen, setBuilderOpen] = useState(false);
+  const [setupTab, setSetupTab] = useState<'presets' | 'custom'>('presets');
   const [custom, setCustom] = useState<ExpeditionConfig>({
     title: 'Свой заход',
     operations: ['×', '÷'],
@@ -213,9 +226,10 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   };
 
   const activePet = getItemById(state.avatar.pet);
+  const activeWeapon = getItemById(state.avatar.weapon);
 
   return (
-    <div className="w-full px-3 py-3 pb-24 max-w-5xl mx-auto space-y-4">
+    <div className="w-full px-3 py-3 pb-28 max-w-5xl mx-auto space-y-3.5 no-scrollbar">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-xl sm:text-2xl font-black text-white">
@@ -266,344 +280,412 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
         </span>
       </button>
 
-      {/* Active Pet Companion Perk */}
-      {activePet && (
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-400/25 bg-[#1b1742] px-3.5 py-2.5">
-          <PetSprite petId={activePet.id} className="w-10 h-10 shrink-0" />
-          <div className="min-w-0 text-xs">
-            <div className="font-extrabold text-white">
-              Спутник: {activePet.name}
-            </div>
-            <div className="text-amber-300 font-bold">
-              Бонус в бою: {activePet.petBonus}
+      {/* Active Companion + Weapon Bonus Banner */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {activePet && (
+          <div className="flex items-center gap-3 rounded-2xl border border-amber-400/25 bg-[#1b1742] px-3.5 py-2.5">
+            <PetSprite petId={activePet.id} className="w-10 h-10 shrink-0" />
+            <div className="min-w-0 text-xs">
+              <div className="font-extrabold text-white">Спутник: {activePet.name}</div>
+              <div className="text-amber-300 font-bold">{activePet.petBonus}</div>
             </div>
           </div>
+        )}
+        {activeWeapon && (
+          <div className="flex items-center gap-3 rounded-2xl border border-sky-400/25 bg-[#171c45] px-3.5 py-2.5">
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 font-black text-sm"
+              style={{
+                background: `linear-gradient(135deg, ${activeWeapon.previewColors[0]}44, ${activeWeapon.previewColors[1]}44)`,
+              }}
+            >
+              ⚔️
+            </div>
+            <div className="min-w-0 text-xs">
+              <div className="font-extrabold text-white">Снаряжение: {activeWeapon.name}</div>
+              <div className="text-sky-300 font-bold">
+                {activeWeapon.weaponBonus || activeWeapon.description}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Prominent Segmented Tabs right under Companion/Weapon */}
+      <div
+        data-testid="expedition-setup-tabs"
+        className="grid grid-cols-2 gap-2 rounded-2xl bg-[#110e2c] border border-indigo-400/25 p-1.5"
+        role="tablist"
+        aria-label="Режим выбора похода"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={setupTab === 'presets'}
+          data-testid="tab-presets-btn"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setSetupTab('presets');
+          }}
+          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-black transition ${
+            setupTab === 'presets'
+              ? 'bg-emerald-400 text-slate-950 shadow'
+              : 'text-indigo-200 hover:bg-white/5'
+          }`}
+        >
+          <Map className="w-4 h-4" />
+          <span>Готовые тропы</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={setupTab === 'custom'}
+          data-testid="tab-custom-btn"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setSetupTab('custom');
+          }}
+          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-black transition ${
+            setupTab === 'custom'
+              ? 'bg-amber-400 text-slate-950 shadow'
+              : 'text-indigo-200 hover:bg-white/5'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          <span>Свой заход</span>
+        </button>
+      </div>
+
+      {/* TAB 1: Presets with Operation Pills & Reward Previews */}
+      {setupTab === 'presets' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {EXPEDITION_PRESETS.map((preset) => {
+            const reward = getPresetRewardPreview(preset.config);
+            const isAttention = preset.id === 'keen_eye';
+            const isLogic = preset.id === 'logic_stories';
+
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`preset-${preset.id}`}
+                onClick={() => {
+                  audioEngine.playSfx('portal');
+                  onStart(preset.config);
+                }}
+                className="game-btn group relative flex flex-col justify-between rounded-3xl border border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] p-4 text-left shadow-lg hover:border-emerald-400/60 active:scale-[0.98] transition"
+              >
+                <div>
+                  <div className="flex items-start gap-3">
+                    <ModePresetIcon presetId={preset.id} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                        <span className="font-extrabold truncate" style={{color: preset.accentColor}}>
+                          {preset.badge}
+                        </span>
+                        <span className="text-indigo-300 tabular-nums shrink-0">
+                          {preset.config.waveCount} этапов
+                        </span>
+                      </div>
+                      <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors leading-snug">
+                        {preset.title}
+                      </div>
+                      <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
+                        {preset.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Operation / Skill Pill Badges */}
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {isAttention ? (
+                      <span className="rounded-xl border border-violet-400/35 bg-violet-400/15 px-2 py-0.5 text-[11px] font-extrabold text-violet-200">
+                        👁 Внимательность
+                      </span>
+                    ) : isLogic ? (
+                      <span className="rounded-xl border border-orange-400/35 bg-orange-400/15 px-2 py-0.5 text-[11px] font-extrabold text-orange-200">
+                        🧠 Логика · 2–3 шага
+                      </span>
+                    ) : (
+                      preset.config.operations.map((op) => (
+                        <span
+                          key={op}
+                          className={`rounded-xl border px-2 py-0.5 text-[11px] font-extrabold ${OP_PILLS[op].cls}`}
+                        >
+                          {OP_PILLS[op].label}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-300 tabular-nums">
+                    <Gem className="w-3.5 h-3.5" />
+                    +{reward.diamonds} · 🪵 +{reward.wood}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-slate-950">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    В бой!
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* 1-Tap Presets with Custom Picture Icons */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {EXPEDITION_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            data-testid={`preset-${preset.id}`}
-            onClick={() => {
-              audioEngine.playSfx('portal');
-              onStart(preset.config);
-            }}
-            className="game-btn group relative flex flex-col justify-between rounded-3xl border border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] p-4 text-left shadow-lg hover:border-emerald-400/60 active:scale-[0.98] transition"
-          >
-            <div className="flex items-start gap-3">
-              <ModePresetIcon presetId={preset.id} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                  <span className="font-extrabold truncate" style={{color: preset.accentColor}}>
-                    {preset.badge}
-                  </span>
-                  <span className="text-indigo-300 tabular-nums shrink-0">
-                    {preset.config.waveCount} этапов
-                  </span>
-                </div>
-                <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors leading-snug">
-                  {preset.title}
-                </div>
-                <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
-                  {preset.subtitle}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between pt-2 border-t border-white/10">
-              <span className="text-xs font-bold text-indigo-300 font-mono-nums">
-                {preset.config.operations.join(' · ')}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-slate-950">
-                <Play className="w-3.5 h-3.5 fill-current" />
-                В бой!
-              </span>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* Expandable Custom Builder */}
-      <div className="rounded-3xl border border-indigo-400/25 bg-[#19163d] shadow-xl overflow-hidden">
-        <button
-          type="button"
-          onClick={() => {
-            audioEngine.playSfx('tap');
-            setBuilderOpen((v) => !v);
-          }}
-          aria-expanded={builderOpen}
-          className="game-btn w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-white/5 transition"
+      {/* TAB 2: Instant Custom Builder */}
+      {setupTab === 'custom' && (
+        <div
+          data-testid="custom-builder-panel"
+          className="rounded-3xl border border-indigo-400/25 bg-[#19163d] p-4 sm:p-5 shadow-xl space-y-4"
         >
-          <div className="flex items-center gap-2.5">
-            <SlidersHorizontal className="w-5 h-5 text-amber-300" />
-            <div>
-              <div className="font-display text-base font-extrabold text-white">
-                Конструктор «Свой заход»
-              </div>
-              <div className="text-xs text-indigo-200">
-                Операции, нужные таблицы умножения, форматы внимания и наборы
-              </div>
+          {/* Operations */}
+          <div>
+            <div className="text-xs font-bold text-indigo-200 mb-2">
+              1. Какие действия тренируем:
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {ALL_OPS.map((op) => {
+                const active = custom.operations.includes(op);
+                return (
+                  <button
+                    key={op}
+                    type="button"
+                    onClick={() => toggleOp(op)}
+                    className={`game-btn rounded-2xl py-2.5 text-lg font-black transition ${
+                      active
+                        ? 'bg-emerald-400 text-slate-950 shadow'
+                        : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
+                    }`}
+                  >
+                    {op}
+                  </button>
+                );
+              })}
             </div>
           </div>
-          {builderOpen ? (
-            <ChevronUp className="w-5 h-5 text-indigo-300 shrink-0" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-indigo-300 shrink-0" />
+
+          {/* Multiplication / Division tables */}
+          {(custom.operations.includes('×') || custom.operations.includes('÷')) && (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-indigo-200">
+                  2. Таблицы умножения и деления:
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSmartPick}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 px-2.5 py-1 text-xs font-extrabold text-amber-300 hover:bg-amber-400/30"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Умный выбор (слабые места)
+                </button>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                {ALL_TABLES.map((t) => {
+                  const active = custom.tables.includes(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleTable(t)}
+                      className={`game-btn rounded-xl py-2 text-sm font-black tabular-nums transition ${
+                        active
+                          ? 'bg-indigo-500 text-white shadow'
+                          : 'bg-indigo-950 text-indigo-300 border border-indigo-400/20'
+                      }`}
+                    >
+                      ×{t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
-        </button>
 
-        {builderOpen && (
-          <div className="px-4 pb-5 pt-2 space-y-4 border-t border-white/10">
-            {/* Operations */}
+          {/* Range for + and - */}
+          {(custom.operations.includes('+') || custom.operations.includes('-')) && (
             <div>
               <div className="text-xs font-bold text-indigo-200 mb-2">
-                1. Какие действия тренируем:
+                Диапазон для сложения и вычитания:
               </div>
-              <div className="grid grid-cols-4 gap-2">
-                {ALL_OPS.map((op) => {
-                  const active = custom.operations.includes(op);
-                  return (
-                    <button
-                      key={op}
-                      type="button"
-                      onClick={() => toggleOp(op)}
-                      className={`game-btn rounded-2xl py-2.5 text-lg font-black transition ${
-                        active
-                          ? 'bg-emerald-400 text-slate-950 shadow'
-                          : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
-                      }`}
-                    >
-                      {op}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Multiplication / Division tables */}
-            {(custom.operations.includes('×') || custom.operations.includes('÷')) && (
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold text-indigo-200">
-                    2. Таблицы умножения и деления:
-                  </span>
+              <div className="grid grid-cols-3 gap-2">
+                {([20, 100, 1000] as const).map((r) => (
                   <button
+                    key={r}
                     type="button"
-                    onClick={handleSmartPick}
-                    className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 px-2.5 py-1 text-xs font-extrabold text-amber-300 hover:bg-amber-400/30"
+                    onClick={() => {
+                      audioEngine.playSfx('tap');
+                      setCustom((prev) => ({...prev, addSubRange: r}));
+                    }}
+                    className={`game-btn rounded-xl py-2 text-xs font-extrabold tabular-nums ${
+                      custom.addSubRange === r
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
+                    }`}
                   >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    Умный выбор (слабые места)
+                    до {r}
                   </button>
-                </div>
-                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                  {ALL_TABLES.map((t) => {
-                    const active = custom.tables.includes(t);
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => toggleTable(t)}
-                        className={`game-btn rounded-xl py-2 text-sm font-black tabular-nums transition ${
-                          active
-                            ? 'bg-indigo-500 text-white shadow'
-                            : 'bg-indigo-950 text-indigo-300 border border-indigo-400/20'
-                        }`}
-                      >
-                        ×{t}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Range for + and - */}
-            {(custom.operations.includes('+') || custom.operations.includes('-')) && (
-              <div>
-                <div className="text-xs font-bold text-indigo-200 mb-2">
-                  Диапазон для сложения и вычитания:
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {([20, 100, 1000] as const).map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => {
-                        audioEngine.playSfx('tap');
-                        setCustom((prev) => ({...prev, addSubRange: r}));
-                      }}
-                      className={`game-btn rounded-xl py-2 text-xs font-extrabold tabular-nums ${
-                        custom.addSubRange === r
-                          ? 'bg-sky-400 text-slate-950'
-                          : 'bg-indigo-950 text-indigo-200 border border-indigo-400/20'
-                      }`}
-                    >
-                      до {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Question Formats */}
-            <div>
-              <div className="text-xs font-bold text-indigo-200 mb-2">
-                3. Форматы заданий (можно выбрать несколько):
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {FORMAT_OPTIONS.map((f) => {
-                  const active = custom.formats.includes(f.id);
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => toggleFormat(f.id)}
-                      className={`game-btn rounded-2xl border p-2.5 text-left transition ${
-                        active
-                          ? 'border-violet-400 bg-violet-500/25 text-white'
-                          : 'border-indigo-400/20 bg-indigo-950 text-indigo-300'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold">{f.label}</div>
-                      <div className="text-[11px] opacity-80 font-mono-nums mt-0.5">
-                        {f.example}
-                      </div>
-                    </button>
-                  );
-                })}
+                ))}
               </div>
             </div>
+          )}
 
-            {/* Answer Mode + Tempo + Waves */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <div className="text-xs font-bold text-indigo-200 mb-1.5">Способ ответа:</div>
-                <div className="flex flex-col gap-1.5">
-                  {(
-                    [
-                      ['crystals', '4 Кристалла'],
-                      ['keypad', 'Своя клавиатура'],
-                      ['mix', 'Микс (клавиатура боссу)'],
-                    ] as Array<[AnswerMode, string]>
-                  ).map(([id, lbl]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setCustom((p) => ({...p, answerMode: id}))}
-                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
-                        custom.answerMode === id
-                          ? 'bg-pink-500 text-white'
-                          : 'bg-indigo-950 text-indigo-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-xs font-bold text-indigo-200 mb-1.5">Темп игры:</div>
-                <div className="flex flex-col gap-1.5">
-                  {(
-                    [
-                      ['cozy', 'Уютный (без таймера)'],
-                      ['crit-bonus', 'Крит за скорость'],
-                      ['extreme', 'Экстрим (12 сек)'],
-                    ] as Array<[TempoMode, string]>
-                  ).map(([id, lbl]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setCustom((p) => ({...p, tempo: id}))}
-                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
-                        custom.tempo === id
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-indigo-950 text-indigo-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-xs font-bold text-indigo-200 mb-1.5">Длина захода:</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {([8, 12, 15, 20] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setCustom((p) => ({...p, waveCount: w}))}
-                      className={`game-btn rounded-xl py-2.5 text-xs font-black tabular-nums ${
-                        custom.waveCount === w
-                          ? 'bg-emerald-400 text-slate-950'
-                          : 'bg-indigo-950 text-indigo-200'
-                      }`}
-                    >
-                      {w} этапов
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* Question Formats */}
+          <div>
+            <div className="text-xs font-bold text-indigo-200 mb-2">
+              3. Форматы заданий (можно выбрать несколько):
             </div>
-
-            {/* Content Pack selector */}
-            {state.contentPacks.length > 0 && (
-              <div>
-                <div className="text-xs font-bold text-indigo-200 mb-1.5">
-                  Набор заданий (из Родительского раздела):
-                </div>
-                <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              {FORMAT_OPTIONS.map((f) => {
+                const active = custom.formats.includes(f.id);
+                return (
                   <button
+                    key={f.id}
                     type="button"
-                    onClick={() => setCustom((p) => ({...p, contentPackId: undefined}))}
-                    className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
-                      !custom.contentPackId
+                    onClick={() => toggleFormat(f.id)}
+                    className={`game-btn rounded-2xl border p-2.5 text-left transition ${
+                      active
+                        ? 'border-violet-400 bg-violet-500/25 text-white'
+                        : 'border-indigo-400/20 bg-indigo-950 text-indigo-300'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">{f.label}</div>
+                    <div className="text-[11px] opacity-80 font-mono-nums mt-0.5">
+                      {f.example}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Answer Mode + Tempo + Waves */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-1.5">Способ ответа:</div>
+              <div className="flex flex-col gap-1.5">
+                {(
+                  [
+                    ['crystals', '4 Кристалла'],
+                    ['keypad', 'Своя клавиатура'],
+                    ['mix', 'Микс (клавиатура боссу)'],
+                  ] as Array<[AnswerMode, string]>
+                ).map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setCustom((p) => ({...p, answerMode: id}))}
+                    className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
+                      custom.answerMode === id
+                        ? 'bg-pink-500 text-white'
+                        : 'bg-indigo-950 text-indigo-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-1.5">Темп игры:</div>
+              <div className="flex flex-col gap-1.5">
+                {(
+                  [
+                    ['cozy', 'Уютный (без таймера)'],
+                    ['crit-bonus', 'Крит за скорость'],
+                    ['extreme', 'Экстрим (12 сек)'],
+                  ] as Array<[TempoMode, string]>
+                ).map(([id, lbl]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setCustom((p) => ({...p, tempo: id}))}
+                    className={`game-btn rounded-xl px-3 py-2 text-xs font-bold text-left ${
+                      custom.tempo === id
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-indigo-950 text-indigo-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-1.5">Длина захода:</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {([8, 12, 15, 20] as const).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setCustom((p) => ({...p, waveCount: w}))}
+                    className={`game-btn rounded-xl py-2.5 text-xs font-black tabular-nums ${
+                      custom.waveCount === w
                         ? 'bg-emerald-400 text-slate-950'
                         : 'bg-indigo-950 text-indigo-200'
                     }`}
                   >
-                    По настройкам выше
+                    {w} этапов
                   </button>
-                  {state.contentPacks.map((pack) => (
-                    <button
-                      key={pack.id}
-                      type="button"
-                      onClick={() => setCustom((p) => ({...p, contentPackId: pack.id}))}
-                      className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
-                        custom.contentPackId === pack.id
-                          ? 'bg-emerald-400 text-slate-950'
-                          : 'bg-indigo-950 text-indigo-200'
-                      }`}
-                    >
-                      {pack.name}
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playSfx('portal');
-                onStart(custom);
-              }}
-              className="game-btn w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 py-3.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] transition"
-            >
-              <Sparkles className="w-4 h-4" />
-              Начать свой поход!
-            </button>
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* Content Pack selector */}
+          {state.contentPacks.length > 0 && (
+            <div>
+              <div className="text-xs font-bold text-indigo-200 mb-1.5">
+                Набор заданий (из Родительского раздела):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustom((p) => ({...p, contentPackId: undefined}))}
+                  className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
+                    !custom.contentPackId
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-indigo-950 text-indigo-200'
+                  }`}
+                >
+                  По настройкам выше
+                </button>
+                {state.contentPacks.map((pack) => (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    onClick={() => setCustom((p) => ({...p, contentPackId: pack.id}))}
+                    className={`game-btn rounded-xl px-3 py-2 text-xs font-bold ${
+                      custom.contentPackId === pack.id
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-indigo-950 text-indigo-200'
+                    }`}
+                  >
+                    {pack.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playSfx('portal');
+              onStart(custom);
+            }}
+            className="game-btn w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 py-3.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] transition"
+          >
+            <Sparkles className="w-4 h-4" />
+            Начать свой поход!
+          </button>
+        </div>
+      )}
     </div>
   );
 };
