@@ -13,14 +13,46 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import {audioEngine} from '../../audio/AudioEngine';
+import {
+  audioEngine,
+  getDefeatSfxName,
+  getWeaponHitSfxName,
+} from '../../audio/AudioEngine';
+import {getCampfirePerks} from '../../data/campfireProgress';
 import {getItemById} from '../../data/wardrobeCatalog';
 import type {ExpeditionConfig, MathOperation, PlayerState} from '../../types/game';
 import {ArinaAvatar, PetSprite} from '../../components/avatar/ArinaAvatar';
 import {MonsterSprite} from '../../components/monsters/MonsterSprite';
+import {BG_BOSS_DEFENSE} from '../../assets/backgrounds';
 import {BiomeBackground} from './BiomeBackground';
+import {CampfireDefenseScene} from './CampfireDefenseScene';
+import {
+  type BossDefenseZone,
+  type EnemyEnterAnimKind,
+  type EnemyExitAnimKind,
+  PET_SHORT_BADGE,
+  WEAPON_SHORT_BADGE,
+  advanceBossDefenseZone,
+  applyCarryoverToNextMonster,
+  calculatePlayerAttack,
+  getCritWindowMs,
+  getEnemyEnterAnimKind,
+  getEnemyExitAnimKind,
+  getInitialArmorPips,
+  getInitialShadowVeil,
+  getMonsterStatusMeta,
+  getPetShortLabel,
+  getWeaponShortLabel,
+} from './combatLogic';
 import {getBiomeForWave, pickMonstersForRun} from './content/biomesAndMonsters';
-import {type MathProblem, generateProblem, scheduleRevanche} from './mathEngine';
+import {getMilestoneForNight} from './content/bossChronicles';
+import {
+  type MathProblem,
+  type SmartMixContext,
+  generateProblem,
+  scheduleRevanche,
+} from './mathEngine';
+import {getUnlockState} from './progression';
 
 export interface BattleResultSummary {
   won: boolean;
@@ -32,6 +64,8 @@ export interface BattleResultSummary {
   firefliesCaught: number;
   revanchesWon: number;
   bossDefeated: boolean;
+  bossId?: string;
+  milestoneNight?: number;
   encounteredMonsterIds: string[];
   factEvents: Array<{
     factKey?: string;
@@ -54,22 +88,18 @@ type HitFxKind = 'slash' | 'crit' | 'super' | 'block';
 
 const MAX_PLAYER_HP = 3;
 
-const PET_SHORT_BADGE: Record<string, string> = {
-  shield: '+1 🛡️',
-  combo: '+5 комбо',
-  firefly: '×2 ✨',
-  charge: 'заряд 3',
-  dragon: '+10 ⚔️',
-  damage: '+8 ⚔️',
-  diamonds: '+2 💎',
-  crit: '+15 крит',
+const EXIT_ANIM_CLASS: Record<EnemyExitAnimKind, string> = {
+  slime: 'animate-exit-slime',
+  shatter: 'animate-exit-shatter',
+  spirit: 'animate-exit-spirit',
+  hop: 'animate-exit-hop',
 };
 
-const WEAPON_SHORT_BADGE: Record<string, string> = {
-  wand: '5 комбо → +1 💎',
-  diamond_sword: '+12 ⚔️ · +1с',
-  pickaxe: '+20 по боссу',
-  lantern: '+1 🛡️ босс · ×2 ✨',
+const ENTER_ANIM_CLASS: Record<EnemyEnterAnimKind, string> = {
+  drop: 'animate-enter-drop',
+  bush: 'animate-enter-bush',
+  portal: 'animate-enter-portal',
+  fly: 'animate-enter-fly',
 };
 
 function renderMathPrompt(prompt: string, isWordProblem?: boolean): React.ReactNode {
@@ -80,7 +110,7 @@ function renderMathPrompt(prompt: string, isWordProblem?: boolean): React.ReactN
       return (
         <span
           key={idx}
-          className="inline-block mx-1.5 text-amber-300 drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)] font-black scale-110"
+          className="inline-block mx-1 text-amber-300 drop-shadow-[0_2px_6px_rgba(251,191,36,0.45)] font-black scale-110"
         >
           {part}
         </span>
@@ -90,7 +120,7 @@ function renderMathPrompt(prompt: string, isWordProblem?: boolean): React.ReactN
       return (
         <span
           key={idx}
-          className="inline-flex items-center justify-center mx-1 px-2 py-0.5 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black"
+          className="inline-flex items-center justify-center mx-1 px-1.5 py-0.5 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black"
         >
           {part}
         </span>
@@ -122,25 +152,87 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const weaponEffect = activeWeapon?.weaponEffect || 'wand';
   const superMax = petEffect === 'charge' ? 3 : 4;
 
-  // Pick 30-pool monsters + Night-scaled Boss from 15-pool
-  const monsters = useMemo(
-    () => pickMonstersForRun(totalStages, config.presetId, state.nightsSurvived),
-    [totalStages, config.presetId, state.nightsSurvived]
+  const petShortNoun = useMemo(
+    () => getPetShortLabel(activePet?.name, activePet?.id),
+    [activePet?.id, activePet?.name]
+  );
+  const weaponShortNoun = useMemo(
+    () => getWeaponShortLabel(activeWeapon?.name, activeWeapon?.id),
+    [activeWeapon?.id, activeWeapon?.name]
   );
 
-  // Pre-build buffer of problems (expands dynamically for multi-HP monsters & boss)
+  const campfirePerks = useMemo(
+    () => getCampfirePerks(Math.max(1, state.campfireLevel ?? 1)),
+    [state.campfireLevel]
+  );
+
+  const mixContext = useMemo<SmartMixContext>(() => {
+    const unlock = getUnlockState(state);
+    const isCustom = !config.presetId || config.title === 'Свой заход';
+    const isStrictWarmup =
+      config.presetId === 'sunny_warmup' && state.nightsSurvived === 1 && !state.unlockAllModes;
+    return {
+      unlockedOps: unlock.unlockedOps,
+      unlockedFormats: unlock.unlockedFormats,
+      isCustom,
+      isStrictWarmup,
+      maxTable: unlock.maxTable,
+    };
+  }, [config.presetId, config.title, state]);
+
+  // Pick from 130 regular monsters + Night-milestone Boss from 40-boss roster (avoiding repeats)
+  const monsters = useMemo(
+    () =>
+      pickMonstersForRun(
+        totalStages,
+        config.presetId,
+        state.nightsSurvived,
+        state.recentBossIds ?? []
+      ),
+    [totalStages, config.presetId, state.nightsSurvived, state.recentBossIds]
+  );
+  const runBoss = monsters[monsters.length - 1];
+  const milestoneInfo = useMemo(() => {
+    const m = getMilestoneForNight(state.nightsSurvived);
+    if (m && m.bossId === runBoss?.id) return m;
+    return undefined;
+  }, [state.nightsSurvived, runBoss?.id]);
+
+  // Pre-build initial buffer of problems (weighting Trickster first monster if needed)
   const initialQueue = useMemo(() => {
     const q: MathProblem[] = [];
     for (let i = 0; i < totalStages + 6; i++) {
-      q.push(generateProblem(config, state.factStats, state.contentPacks));
+      const m = monsters[Math.min(i, monsters.length - 1)];
+      const statusGrp = m ? getMonsterStatusMeta(m.trait).id : 'prize';
+      const ctx: SmartMixContext =
+        statusGrp === 'trickster' ? {...mixContext, preferAttentionChance: 0.65} : mixContext;
+      q.push(generateProblem(config, state.factStats, state.contentPacks, Math.random, ctx));
     }
     return q;
-  }, [config, state.factStats, state.contentPacks, totalStages]);
+  }, [config, state.factStats, state.contentPacks, totalStages, mixContext, monsters]);
+
+  const firstMonster = monsters[0];
+  const firstStatus = getMonsterStatusMeta(firstMonster.trait);
 
   const [queue, setQueue] = useState<MathProblem[]>(initialQueue);
   const [stageIdx, setStageIdx] = useState(0);
-  const [monsterHp, setMonsterHp] = useState(monsters[0]?.baseHp ?? 40);
+  const [monsterHp, setMonsterHp] = useState(firstMonster?.baseHp ?? 30);
+  const [monsterMaxHp, setMonsterMaxHp] = useState(firstMonster?.baseHp ?? 30);
+  const [enemyArmorPips, setEnemyArmorPips] = useState(() =>
+    getInitialArmorPips(firstStatus.id)
+  );
+  const [shadowVeilActive, setShadowVeilActive] = useState(() =>
+    getInitialShadowVeil(firstStatus.id)
+  );
+  const [statusTooltipOpen, setStatusTooltipOpen] = useState(false);
+
   const [bossEnragedAnnounced, setBossEnragedAnnounced] = useState(false);
+  const [bossZone, setBossZone] = useState<BossDefenseZone>(1);
+  const [secondWindUsed, setSecondWindUsed] = useState(false);
+  const [secondWindActive, setSecondWindActive] = useState(false);
+  const [bossAlarmActive, setBossAlarmActive] = useState(false);
+  const [bossDawnActive, setBossDawnActive] = useState(false);
+
   const [playerHp, setPlayerHp] = useState(MAX_PLAYER_HP);
   const [shieldCount, setShieldCount] = useState(petEffect === 'shield' ? 1 : 0);
   const [streak, setStreak] = useState(0);
@@ -154,9 +246,25 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [turnCounter, setTurnCounter] = useState(0);
   const [factEvents, setFactEvents] = useState<BattleResultSummary['factEvents']>([]);
 
-  // Combat visual states
+  // Combat & Wave transition visual states
   const [playerAnim, setPlayerAnim] = useState<'idle' | 'lunge' | 'hurt'>('idle');
+  const [arinaHopping, setArinaHopping] = useState(false);
+  const [parallaxShift, setParallaxShift] = useState(0);
   const [monsterAnim, setMonsterAnim] = useState<'idle' | 'recoil'>('idle');
+  const [enemyExitKind, setEnemyExitKind] = useState<EnemyExitAnimKind | null>(null);
+  const [enemyEnterKind, setEnemyEnterKind] = useState<EnemyEnterAnimKind | null>(() =>
+    getEnemyEnterAnimKind(firstMonster.kind)
+  );
+  const [waveBanner, setWaveBanner] = useState<{title: string; carryover?: number} | null>(null);
+  const [tauntBubble, setTauntBubble] = useState<string | null>(firstMonster?.taunt ?? null);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+
+  // Boss VFX counters
+  const [beamKey, setBeamKey] = useState(0);
+  const [campfireWaveKey, setCampfireWaveKey] = useState(0);
+  const [cheerKey, setCheerKey] = useState(0);
+  const [domeFlickerKey, setDomeFlickerKey] = useState(0);
+
   const [monsterShielded, setMonsterShielded] = useState(false);
   const [hitFx, setHitFx] = useState<{id: number; kind: HitFxKind} | null>(null);
   const [damagePopup, setDamagePopup] = useState<{id: number; text: string; color: string} | null>(
@@ -171,6 +279,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const questionStartRef = useRef<number>(Date.now());
   const finishedRef = useRef(false);
   const actionLockRef = useRef(false);
+  const timeoutsRef = useRef<number[]>([]);
 
   // Golden firefly mechanic
   const [firefly, setFirefly] = useState<{id: number; x: number; y: number} | null>(null);
@@ -181,11 +290,35 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [chestShaking, setChestShaking] = useState(false);
   const [wonRun, setWonRun] = useState(false);
 
+  const scheduleTimeout = (cb: () => void, ms: number) => {
+    const id = window.setTimeout(cb, ms);
+    timeoutsRef.current.push(id);
+    return id;
+  };
+
+  useEffect(() => {
+    return () => {
+      for (const id of timeoutsRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
+
+  // Auto-hide initial taunt bubble cleanly
+  useEffect(() => {
+    if (!tauntBubble) return;
+    const t = window.setTimeout(() => {
+      setTauntBubble(null);
+    }, 950);
+    return () => window.clearTimeout(t);
+  }, [tauntBubble]);
+
   const currentProblem = queue[0];
   const currentMonster = monsters[Math.min(stageIdx, monsters.length - 1)];
   const isBossStage = currentMonster.isBoss;
-  const monsterMaxHp = currentMonster.baseHp;
-  const isBossEnraged = isBossStage && monsterHp <= Math.floor(monsterMaxHp * 0.5);
+  const statusMeta = getMonsterStatusMeta(currentMonster.trait);
+  const enrageRatio = currentMonster.trait === 'enrage_fast' ? 0.6 : 0.5;
+  const isBossEnraged = isBossStage && monsterHp <= Math.floor(monsterMaxHp * enrageRatio);
   const biome = getBiomeForWave(stageIdx, totalStages);
 
   // Switch music when reaching final boss
@@ -197,21 +330,23 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
   // Spawn Golden Firefly periodically (firefly pets & lantern weapon double frequency)
   useEffect(() => {
-    if (phase !== 'combat' || hintModal || helpOpen || turnCounter === 0) return;
+    if (phase !== 'combat' || hintModal || helpOpen || isTransitioning || turnCounter === 0) {
+      return;
+    }
     const intervalTurns = petEffect === 'firefly' || weaponEffect === 'lantern' ? 2 : 4;
     if (turnCounter % intervalTurns === 0) {
       const id = Date.now();
       setFirefly({
         id,
         x: 24 + Math.random() * 52,
-        y: 22 + Math.random() * 38,
+        y: 22 + Math.random() * 34,
       });
       const timer = window.setTimeout(() => {
         setFirefly((cur) => (cur?.id === id ? null : cur));
       }, 4500);
       return () => window.clearTimeout(timer);
     }
-  }, [turnCounter, phase, hintModal, helpOpen, petEffect, weaponEffect]);
+  }, [turnCounter, phase, hintModal, helpOpen, isTransitioning, petEffect, weaponEffect]);
 
   // Extreme mode 12s timer
   useEffect(() => {
@@ -220,6 +355,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       config.tempo !== 'extreme' ||
       hintModal ||
       helpOpen ||
+      isTransitioning ||
+      bossAlarmActive ||
       !currentProblem
     ) {
       return;
@@ -237,12 +374,12 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }, 1000);
     return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProblem?.id, phase, hintModal, helpOpen]);
+  }, [currentProblem?.id, phase, hintModal, helpOpen, isTransitioning, bossAlarmActive]);
 
   const showPopup = (text: string, color = '#fde047') => {
     const id = Date.now() + Math.random();
     setDamagePopup({id, text, color});
-    window.setTimeout(() => {
+    scheduleTimeout(() => {
       setDamagePopup((cur) => (cur?.id === id ? null : cur));
     }, 950);
   };
@@ -250,15 +387,37 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const triggerHitFx = (kind: HitFxKind) => {
     const id = Date.now() + Math.random();
     setHitFx({id, kind});
-    window.setTimeout(() => {
+    scheduleTimeout(() => {
       setHitFx((cur) => (cur?.id === id ? null : cur));
     }, 420);
   };
 
-  const ensureQueueBuffer = (arr: MathProblem[]): MathProblem[] => {
+  const ensureQueueBuffer = (
+    arr: MathProblem[],
+    targetStatusGroup?: ReturnType<typeof getMonsterStatusMeta>['id']
+  ): MathProblem[] => {
     const next = [...arr];
+    const ctx: SmartMixContext =
+      targetStatusGroup === 'trickster'
+        ? {...mixContext, preferAttentionChance: 0.65}
+        : mixContext;
     while (next.length < 4) {
-      next.push(generateProblem(config, state.factStats, state.contentPacks));
+      next.push(generateProblem(config, state.factStats, state.contentPacks, Math.random, ctx));
+    }
+    // If transitioning onto a Trickster enemy, ensure the active prompt reflects trickster style when possible
+    if (
+      targetStatusGroup === 'trickster' &&
+      next[0] &&
+      !next[0].isRevanche &&
+      next[0].format === 'classic'
+    ) {
+      next[0] = generateProblem(
+        config,
+        state.factStats,
+        state.contentPacks,
+        Math.random,
+        {...mixContext, preferAttentionChance: 0.75}
+      );
     }
     return next;
   };
@@ -267,8 +426,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     if (finishedRef.current) return;
     finishedRef.current = true;
     setPhase('done');
-    const finalDiamonds = diamondsEarned + extraDiamonds;
-    const woodEarned = didWin ? (config.bossDoubleReward ? 6 : 3) : 1;
+    const rawDiamonds = diamondsEarned + extraDiamonds;
+    const finalDiamonds = Math.round(rawDiamonds * campfirePerks.diamondMult);
+    const baseWood = didWin ? (config.bossDoubleReward ? 4 : 2) : 1;
+    const woodEarned = Math.round(baseWood * campfirePerks.woodMult);
     const encounteredMonsterIds = Array.from(
       new Set(monsters.slice(0, Math.min(stageIdx + 1, monsters.length)).map((m) => m.id))
     );
@@ -285,35 +446,68 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       firefliesCaught,
       revanchesWon,
       bossDefeated: didWin,
+      bossId: runBoss?.id,
+      milestoneNight: didWin && milestoneInfo ? milestoneInfo.night : undefined,
       encounteredMonsterIds,
       factEvents,
     });
   };
 
-  const applyDamageToCurrentEnemy = (
-    dmg: number,
-    opts: {
-      isCrit: boolean;
-      isSuper: boolean;
-      isRevanche?: boolean;
-      isAttentionClear?: boolean;
-      wandBonusTriggered?: boolean;
-      consumeQuestion: boolean;
-    }
-  ) => {
-    const nextEnemyHp = Math.max(0, monsterHp - dmg);
+  const applyAttackToCurrentEnemy = (opts: {
+    isCrit: boolean;
+    isSuper: boolean;
+    isRevanche?: boolean;
+    isAttentionClear?: boolean;
+    wandBonusTriggered?: boolean;
+    consumeQuestion: boolean;
+    nextStreak: number;
+  }) => {
+    const calc = calculatePlayerAttack({
+      isCrit: opts.isCrit,
+      isSuper: opts.isSuper,
+      isBoss: isBossStage,
+      weaponEffect,
+      petEffect,
+      streak: opts.nextStreak,
+      statusGroup: statusMeta.id,
+      enemyArmorPips,
+      enemyCurrentHp: monsterHp,
+    });
+
+    const nextEnemyHp = Math.max(0, monsterHp - calc.damage);
     const defeated = nextEnemyHp <= 0;
 
-    // Slow, balanced crystal rewards + Wand 5-streak bonus
-    let earnedHere = opts.wandBonusTriggered ? 1 : 0;
+    if (calc.armorBroken && enemyArmorPips > 0) {
+      setEnemyArmorPips(0);
+    }
+
+    // Disperse shadow veil on first correct hit
+    let shadowCleared = false;
+    if (shadowVeilActive) {
+      setShadowVeilActive(false);
+      shadowCleared = true;
+    }
+
+    // Crystal rewards + Prize double + Swift crit bonus
+    let earnedHere = opts.isSuper ? 0 : 1;
+    if (opts.wandBonusTriggered) earnedHere += 1;
     if (opts.isCrit && !opts.isSuper) earnedHere += 1;
-    if (isBossStage) earnedHere += 1;
+    if (isBossStage && !opts.isSuper) earnedHere += 1;
+
+    let swiftCritBonus = false;
     if (defeated) {
       if (isBossStage) {
         const bonusFromPet = petEffect === 'combo' || petEffect === 'diamonds' ? 2 : 0;
-        earnedHere += (config.bossDoubleReward ? 8 : 4) + bonusFromPet;
+        earnedHere += (config.bossDoubleReward ? 18 : 10) + bonusFromPet;
       } else {
         earnedHere += config.bossDoubleReward ? 2 : 1;
+      }
+      if (statusMeta.id === 'prize') {
+        earnedHere *= 2;
+      }
+      if (statusMeta.id === 'swift' && opts.isCrit) {
+        earnedHere += 2;
+        swiftCritBonus = true;
       }
     }
     if (earnedHere > 0) {
@@ -324,70 +518,178 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     setMonsterAnim('recoil');
     triggerHitFx(opts.isSuper ? 'super' : opts.isCrit ? 'crit' : 'slash');
 
+    if (isBossStage) {
+      setBeamKey((k) => k + 1);
+      setCheerKey((k) => k + 1);
+      if (opts.isSuper) {
+        setCampfireWaveKey((k) => k + 1);
+      }
+      setBossZone((z) => advanceBossDefenseZone(z, opts.isSuper ? 'super' : 'hit'));
+    }
+
+    const gemTag = earnedHere > 0 ? ` · +${earnedHere} 💎` : '';
     if (opts.isSuper) {
-      showPopup(`СУПЕР-УДАР! -${dmg} HP`, '#f472b6');
+      const prefix = isBossStage
+        ? 'ВСПЫШКА КОСТРА! +1 🛡️'
+        : calc.frostBonusApplied
+        ? 'СУПЕР-ЖАР! +1 🛡️'
+        : calc.armorPierced
+        ? 'ПРОБИТИЕ! +1 🛡️'
+        : 'СУПЕР-УДАР! +1 🛡️';
+      showPopup(`${prefix} -${calc.damage}${gemTag}`, '#f472b6');
+    } else if (swiftCritBonus) {
+      showPopup(`ШУСТРЫЙ КРИТ +2 💎! -${calc.damage}`, '#38bdf8');
+    } else if (calc.armorPierced) {
+      showPopup(`ПРОБИТИЕ БРОНИ! -${calc.damage}${gemTag}`, '#34d399');
+    } else if (calc.armorBroken) {
+      showPopup(`ПАНЦИРЬ ТРЕСНУЛ! -${calc.damage}${gemTag}`, '#cbd5e1');
+    } else if (shadowCleared) {
+      showPopup(`СВЕТ РАССЕЯЛ ТЕНЬ! -${calc.damage}${gemTag}`, '#c084fc');
     } else if (opts.isRevanche) {
-      showPopup(`РЕВАНШ! -${dmg} HP · +1 ❤️`, '#34d399');
+      showPopup(`РЕВАНШ! -${calc.damage} · +1 ❤️${gemTag}`, '#34d399');
     } else if (opts.isAttentionClear) {
-      showPopup(`ОРЛИНЫЙ ГЛАЗ! 👁✨ -${dmg} HP`, '#a78bfa');
+      showPopup(`ОРЛИНЫЙ ГЛАЗ! 👁 -${calc.damage}${gemTag}`, '#a78bfa');
     } else if (opts.wandBonusTriggered) {
-      showPopup(`+1 💎 (Палочка!) · -${dmg} HP`, '#f9a8d4');
+      showPopup(`ПАЛОЧКА! -${calc.damage}${gemTag}`, '#f9a8d4');
     } else if (opts.isCrit) {
-      showPopup(`КРИТ! -${dmg} HP`, '#fde047');
+      showPopup(`КРИТ! -${calc.damage}${gemTag}`, '#fde047');
     } else {
-      showPopup(`-${dmg} HP`, '#34d399');
+      showPopup(`-${calc.damage} HP${gemTag}`, '#34d399');
     }
 
     setMonsterHp(nextEnemyHp);
 
-    if (isBossStage && !defeated && !bossEnragedAnnounced && nextEnemyHp <= Math.floor(monsterMaxHp * 0.5)) {
+    if (
+      isBossStage &&
+      !defeated &&
+      !bossEnragedAnnounced &&
+      nextEnemyHp <= Math.floor(monsterMaxHp * enrageRatio)
+    ) {
       setBossEnragedAnnounced(true);
-      window.setTimeout(() => {
+      if (currentMonster.trait === 'shield_phase') {
+        setEnemyArmorPips(1);
+        setMonsterShielded(true);
+        showPopup('🔷 ЩИТ-ФАЗА БОССА!', '#38bdf8');
+      }
+      scheduleTimeout(() => {
         audioEngine.playSfx('bossRoar');
       }, 180);
     }
 
-    window.setTimeout(() => {
+    // Wait short recoil (240ms) then handle either continue or wave transition
+    scheduleTimeout(() => {
       setPlayerAnim('idle');
       setMonsterAnim('idle');
       setTypedInput('');
       setMonsterShielded(false);
 
-      if (opts.consumeQuestion) {
-        setQueue((prev) => ensureQueueBuffer(prev.slice(1)));
-        questionStartRef.current = Date.now();
+      if (!defeated) {
+        if (opts.consumeQuestion) {
+          setQueue((prev) => ensureQueueBuffer(prev.slice(1), statusMeta.id));
+          questionStartRef.current = Date.now();
+        }
+        actionLockRef.current = false;
+        return;
       }
 
-      if (defeated) {
-        audioEngine.playSfx('defeatEnemy');
-        if (stageIdx >= monsters.length - 1) {
-          setWonRun(true);
+      // Enemy defeated!
+      setIsTransitioning(true);
+      setStatusTooltipOpen(false);
+      audioEngine.playSfx(getDefeatSfxName(currentMonster.kind));
+
+      if (stageIdx >= monsters.length - 1) {
+        // Boss Defeated -> Dawn rises over clearing, then Victory Chest
+        setBossDawnActive(true);
+        setWonRun(true);
+        audioEngine.playSfx('victory');
+        scheduleTimeout(() => {
           setPhase('chest');
-        } else {
-          const nextStage = stageIdx + 1;
-          const nextMonster = monsters[nextStage];
-          setStageIdx(nextStage);
-          setMonsterHp(nextMonster.baseHp);
-          if (nextMonster.isBoss) {
-            if (weaponEffect === 'lantern') {
-              setShieldCount((s) => s + 1);
-            }
-            window.setTimeout(() => {
-              audioEngine.playSfx('bossRoar');
-              if (petEffect === 'dragon') {
-                setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
-                showPopup(`${activePet?.name || 'Питомец'} лечит: +1 ❤️!`, '#34d399');
-              } else if (weaponEffect === 'lantern') {
-                showPopup(`Фонарь дарит +1 🛡️ против Босса!`, '#fde047');
-              } else {
-                showPopup(`БОСС: ${nextMonster.name}!`, '#fb7185');
-              }
-            }, 220);
-          }
-        }
+          setIsTransitioning(false);
+          actionLockRef.current = false;
+        }, 680);
+        return;
       }
-      actionLockRef.current = false;
-    }, 360);
+
+      const nextStage = stageIdx + 1;
+      const nextMonster = monsters[nextStage];
+      const nextStatusMeta = getMonsterStatusMeta(nextMonster.trait);
+      const carryover = nextMonster.isBoss ? 0 : calc.carryoverDamage;
+      const nextHp = applyCarryoverToNextMonster(nextMonster.baseHp, carryover);
+
+      setEnemyExitKind(getEnemyExitAnimKind(currentMonster.kind));
+
+      // Step 2: Advance scenery, hop Arina, and announce next wave
+      scheduleTimeout(() => {
+        setParallaxShift((s) => s + 1);
+        setArinaHopping(true);
+        setWaveBanner({
+          title: nextMonster.isBoss
+            ? 'ТРЕВОГА У КОСТРА! 🔥'
+            : `Этап ${nextStage + 1} / ${totalStages}`,
+          carryover: carryover > 0 ? carryover : undefined,
+        });
+
+        if (nextMonster.isBoss) {
+          setBossAlarmActive(true);
+          audioEngine.playSfx('bossAlarm');
+        }
+
+        const transitionMs = nextMonster.isBoss ? 980 : 380;
+        scheduleTimeout(() => {
+          setArinaHopping(false);
+          setEnemyExitKind(null);
+          setStageIdx(nextStage);
+          setMonsterMaxHp(nextMonster.baseHp);
+          setMonsterHp(nextHp);
+          setEnemyArmorPips(getInitialArmorPips(nextStatusMeta.id));
+          setShadowVeilActive(getInitialShadowVeil(nextStatusMeta.id));
+          setBossEnragedAnnounced(false);
+          setBossAlarmActive(false);
+          setWaveBanner(null);
+          setEnemyEnterKind(getEnemyEnterAnimKind(nextMonster.kind));
+
+          if (opts.consumeQuestion) {
+            setQueue((prev) => ensureQueueBuffer(prev.slice(1), nextStatusMeta.id));
+          } else {
+            setQueue((prev) => ensureQueueBuffer(prev, nextStatusMeta.id));
+          }
+          questionStartRef.current = Date.now();
+
+          if (nextMonster.isBoss) {
+            setBossZone(1);
+            setSecondWindUsed(false);
+            setSecondWindActive(false);
+            const bossShieldGain =
+              (weaponEffect === 'lantern' ? 1 : 0) + campfirePerks.bossShield;
+            if (bossShieldGain > 0) {
+              setShieldCount((s) => s + bossShieldGain);
+            }
+            scheduleTimeout(() => {
+              audioEngine.playSfx('bossRoar');
+              if (milestoneInfo) {
+                showPopup(`«${milestoneInfo.preBattleQuote}»`, '#fde047');
+              } else if (petEffect === 'dragon') {
+                setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
+                showPopup(`${petShortNoun} лечит: +1 ❤️!`, '#34d399');
+              } else if (bossShieldGain > 0) {
+                showPopup(`+${bossShieldGain} 🛡️ защита у Костра!`, '#fde047');
+              } else {
+                showPopup(`ЗАЩИТИ КОСТЁР!`, '#fb7185');
+              }
+            }, 160);
+          } else {
+            setTauntBubble(nextMonster.taunt);
+          }
+
+          setIsTransitioning(false);
+          actionLockRef.current = false;
+
+          scheduleTimeout(() => {
+            setEnemyEnterKind(null);
+          }, 420);
+        }, transitionMs);
+      }, 280);
+    }, 240);
   };
 
   const handleSuperStrike = () => {
@@ -395,6 +697,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       phase !== 'combat' ||
       hintModal ||
       helpOpen ||
+      isTransitioning ||
+      bossAlarmActive ||
       superCharge < superMax ||
       actionLockRef.current
     ) {
@@ -402,17 +706,26 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }
     actionLockRef.current = true;
     setSuperCharge(0);
+    setShieldCount((s) => s + 1);
     audioEngine.playSfx('superStrike', streak);
-    const dmg = 110 + (petEffect === 'dragon' ? 10 : petEffect === 'damage' ? 8 : 0);
-    applyDamageToCurrentEnemy(dmg, {
+    applyAttackToCurrentEnemy({
       isCrit: false,
       isSuper: true,
       consumeQuestion: false,
+      nextStreak: streak,
     });
   };
 
   const handleAnswer = (answer: string) => {
-    if (!currentProblem || phase !== 'combat' || hintModal || helpOpen || actionLockRef.current) {
+    if (
+      !currentProblem ||
+      phase !== 'combat' ||
+      hintModal ||
+      helpOpen ||
+      isTransitioning ||
+      bossAlarmActive ||
+      actionLockRef.current
+    ) {
       return;
     }
     actionLockRef.current = true;
@@ -436,7 +749,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
     if (isCorrect) {
       const nextStreak = streak + 1;
-      const critThresholdMs = weaponEffect === 'diamond_sword' ? 5200 : 4200;
+      const critThresholdMs = getCritWindowMs(weaponEffect, statusMeta.id);
       const isCrit = config.tempo !== 'cozy' && elapsedMs < critThresholdMs;
       setStreak(nextStreak);
       setBestStreak((b) => Math.max(b, nextStreak));
@@ -448,39 +761,54 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
       }
 
-      const petBonusDmg =
-        (petEffect === 'dragon' ? 10 : 0) +
-        (petEffect === 'damage' ? 8 : 0) +
-        (petEffect === 'combo' && nextStreak >= 2 ? 5 : 0) +
-        (petEffect === 'crit' && isCrit ? 15 : 0);
-      const weaponBonusDmg =
-        (weaponEffect === 'diamond_sword' ? 12 : 0) +
-        (weaponEffect === 'pickaxe' && isBossStage ? 20 : 0);
-      const dmg = (isCrit ? 55 : 35) + petBonusDmg + weaponBonusDmg;
       const wandBonusTriggered = weaponEffect === 'wand' && nextStreak > 0 && nextStreak % 5 === 0;
       const isAttentionClear =
         currentProblem.isAttention && currentProblem.format !== 'logic-life';
 
-      audioEngine.playSfx(isCrit ? 'crit' : 'hit', nextStreak);
-      applyDamageToCurrentEnemy(dmg, {
+      audioEngine.playSfx(
+        isCrit ? 'crit' : getWeaponHitSfxName(weaponEffect),
+        nextStreak
+      );
+
+      applyAttackToCurrentEnemy({
         isCrit,
         isSuper: false,
         isRevanche: currentProblem.isRevanche,
         isAttentionClear,
         wandBonusTriggered,
         consumeQuestion: true,
+        nextStreak,
       });
     } else {
       setStreak(0);
       setSuperCharge(0);
       setMonsterShielded(true);
 
+      if (isBossStage) {
+        setDomeFlickerKey((k) => k + 1);
+        setBossZone((z) => advanceBossDefenseZone(z, 'miss'));
+      }
+
       let nextHp = playerHp;
+      let triggeredSecondWind = false;
+
       if (shieldCount > 0) {
         audioEngine.playSfx('shieldBlock');
         triggerHitFx('block');
         setShieldCount((s) => s - 1);
         showPopup('Щит спас от урона!', '#38bdf8');
+      } else if (isBossStage && !secondWindUsed && playerHp <= 1) {
+        // «Второе дыхание!» once per boss battle: rescued animals & pet hold the campfire shield!
+        triggeredSecondWind = true;
+        setSecondWindUsed(true);
+        setSecondWindActive(true);
+        setCheerKey((k) => k + 1);
+        audioEngine.playSfx('shieldBlock');
+        triggerHitFx('block');
+        nextHp = 1;
+        setPlayerHp(1);
+        showPopup('ВТОРОЕ ДЫХАНИЕ! Звери спасли! 🛡️', '#fde047');
+        scheduleTimeout(() => setSecondWindActive(false), 1800);
       } else {
         audioEngine.playSfx('miss');
         nextHp = Math.max(0, playerHp - 1);
@@ -489,15 +817,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         showPopup('Ой, промах! -1 ❤️', '#fb7185');
       }
 
-      window.setTimeout(() => {
+      scheduleTimeout(() => {
         setPlayerAnim('idle');
         actionLockRef.current = false;
-        if (nextHp <= 0) {
+        if (nextHp <= 0 && !triggeredSecondWind) {
           finishExpedition(false);
         } else {
           setHintModal(currentProblem);
         }
-      }, 340);
+      }, 320);
     }
   };
 
@@ -505,7 +833,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     if (!hintModal) return;
     audioEngine.playSfx('tap');
     const rest = queue.slice(1);
-    const updated = ensureQueueBuffer(scheduleRevanche(rest, hintModal));
+    const updated = ensureQueueBuffer(scheduleRevanche(rest, hintModal), statusMeta.id);
     setHintModal(null);
     setTypedInput('');
     setMonsterShielded(false);
@@ -525,16 +853,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
   const handleChestTap = () => {
     if (phase !== 'chest' || chestTaps >= 3 || finishedRef.current) return;
-    audioEngine.playSfx('chest');
-    setChestShaking(true);
-    window.setTimeout(() => setChestShaking(false), 360);
     const next = Math.min(3, chestTaps + 1);
+    audioEngine.playSfx(next >= 3 ? 'chestOpen' : 'chestCrack');
+    setChestShaking(true);
+    scheduleTimeout(() => setChestShaking(false), 360);
     setChestTaps(next);
     if (next >= 3) {
-      const chestBonus = config.bossDoubleReward ? 12 : 6;
-      window.setTimeout(() => {
+      const chestBonus = config.bossDoubleReward ? 18 : 10;
+      scheduleTimeout(() => {
         finishExpedition(true, chestBonus);
-      }, 420);
+      }, 460);
     }
   };
 
@@ -543,13 +871,13 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     !currentProblem.isWordProblem &&
     (config.answerMode === 'keypad' || (config.answerMode === 'mix' && isBossStage));
 
-  // Victory Chest Screen
+  // Victory Chest Screen (zero-scroll 100dvh)
   if (phase === 'chest') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[76vh] px-4 text-center">
-        <div className="rounded-3xl border border-amber-400/40 bg-[#1c1742] p-6 max-w-sm w-full shadow-2xl">
+      <div className="h-[100dvh] flex flex-col items-center justify-center overflow-hidden pt-safe pb-safe px-4 text-center bg-gradient-to-b from-[#1e1b4b] via-[#311d4d] to-[#171236]">
+        <div className="rounded-3xl border border-amber-400/45 bg-[#1c1742]/95 p-6 max-w-sm w-full shadow-2xl">
           <div className="text-xs font-extrabold text-emerald-300 mb-1">
-            {wonRun ? `${currentMonster.name} повержен!` : 'Победа!'}
+            {wonRun ? `${currentMonster.name} отступил к рассвету!` : 'Победа!'}
           </div>
           <h2 className="font-display text-2xl font-black text-amber-300">
             Сундук Сокровищ!
@@ -590,20 +918,59 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const enemyHpPct = Math.max(0, Math.min(100, Math.round((monsterHp / monsterMaxHp) * 100)));
   const stagesLeftToBoss = Math.max(0, totalStages - 1 - stageIdx);
 
+  const statusPill = (
+    <button
+      type="button"
+      data-testid="enemy-trait-badge"
+      onClick={() => {
+        audioEngine.playSfx('tap');
+        setStatusTooltipOpen((o) => !o);
+      }}
+      className={`game-btn inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[9.5px] font-black shadow-sm ${statusMeta.badgeClass}`}
+    >
+      <span>{statusMeta.icon}</span>
+      <span>{statusMeta.shortBadge}</span>
+      <span className="opacity-70 text-[8.5px]">ⓘ</span>
+    </button>
+  );
+
   return (
-    <div className="flex flex-col w-full max-w-3xl mx-auto px-3 pt-2 pb-4 gap-2.5 overflow-x-hidden">
+    <div
+      data-testid="battle-arena-root"
+      className="h-[100dvh] flex flex-col justify-between overflow-hidden pt-safe pb-safe w-full max-w-3xl mx-auto px-2.5 sm:px-4 gap-1.5 sm:gap-2"
+    >
       {/* Top Arena Scene */}
       <div
-        className={`relative overflow-hidden rounded-3xl border ${
-          isBossStage ? 'border-rose-400/50 shadow-[0_0_26px_rgba(244,63,94,0.22)]' : 'border-white/15 shadow-xl'
-        } p-3 transition-transform ${playerAnim === 'hurt' ? 'animate-hit-shake' : ''}`}
+        className={`relative shrink-0 overflow-hidden rounded-3xl border ${
+          isBossStage
+            ? 'border-rose-400/55 shadow-[0_0_26px_rgba(244,63,94,0.28)]'
+            : 'border-white/15 shadow-xl'
+        } p-2.5 sm:p-3 transition-transform ${playerAnim === 'hurt' ? 'animate-hit-shake' : ''}`}
       >
-        <BiomeBackground biome={biome} isBoss={isBossStage} />
+        {isBossStage && BG_BOSS_DEFENSE ? (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <img
+              src={BG_BOSS_DEFENSE}
+              alt=""
+              className="h-full w-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#09071a]/38 via-indigo-950/18 to-black/42" />
+          </div>
+        ) : (
+          !isBossStage && (
+            <BiomeBackground biome={biome} isBoss={false} parallaxShift={parallaxShift} />
+          )
+        )}
+
+        {/* Frost / Prize / Boss Alarm Subtle Overlays */}
+        {bossAlarmActive && (
+          <div className="pointer-events-none absolute inset-0 z-30 bg-rose-600/35 animate-boss-alarm-flash" />
+        )}
 
         <div className="relative z-10">
           {/* Top Combat HUD Bar */}
-          <div className="flex items-center justify-between gap-1.5 text-xs mb-2">
-            <div className="flex items-center gap-1 shrink-0 rounded-xl bg-black/35 px-2 py-1">
+          <div className="flex items-center justify-between gap-1.5 text-xs mb-1.5">
+            <div className="flex items-center gap-1 shrink-0 rounded-xl bg-black/45 px-2 py-1">
               <div
                 className="flex items-center gap-0.5"
                 data-testid="player-hearts"
@@ -626,10 +993,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               )}
             </div>
 
-            <div className="min-w-0 flex-1 text-center font-bold text-white truncate px-1">
+            <div className="min-w-0 flex-1 text-center font-bold text-white truncate px-0.5 text-[11px] sm:text-xs">
               <span className="hidden sm:inline text-indigo-100">{biome.name} · </span>
               {isBossStage ? (
-                <span className="font-black text-rose-300">ФИНАЛЬНЫЙ БОСС!</span>
+                <>
+                  <span className="sm:hidden font-black text-amber-300">КОСТЁР! 🔥</span>
+                  <span className="hidden sm:inline font-black text-amber-300">
+                    ОБОРОНА КОСТРА! 🔥
+                  </span>
+                </>
               ) : (
                 <span>
                   Этап{' '}
@@ -644,7 +1016,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <span className="inline-flex items-center gap-1 rounded-xl bg-black/35 px-2 py-1 font-black text-amber-300 tabular-nums">
+              <span className="inline-flex items-center gap-0.5 rounded-xl bg-black/45 px-1.5 sm:px-2 py-1 font-black text-amber-300 tabular-nums text-[11px]">
                 <Gem className="w-3.5 h-3.5" />+{diamondsEarned}
               </span>
               <button
@@ -655,7 +1027,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   setHelpOpen(true);
                 }}
                 aria-label="Как играть в бою"
-                className="game-btn flex h-7 w-7 items-center justify-center rounded-xl bg-black/45 text-indigo-100 hover:bg-black/65"
+                className="game-btn flex h-7 w-7 items-center justify-center rounded-xl bg-black/50 text-indigo-100 hover:bg-black/70"
               >
                 <HelpCircle className="w-4 h-4" />
               </button>
@@ -665,189 +1037,322 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   audioEngine.playSfx('tap');
                   onExitEarly();
                 }}
-                className="game-btn rounded-xl bg-black/45 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-black/65"
+                className="game-btn rounded-xl bg-black/50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-white hover:bg-black/70"
               >
                 Выйти
               </button>
             </div>
           </div>
 
-          {/* Characters Stage */}
-          <div className="relative flex items-end justify-between px-1 sm:px-6 pt-2 pb-1 min-h-[158px] sm:min-h-[184px]">
-            {/* Arina + Active Pet & Weapon badges */}
-            <div className="flex flex-col items-start gap-1">
-              <div className="flex flex-wrap items-center gap-1 max-w-[185px] sm:max-w-[230px]">
-                {activePet && (
-                  <div className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 whitespace-nowrap">
-                    <PetSprite petId={activePet.id} className="w-4 h-4 shrink-0" />
-                    <span>
-                      {activePet.name.split(' ')[0]} · {PET_SHORT_BADGE[petEffect] || '+бонус'}
-                    </span>
-                  </div>
-                )}
-                {activeWeapon && (
-                  <div
-                    data-testid="battle-weapon-badge"
-                    className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-sky-400/25 px-2 py-0.5 text-[10px] font-bold text-sky-200 whitespace-nowrap"
-                  >
-                    <span>
-                      ⚔️ {WEAPON_SHORT_BADGE[weaponEffect] || 'Оружие'}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className={`transition-transform ${playerAnim === 'lunge' ? 'animate-lunge' : ''}`}>
-                <ArinaAvatar avatar={state.avatar} className="w-26 h-30 sm:w-32 sm:h-36" showPet />
-              </div>
-            </div>
-
-            {/* Slash / Crit / Super-Strike SVG Impact FX */}
-            {hitFx && hitFx.kind !== 'block' && (
+          {/* Equipment Mini-Pills Row (no adjectives!) */}
+          <div className="flex flex-wrap items-center gap-1 mb-1">
+            {activePet && (
               <div
-                key={hitFx.id}
-                className="pointer-events-none absolute right-[18%] top-[28%] z-30"
+                data-testid="battle-pet-badge"
+                className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-white/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 whitespace-nowrap"
               >
-                <svg
-                  viewBox="0 0 120 120"
-                  className={`w-24 h-24 sm:w-28 sm:h-28 overflow-visible ${
-                    hitFx.kind === 'super' ? 'animate-spark-burst' : 'animate-slash-arc'
-                  }`}
-                >
-                  {hitFx.kind === 'super' ? (
-                    <g>
-                      <circle cx="60" cy="60" r="36" fill="#f472b6" opacity="0.35" />
-                      <path
-                        d="M60 6 L72 44 L114 48 L80 72 L92 114 L60 88 L28 114 L40 72 L6 48 L48 44 Z"
-                        fill="#fde047"
-                        stroke="#f472b6"
-                        strokeWidth="4"
-                      />
-                    </g>
-                  ) : (
-                    <g>
-                      <path
-                        d="M14 96 Q58 44 106 16"
-                        fill="none"
-                        stroke={
-                          hitFx.kind === 'crit'
-                            ? '#fde047'
-                            : weaponEffect === 'wand'
-                            ? '#f472b6'
-                            : weaponEffect === 'pickaxe'
-                            ? '#34d399'
-                            : weaponEffect === 'lantern'
-                            ? '#fbbf24'
-                            : '#38bdf8'
-                        }
-                        strokeWidth={hitFx.kind === 'crit' ? '10' : '7'}
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M28 106 Q72 64 110 34"
-                        fill="none"
-                        stroke="#ffffff"
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                      />
-                      {weaponEffect === 'wand' && (
-                        <polygon points="88,20 92,30 102,32 94,39 96,49 88,43 80,49 82,39 74,32 84,30" fill="#fde047" />
-                      )}
-                    </g>
-                  )}
-                </svg>
+                <PetSprite petId={activePet.id} className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {petShortNoun} · {PET_SHORT_BADGE[petEffect]}
+                </span>
               </div>
             )}
-
-            {/* Floating Damage / Crit Popup */}
-            {damagePopup && (
+            {activeWeapon && (
               <div
-                key={damagePopup.id}
-                style={{color: damagePopup.color}}
-                className="pointer-events-none absolute left-1/2 top-7 -translate-x-1/2 z-30 font-display text-lg sm:text-2xl font-black drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] animate-float-damage whitespace-nowrap"
+                data-testid="battle-weapon-badge"
+                className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-sky-400/25 px-2 py-0.5 text-[10px] font-extrabold text-sky-200 whitespace-nowrap"
               >
-                {damagePopup.text}
+                <span>
+                  ⚔️ {weaponShortNoun} · {WEAPON_SHORT_BADGE[weaponEffect]}
+                </span>
               </div>
             )}
-
-            {/* Golden Firefly */}
-            {firefly && (
-              <button
-                type="button"
-                onClick={handleCatchFirefly}
-                aria-label="Поймать золотого светлячка"
-                style={{left: `${firefly.x}%`, top: `${firefly.y}%`}}
-                className="game-btn absolute z-30 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 rounded-full bg-amber-300/95 px-2.5 py-1.5 text-[11px] font-black text-slate-950 shadow-[0_0_20px_#fde047] animate-bounce"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Лови!
-              </button>
-            )}
-
-            {/* Monster / Boss + Clear HP Bar */}
-            <div
-              className={`flex flex-col items-center ${
-                monsterAnim === 'recoil' ? 'animate-recoil' : ''
-              }`}
-            >
-              <div className="mb-1 flex flex-col items-center gap-1">
-                <div className="flex items-center gap-1 rounded-xl bg-black/50 px-2 py-0.5 text-[11px] font-extrabold text-white shadow">
-                  {isBossStage && <span className="text-rose-400">БОСС</span>}
-                  <span>{currentMonster.name}</span>
-                </div>
-
-                {/* Enemy HP Bar */}
-                <div
-                  className={`${
-                    isBossStage ? 'w-36 sm:w-44' : 'w-28 sm:w-32'
-                  } rounded-xl bg-black/60 border border-white/15 p-1`}
-                >
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        isBossEnraged
-                          ? 'bg-gradient-to-r from-rose-600 to-orange-400'
-                          : isBossStage
-                          ? 'bg-gradient-to-r from-fuchsia-500 to-rose-400'
-                          : 'bg-gradient-to-r from-emerald-400 to-teal-300'
-                      }`}
-                      style={{width: `${enemyHpPct}%`}}
-                    />
-                  </div>
-                  <div
-                    data-testid="enemy-hp-text"
-                    className="mt-0.5 flex items-center justify-between text-[10px] font-black text-slate-100 font-mono-nums px-0.5"
-                  >
-                    <span>
-                      HP: {monsterHp}/{monsterMaxHp}
-                    </span>
-                    {isBossEnraged && <span className="text-rose-300 animate-pulse">ЯРОСТЬ!</span>}
-                  </div>
-                </div>
-              </div>
-
-              <MonsterSprite
-                monster={currentMonster}
-                shielded={monsterShielded}
-                enraged={isBossEnraged}
-                className={
-                  isBossStage
-                    ? 'w-34 h-34 sm:w-40 sm:h-40'
-                    : 'w-24 h-24 sm:w-28 sm:h-28'
-                }
-              />
-            </div>
           </div>
 
+          {/* Clickable Status Tooltip when open */}
+          {statusTooltipOpen && (
+            <div
+              data-testid="enemy-status-tooltip"
+              className="relative z-40 mb-1 flex items-center justify-between gap-2 rounded-xl border border-amber-300/45 bg-[#0e0b24]/95 px-2.5 py-1 text-[10.5px] leading-snug font-bold text-indigo-100 shadow-lg"
+            >
+              <span>
+                {statusMeta.icon} {statusMeta.label}: {statusMeta.battleTooltip}
+              </span>
+              <button
+                type="button"
+                onClick={() => setStatusTooltipOpen(false)}
+                className="shrink-0 px-1 font-black text-indigo-300"
+                aria-label="Скрыть статус"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* STAGE: EITHER Campfire Defense (Boss) OR Regular Forest Stage */}
+          {isBossStage ? (
+            <CampfireDefenseScene
+              avatar={state.avatar}
+              campfireLevel={Math.max(1, state.campfireLevel ?? 1)}
+              nightsSurvived={state.nightsSurvived}
+              savedAnimals={state.savedAnimals}
+              boss={currentMonster}
+              bossHp={monsterHp}
+              bossMaxHp={monsterMaxHp}
+              bossZone={bossZone}
+              bossEnraged={isBossEnraged}
+              bossArmorPips={enemyArmorPips}
+              bossShadowVeil={shadowVeilActive}
+              monsterShielded={monsterShielded}
+              playerHp={playerHp}
+              shieldCount={shieldCount}
+              weaponEffect={weaponEffect}
+              playerAnim={playerAnim}
+              monsterAnim={monsterAnim}
+              beamKey={beamKey}
+              campfireWaveKey={campfireWaveKey}
+              cheerKey={cheerKey}
+              domeFlickerKey={domeFlickerKey}
+              secondWindActive={secondWindActive}
+              dawnActive={bossDawnActive}
+              useExternalBackdrop={Boolean(BG_BOSS_DEFENSE)}
+              statusPill={statusPill}
+            />
+          ) : (
+            <div
+              className={`relative flex items-end justify-between px-1 sm:px-6 pt-1 pb-0.5 ${
+                useKeypad ? 'min-h-[126px] sm:min-h-[164px]' : 'min-h-[144px] sm:min-h-[176px]'
+              }`}
+            >
+              {/* Arina + Hopping Step animation */}
+              <div
+                className={`transition-transform ${
+                  playerAnim === 'lunge'
+                    ? 'animate-lunge'
+                    : arinaHopping
+                    ? 'animate-arina-hop'
+                    : ''
+                }`}
+              >
+                <ArinaAvatar
+                  avatar={state.avatar}
+                  className={useKeypad ? 'w-22 h-26 sm:w-30 sm:h-34' : 'w-24 h-28 sm:w-32 sm:h-36'}
+                  showPet
+                />
+              </div>
+
+              {/* Slash / Crit / Super-Strike SVG Impact FX */}
+              {hitFx && hitFx.kind !== 'block' && (
+                <div
+                  key={hitFx.id}
+                  className="pointer-events-none absolute right-[18%] top-[24%] z-30"
+                >
+                  <svg
+                    viewBox="0 0 120 120"
+                    className={`w-22 h-22 sm:w-28 sm:h-28 overflow-visible ${
+                      hitFx.kind === 'super' ? 'animate-spark-burst' : 'animate-slash-arc'
+                    }`}
+                  >
+                    {hitFx.kind === 'super' ? (
+                      <g>
+                        <circle cx="60" cy="60" r="36" fill="#f472b6" opacity="0.35" />
+                        <path
+                          d="M60 6 L72 44 L114 48 L80 72 L92 114 L60 88 L28 114 L40 72 L6 48 L48 44 Z"
+                          fill="#fde047"
+                          stroke="#f472b6"
+                          strokeWidth="4"
+                        />
+                      </g>
+                    ) : (
+                      <g>
+                        <path
+                          d="M14 96 Q58 44 106 16"
+                          fill="none"
+                          stroke={
+                            hitFx.kind === 'crit'
+                              ? '#fde047'
+                              : weaponEffect === 'wand'
+                              ? '#f472b6'
+                              : weaponEffect === 'pickaxe'
+                              ? '#34d399'
+                              : weaponEffect === 'lantern'
+                              ? '#fbbf24'
+                              : '#38bdf8'
+                          }
+                          strokeWidth={hitFx.kind === 'crit' ? '10' : '7'}
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M28 106 Q72 64 110 34"
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                        />
+                        {weaponEffect === 'wand' && (
+                          <polygon
+                            points="88,20 92,30 102,32 94,39 96,49 88,43 80,49 82,39 74,32 84,30"
+                            fill="#fde047"
+                          />
+                        )}
+                      </g>
+                    )}
+                  </svg>
+                </div>
+              )}
+
+              {/* Monster / Wave Transition Container */}
+              <div
+                className={`relative flex flex-col items-center ${
+                  monsterAnim === 'recoil'
+                    ? 'animate-recoil'
+                    : enemyExitKind
+                    ? EXIT_ANIM_CLASS[enemyExitKind]
+                    : enemyEnterKind
+                    ? ENTER_ANIM_CLASS[enemyEnterKind]
+                    : ''
+                } ${statusMeta.id === 'swift' ? 'duration-200' : ''}`}
+              >
+                {/* 0.9s Taunt Bubble on Spawn (hidden when status tooltip is open) */}
+                {tauntBubble && !enemyExitKind && !statusTooltipOpen && (
+                  <div
+                    data-testid="enemy-taunt-bubble"
+                    className="pointer-events-none absolute -top-5 right-0 z-30 rounded-xl border border-amber-300/60 bg-[#151236]/95 px-2 py-0.5 text-[10px] font-black text-amber-200 shadow-lg whitespace-nowrap"
+                  >
+                    «{tauntBubble}»
+                  </div>
+                )}
+
+                <div className="mb-0.5 flex flex-col items-center gap-0.5">
+                  <div className="flex items-center gap-1 rounded-lg bg-black/55 px-2 py-0.5 text-[10.5px] font-extrabold text-white shadow">
+                    <span className="truncate max-w-[140px] sm:max-w-[190px]">
+                      {currentMonster.name}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {statusPill}
+                    {enemyArmorPips > 0 && (
+                      <span
+                        data-testid="enemy-armor-pip"
+                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200/60 bg-slate-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white shadow"
+                      >
+                        🛡️ ×{enemyArmorPips}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Enemy HP Bar */}
+                  <div className="w-28 sm:w-32 rounded-lg bg-black/65 border border-white/15 p-0.5">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
+                      <div
+                        className="h-full transition-all duration-300 bg-gradient-to-r from-emerald-400 to-teal-300"
+                        style={{width: `${enemyHpPct}%`}}
+                      />
+                    </div>
+                    <div
+                      data-testid="enemy-hp-text"
+                      className="mt-0.5 flex items-center justify-between text-[9.5px] font-black text-slate-100 font-mono-nums px-0.5"
+                    >
+                      <span>
+                        HP: {monsterHp}/{monsterMaxHp}
+                      </span>
+                      {statusMeta.id === 'prize' && (
+                        <span className="text-amber-300">×2 💎</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Monster Sprite with optional Prize Sparkle / Shadow Mist / Frost Rim */}
+                <div className="relative">
+                  {statusMeta.id === 'prize' && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 rounded-full bg-amber-400/20 blur-[3px] animate-pulse"
+                    />
+                  )}
+                  {statusMeta.id === 'frost' && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-0.5 rounded-full border border-cyan-300/45 bg-cyan-400/10"
+                    />
+                  )}
+                  {shadowVeilActive && (
+                    <div
+                      data-testid="enemy-shadow-veil"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 z-10 rounded-full bg-purple-950/60 border border-purple-400/40 blur-[1px]"
+                    />
+                  )}
+                  <MonsterSprite
+                    monster={currentMonster}
+                    shielded={monsterShielded || enemyArmorPips > 0}
+                    enraged={false}
+                    className={
+                      useKeypad ? 'w-20 h-20 sm:w-26 sm:h-26' : 'w-22 h-22 sm:w-28 sm:h-28'
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Wave Transition / Boss Alarm Floating Banner */}
+          {waveBanner && (
+            <div
+              data-testid={bossAlarmActive ? 'boss-alarm-banner' : 'wave-transition-banner'}
+              className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-30 rounded-2xl border-2 px-4 py-2 text-center shadow-2xl ${
+                bossAlarmActive
+                  ? 'border-rose-300 bg-rose-950/95 text-amber-200 animate-bounce'
+                  : 'border-emerald-300/75 bg-[#120f2d]/95 text-white'
+              }`}
+            >
+              <div className="font-display text-sm sm:text-base font-black whitespace-nowrap">
+                {waveBanner.title}
+              </div>
+              {waveBanner.carryover && (
+                <div className="text-[11px] font-black text-amber-300">
+                  ⚡ ПЕРЕНОС -{waveBanner.carryover} HP!
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Floating Damage / Crit Popup */}
+          {damagePopup && (
+            <div
+              key={damagePopup.id}
+              style={{color: damagePopup.color}}
+              className="pointer-events-none absolute left-1/2 top-8 -translate-x-1/2 z-30 font-display text-base sm:text-xl font-black drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] animate-float-damage whitespace-nowrap"
+            >
+              {damagePopup.text}
+            </div>
+          )}
+
+          {/* Golden Firefly */}
+          {firefly && (
+            <button
+              type="button"
+              onClick={handleCatchFirefly}
+              aria-label="Поймать золотого светлячка"
+              style={{left: `${firefly.x}%`, top: `${firefly.y}%`}}
+              className="game-btn absolute z-30 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 rounded-full bg-amber-300/95 px-2.5 py-1 text-[10.5px] font-black text-slate-950 shadow-[0_0_20px_#fde047] animate-bounce"
+            >
+              <Sparkles className="w-3 h-3" />
+              Лови!
+            </button>
+          )}
+
           {/* Combo & Super-Strike Bar */}
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs rounded-xl bg-black/35 px-2.5 py-1">
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[11px] rounded-xl bg-black/45 px-2.5 py-1">
               <span className="inline-flex items-center gap-1 font-extrabold text-amber-300 tabular-nums">
-                <Flame className="w-4 h-4" />
+                <Flame className="w-3.5 h-3.5" />
                 Комбо: {streak}
               </span>
               {config.tempo === 'extreme' && (
                 <span
-                  className={`font-mono-nums font-black px-2 py-0.5 rounded-lg ${
+                  className={`font-mono-nums font-black px-1.5 py-0.5 rounded-lg ${
                     timeLeft <= 4 ? 'bg-rose-500 text-white' : 'bg-black/40 text-sky-200'
                   }`}
                 >
@@ -859,9 +1364,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             <button
               type="button"
               data-testid="super-strike-btn"
-              disabled={superCharge < superMax}
+              disabled={superCharge < superMax || isTransitioning || bossAlarmActive}
               onClick={handleSuperStrike}
-              className={`game-btn flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black transition ${
+              className={`game-btn flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-black transition ${
                 superCharge >= superMax
                   ? 'bg-gradient-to-r from-amber-400 to-pink-500 text-slate-950 shadow-[0_0_18px_rgba(244,114,182,0.8)] animate-pulse active:scale-95'
                   : 'bg-black/45 text-indigo-200/85 border border-white/10 cursor-not-allowed'
@@ -869,7 +1374,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               {superCharge >= superMax
-                ? 'СУПЕР-УДАР ГОТОВ!'
+                ? isBossStage
+                  ? 'ВСПЫШКА КОСТРА!'
+                  : 'СУПЕР-УДАР ГОТОВ!'
                 : `Супер-удар (${superCharge}/${superMax})`}
             </button>
           </div>
@@ -878,33 +1385,53 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       {/* Problem Prompt Card */}
       {currentProblem && (
-        <div className="rounded-3xl border border-indigo-400/30 bg-[#1a1742] px-4 py-4 text-center shadow-lg">
-          <div className="flex items-center justify-center gap-2 text-xs font-extrabold mb-1">
+        <div
+          className={`relative shrink-0 rounded-2xl sm:rounded-3xl border border-indigo-400/30 bg-[#1a1742] px-3 ${
+            useKeypad ? 'py-2 sm:py-3' : 'py-2.5 sm:py-3.5'
+          } text-center shadow-lg overflow-hidden`}
+        >
+          {/* Shadow Veil Twilight Mist Overlay on Problem */}
+          {shadowVeilActive && (
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-purple-950/35 via-transparent to-purple-950/35" />
+          )}
+
+          <div className="relative z-10 flex items-center justify-center gap-1.5 text-[11px] font-extrabold mb-0.5">
             {currentProblem.isRevanche && (
               <span className="inline-flex items-center gap-1 text-amber-300">
-                <RotateCcw className="w-3.5 h-3.5" /> РЕВАНШ (+1 ❤️ за верный ответ!)
+                <RotateCcw className="w-3 h-3" /> РЕВАНШ (+1 ❤️ за верный ответ!)
               </span>
             )}
-            {!currentProblem.isRevanche && currentProblem.format === 'logic-life' && (
-              <span className="text-amber-300">Логика и жизнь · Подумай в 2–3 шага</span>
+            {!currentProblem.isRevanche && shadowVeilActive && (
+              <span className="text-purple-200">🌑 Всмотрись в знак — удар рассеет тень!</span>
             )}
             {!currentProblem.isRevanche &&
+              !shadowVeilActive &&
+              currentProblem.format === 'logic-life' && (
+                <span className="text-amber-300">Логика и жизнь · Подумай в 2–3 шага</span>
+              )}
+            {!currentProblem.isRevanche &&
+              !shadowVeilActive &&
               currentProblem.format !== 'logic-life' &&
               currentProblem.isAttention && (
                 <span className="text-violet-300">Зоркий Глаз · Внимательность</span>
               )}
-            {!currentProblem.isRevanche && !currentProblem.isAttention && (
-              <span className="text-indigo-300 inline-flex items-center gap-1">
-                <Swords className="w-3.5 h-3.5" /> Реши пример, чтобы нанести удар
-              </span>
-            )}
+            {!currentProblem.isRevanche &&
+              !shadowVeilActive &&
+              !currentProblem.isAttention && (
+                <span className="text-indigo-300 inline-flex items-center gap-1">
+                  <Swords className="w-3 h-3" />{' '}
+                  {isBossStage ? 'Реши, чтобы отбросить Босса!' : 'Реши пример, чтобы нанести удар'}
+                </span>
+              )}
           </div>
 
           <div
             data-testid="math-prompt"
-            className={`font-display font-black text-white tracking-tight ${
+            className={`relative z-10 font-display font-black text-white tracking-tight ${
               currentProblem.isWordProblem
-                ? 'text-base sm:text-xl leading-snug'
+                ? 'text-sm sm:text-lg leading-snug line-clamp-3'
+                : useKeypad
+                ? 'text-2xl sm:text-3xl font-mono-nums'
                 : 'text-3xl sm:text-4xl font-mono-nums'
             }`}
           >
@@ -915,7 +1442,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       {/* Answer Input Area: Crystals OR On-Screen Keypad */}
       {currentProblem && !useKeypad && (
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2 flex-1 content-end pb-1">
           {currentProblem.choices.map((choice, idx) => {
             const gemColors = [
               'from-emerald-500/30 to-emerald-700/40 border-emerald-400/50 hover:border-emerald-300',
@@ -927,11 +1454,12 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               <button
                 key={`${choice}_${idx}`}
                 type="button"
+                disabled={isTransitioning || bossAlarmActive}
                 data-testid={`choice-btn-${idx}`}
                 onClick={() => handleAnswer(choice)}
-                className={`game-btn min-h-[60px] rounded-2xl border-2 bg-gradient-to-b ${
+                className={`game-btn min-h-[56px] sm:min-h-[64px] rounded-2xl border-2 bg-gradient-to-b ${
                   gemColors[idx % gemColors.length]
-                } px-4 py-3 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums`}
+                } px-3 py-2.5 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums disabled:opacity-60`}
               >
                 {choice}
               </button>
@@ -941,14 +1469,14 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       )}
 
       {currentProblem && useKeypad && (
-        <div className="rounded-3xl border border-indigo-400/25 bg-[#161336] p-3 space-y-2.5">
-          <div className="flex items-center justify-between rounded-2xl bg-[#0e0c24] px-4 py-2.5 border border-indigo-400/20">
-            <span className="text-xs font-bold text-indigo-300">Твой ответ:</span>
-            <span className="font-mono-nums text-2xl font-black text-amber-300 min-h-[32px]">
+        <div className="shrink-0 rounded-2xl border border-indigo-400/25 bg-[#161336] p-2 space-y-1.5">
+          <div className="flex items-center justify-between rounded-xl bg-[#0e0c24] px-3 py-1.5 border border-indigo-400/20">
+            <span className="text-[11px] font-bold text-indigo-300">Твой ответ:</span>
+            <span className="font-mono-nums text-xl font-black text-amber-300 min-h-[26px]">
               {typedInput || '?'}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5">
             {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
               <button
                 key={digit}
@@ -957,7 +1485,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   audioEngine.playSfx('tap');
                   setTypedInput((p) => (p.length < 5 ? p + digit : p));
                 }}
-                className="game-btn h-12 rounded-2xl bg-indigo-900/90 text-xl font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
+                className="game-btn h-10 sm:h-11 rounded-xl bg-indigo-900/90 text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
               >
                 {digit}
               </button>
@@ -969,9 +1497,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 setTypedInput((p) => p.slice(0, -1));
               }}
               aria-label="Удалить цифру"
-              className="game-btn h-12 rounded-2xl bg-slate-800 text-slate-200 flex items-center justify-center active:scale-95 transition"
+              className="game-btn h-10 sm:h-11 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center active:scale-95 transition"
             >
-              <Delete className="w-5 h-5" />
+              <Delete className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -979,15 +1507,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 audioEngine.playSfx('tap');
                 setTypedInput((p) => (p.length < 5 ? p + '0' : p));
               }}
-              className="game-btn h-12 rounded-2xl bg-indigo-900/90 text-xl font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
+              className="game-btn h-10 sm:h-11 rounded-xl bg-indigo-900/90 text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
             >
               0
             </button>
             <button
               type="button"
-              disabled={!typedInput}
+              disabled={!typedInput || isTransitioning || bossAlarmActive}
               onClick={() => handleAnswer(typedInput)}
-              className="game-btn h-12 rounded-2xl bg-emerald-400 text-slate-950 font-black text-base disabled:opacity-40 active:scale-95 transition"
+              className="game-btn h-10 sm:h-11 rounded-xl bg-emerald-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition"
             >
               Готово!
             </button>
@@ -1003,7 +1531,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           aria-modal="true"
           aria-label="Правила боя"
         >
-          <div className="w-full max-w-sm rounded-3xl border border-indigo-400/40 bg-[#1a1742] p-5 shadow-2xl space-y-3">
+          <div className="w-full max-w-sm rounded-3xl border border-indigo-400/40 bg-[#1a1742] p-5 shadow-2xl space-y-2.5 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-black text-amber-300">
                 Как побеждать в бою
@@ -1018,25 +1546,38 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               </button>
             </div>
             <div className="space-y-2 text-xs text-indigo-100 leading-relaxed">
-              <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-emerald-300">Этапы и Босс:</strong> Полоска HP над монстром показывает его жизни. Обычные монстры падают за 1–2 удара, а в конце тропы ждёт большой Босс (3–5 ударов).
+              <div className={`rounded-2xl border p-2.5 ${statusMeta.badgeClass}`}>
+                <strong>
+                  {statusMeta.icon} Соперник: {currentMonster.name} ({statusMeta.shortBadge})
+                </strong>
+                <div className="mt-0.5 opacity-95">{statusMeta.battleTooltip}</div>
+                <div className="mt-0.5 italic opacity-90">«{currentMonster.taunt}»</div>
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-pink-300">Супер-удар:</strong> За каждый верный ответ подряд заряжается шкала. Когда она полная ({superMax}/{superMax}), жми «СУПЕР-УДАР ГОТОВ!» для мощной атаки на 110+ HP!
+                <strong className="text-emerald-300">Сила ударов и перенос:</strong> Обычный удар{' '}
+                <strong>30 HP</strong>, быстрый Крит — <strong>45 HP</strong>. Лишний урон сверх HP
+                врага (до 30 HP) переходит в следующий этап!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-amber-300">Твой питомец ({activePet?.name}):</strong>{' '}
+                <strong className="text-pink-300">Супер-удар ({superMax}/{superMax}):</strong>{' '}
+                Наносит <strong>60 HP</strong> (или <strong>75 HP</strong> по Боссу), пробивает любую
+                броню и сразу дарит <strong>+1 🛡️ щит</strong>!
+              </div>
+              <div className="rounded-2xl bg-indigo-950/80 p-2.5">
+                <strong className="text-orange-300">Оборона Костра (Босс):</strong> Каждый верный
+                ответ отбрасывает Босса к чаще, а «Вспышка Костра!» сдвигает его в самый дальний
+                край. Звери лагеря держат щит и помогут «Вторым дыханием»!
+              </div>
+              <div className="rounded-2xl bg-indigo-950/80 p-2.5">
+                <strong className="text-amber-300">Питомец ({petShortNoun}):</strong>{' '}
                 {activePet?.petBonus || 'Помогает в экспедиции!'}
               </div>
               {activeWeapon && (
                 <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                  <strong className="text-sky-300">Твоё оружие ({activeWeapon.name}):</strong>{' '}
-                  {activeWeapon.weaponBonus || 'Усиливает атаки в экспедиции!'}
+                  <strong className="text-sky-300">Оружие ({weaponShortNoun}):</strong>{' '}
+                  {activeWeapon.weaponBonus || 'Усиливает атаки!'}
                 </div>
               )}
-              <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-emerald-300">Светлячки:</strong> Лови жёлтых светлячков на экране — они дарят Щит 🛡️ и Алмазы 💎!
-              </div>
             </div>
             <button
               type="button"

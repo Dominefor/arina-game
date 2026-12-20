@@ -10,6 +10,8 @@ export interface QuestTemplate {
   params?: number[];
   rewardDiamonds: (target: number) => number;
   rewardWood: (target: number) => number;
+  requiresWordTower?: boolean;
+  requiresFocusLabyrinth?: boolean;
 }
 
 // Parameterized templates expand to 100+ unique quest variations
@@ -23,7 +25,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     metric: 'solve_mul_table',
     params: [2, 3, 4, 5, 6, 7, 8, 9],
     targets: [5, 8, 10],
-    rewardDiamonds: (t) => 12 + t,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 20 + t * 2)),
     rewardWood: () => 2,
   },
   {
@@ -34,8 +36,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     metric: 'solve_mul_table',
     params: [3, 4, 6, 7, 8, 9],
     targets: [10, 12],
-    rewardDiamonds: (t) => 20 + t,
-    rewardWood: () => 4,
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 26 + t * 3)),
+    rewardWood: (t) => (t >= 12 ? 4 : 3),
   },
   {
     id: 'mul_table_weekly',
@@ -45,8 +47,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     metric: 'solve_mul_table',
     params: [4, 6, 7, 8, 9],
     targets: [25, 35],
-    rewardDiamonds: (t) => 30 + t,
-    rewardWood: () => 6,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 45 + t * 2)),
+    rewardWood: (t) => (t >= 35 ? 8 : 6),
   },
 
   // Division quests
@@ -57,7 +59,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Реши ${t} примеров на деление без подсказки босса`,
     metric: 'solve_div',
     targets: [6, 8, 10, 12],
-    rewardDiamonds: (t) => 14 + t,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 16 + t * 2)),
     rewardWood: () => 2,
   },
   {
@@ -67,8 +69,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Раздели добычу честно: реши ${t} задач на деление`,
     metric: 'solve_div',
     targets: [12, 15],
-    rewardDiamonds: (t) => 22 + t,
-    rewardWood: () => 4,
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 22 + t * 3)),
+    rewardWood: (t) => (t >= 15 ? 4 : 3),
   },
   {
     id: 'div_weekly_marathon',
@@ -77,8 +79,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Реши ${t} примеров на деление в любых экспедициях`,
     metric: 'solve_div',
     targets: [30, 40, 50],
-    rewardDiamonds: (t) => 25 + Math.round(t * 0.8),
-    rewardWood: () => 7,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 40 + t * 2)),
+    rewardWood: (t) => (t >= 50 ? 10 : t >= 40 ? 8 : 7),
   },
 
   // Attention / Zorky Glaz quests
@@ -89,7 +91,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Реши ${t} заданий на внимательность («Найди знак» или «Верно/Ложь»)`,
     metric: 'solve_attention',
     targets: [5, 6, 8, 10],
-    rewardDiamonds: (t) => 14 + t,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 20 + t * 2)),
     rewardWood: () => 2,
   },
   {
@@ -99,8 +101,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Раскрой ${t} ловушек и загадок на внимательность`,
     metric: 'solve_attention',
     targets: [10, 14],
-    rewardDiamonds: (t) => 24 + t,
-    rewardWood: () => 4,
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 28 + t * 3)),
+    rewardWood: (t) => (t >= 14 ? 4 : 3),
   },
 
   // Streaks & Combos
@@ -111,8 +113,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Сделай серию из ${t} верных ответов подряд в одном бою`,
     metric: 'streak_best',
     targets: [4, 5, 6, 8],
-    rewardDiamonds: (t) => 15 + t * 2,
-    rewardWood: () => 3,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 20 + t * 2)),
+    rewardWood: () => 2,
   },
   {
     id: 'combo_owl_perfect',
@@ -121,8 +123,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Достигни комбо-серии ${t} подряд без единой ошибки`,
     metric: 'streak_best',
     targets: [7, 9, 10],
-    rewardDiamonds: (t) => 22 + t * 2,
-    rewardWood: () => 5,
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 30 + t * 3)),
+    rewardWood: (t) => (t >= 9 ? 4 : 3),
   },
 
   // Fireflies
@@ -133,7 +135,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Поймай ${t} золотых светлячков прямо во время боя`,
     metric: 'catch_fireflies',
     targets: [2, 3, 4],
-    rewardDiamonds: (t) => 16 + t * 3,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 20 + t * 5)),
     rewardWood: () => 2,
   },
   {
@@ -143,8 +145,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Поймай ${t} золотых светлячков за эту неделю`,
     metric: 'catch_fireflies',
     targets: [8, 12],
-    rewardDiamonds: (t) => 30 + t * 2,
-    rewardWood: () => 6,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 60 + t * 5)),
+    rewardWood: (t) => (t >= 12 ? 8 : 6),
   },
 
   // Revanches
@@ -155,8 +157,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Исправь ошибку и победи в раунде «РЕВАНШ!» ${t} раз(а)`,
     metric: 'win_revanche',
     targets: [1, 2, 3],
-    rewardDiamonds: (t) => 15 + t * 4,
-    rewardWood: () => 3,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 22 + t * 5)),
+    rewardWood: () => 2,
   },
   {
     id: 'revanche_weekly',
@@ -165,8 +167,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Успешно возьми реванш над ошибками ${t} раз за неделю`,
     metric: 'win_revanche',
     targets: [5, 8],
-    rewardDiamonds: (t) => 30 + t * 3,
-    rewardWood: () => 5,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 65 + t * 6)),
+    rewardWood: (t) => (t >= 8 ? 8 : 6),
   },
 
   // Dress-up + Battle synergy
@@ -177,7 +179,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: () => 'Переодень Арину (новый наряд, крылья или питомец) и выйди в бой!',
     metric: 'dress_change_battle',
     targets: [1],
-    rewardDiamonds: () => 18,
+    rewardDiamonds: () => 30,
     rewardWood: () => 2,
   },
 
@@ -189,8 +191,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Пройди до конца ${t} экспедицию в Кристальном Лесу`,
     metric: 'win_expeditions',
     targets: [1, 2],
-    rewardDiamonds: (t) => 16 * t,
-    rewardWood: (t) => 3 * t,
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 15 + t * 12)),
+    rewardWood: () => 2,
   },
   {
     id: 'boss_hunter_owl',
@@ -199,8 +201,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Одолей финального босса в экспедиции ${t} раз(а)`,
     metric: 'defeat_boss',
     targets: [1, 2],
-    rewardDiamonds: (t) => 26 * t,
-    rewardWood: (t) => 4 * t,
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 30 + t * 20)),
+    rewardWood: (t) => (t >= 2 ? 4 : 3),
   },
   {
     id: 'total_solve_weekly',
@@ -209,8 +211,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Реши ${t} любых примеров за неделю`,
     metric: 'solve_total',
     targets: [40, 60, 80],
-    rewardDiamonds: (t) => Math.round(t * 0.75),
-    rewardWood: () => 8,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 50 + Math.round(t * 1.1))),
+    rewardWood: (t) => (t >= 80 ? 10 : t >= 60 ? 8 : 6),
   },
   {
     id: 'diamonds_weekly',
@@ -219,8 +221,111 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     description: (_, t) => `Собери ${t} алмазов в боях и сундуках за неделю`,
     metric: 'collect_diamonds',
     targets: [60, 90, 120],
-    rewardDiamonds: () => 40,
-    rewardWood: () => 8,
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 60 + Math.round(t * 0.6))),
+    rewardWood: (t) => (t >= 120 ? 10 : t >= 90 ? 8 : 6),
+  },
+
+  // Word Tower quests (only drop once player visits Башня Слов)
+  {
+    id: 'wt_floors_daily',
+    scope: 'daily',
+    title: () => 'Этажи Башни Слов',
+    description: (_, t) => `Построй ${t} этаж(а) в уютной Башне Мудрой Совы`,
+    metric: 'wt_build_floors',
+    targets: [1, 2],
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 10)),
+    rewardWood: () => 2,
+    requiresWordTower: true,
+  },
+  {
+    id: 'wt_clean_words_daily',
+    scope: 'daily',
+    title: () => 'Грамотная кладка',
+    description: (_, t) => `Собери ${t} слов без единой ошибки в Башне Слов`,
+    metric: 'wt_clean_words',
+    targets: [5, 8],
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 20 + t * 2)),
+    rewardWood: () => 2,
+    requiresWordTower: true,
+  },
+  {
+    id: 'wt_floors_owl',
+    scope: 'owl',
+    title: () => 'Поручение Мудрой Совы',
+    description: (_, t) => `Дострой ${t} новых этажа в Башне Слов и укрась окошки`,
+    metric: 'wt_build_floors',
+    targets: [2, 3],
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 30 + t * 12)),
+    rewardWood: (t) => (t >= 3 ? 4 : 3),
+    requiresWordTower: true,
+  },
+  {
+    id: 'wt_clean_words_weekly',
+    scope: 'weekly',
+    title: () => 'Мастер Русского Слова',
+    description: (_, t) => `Реши ${t} заданий в Башне Слов с первой попытки за неделю`,
+    metric: 'wt_clean_words',
+    targets: [20, 30],
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 60 + t * 2)),
+    rewardWood: (t) => (t >= 30 ? 8 : 6),
+    requiresWordTower: true,
+  },
+
+  // Focus Labyrinth quests (only drop once player visits Лабиринт Внимания)
+  {
+    id: 'fl_run_daily',
+    scope: 'daily',
+    title: () => 'Спуск по Аква-Трассе',
+    description: (_, t) => `Пройди ${t} заезд(а) в Лабиринте Внимания (Аква-Трасса или Парк)`,
+    metric: 'fl_complete_runs',
+    targets: [1, 2],
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 10)),
+    rewardWood: () => 2,
+    requiresFocusLabyrinth: true,
+  },
+  {
+    id: 'fl_stroop_clean_daily',
+    scope: 'daily',
+    title: () => 'Ловушка цвета пройдена!',
+    description: (_, t) => `Обойди ${t} ловушек цвета (Струп) без ошибок в Лабиринте`,
+    metric: 'fl_stroop_clean',
+    targets: [3, 5],
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 4)),
+    rewardWood: () => 2,
+    requiresFocusLabyrinth: true,
+  },
+  {
+    id: 'fl_clean_gates_daily',
+    scope: 'daily',
+    title: () => 'Зоркие ворота',
+    description: (_, t) => `Пройди ${t} ворот в Лабиринте Внимания с первой попытки`,
+    metric: 'fl_clean_gates',
+    targets: [6, 8],
+    rewardDiamonds: (t) => Math.min(40, Math.max(25, 16 + t * 2)),
+    rewardWood: () => 2,
+    requiresFocusLabyrinth: true,
+  },
+  {
+    id: 'fl_runs_owl',
+    scope: 'owl',
+    title: () => 'Чемпион Солнечной Долины',
+    description: (_, t) => `Заверши ${t} заезда в Аква-Трассе или Верёвочном Парке`,
+    metric: 'fl_complete_runs',
+    targets: [2, 3],
+    rewardDiamonds: (t) => Math.min(70, Math.max(45, 30 + t * 12)),
+    rewardWood: (t) => (t >= 3 ? 4 : 3),
+    requiresFocusLabyrinth: true,
+  },
+  {
+    id: 'fl_clean_gates_weekly',
+    scope: 'weekly',
+    title: () => 'Гран-при Внимания',
+    description: (_, t) => `Пройди ${t} ворот без ошибок за неделю в Лабиринте Внимания`,
+    metric: 'fl_clean_gates',
+    targets: [24, 32],
+    rewardDiamonds: (t) => Math.min(150, Math.max(90, 56 + t * 2)),
+    rewardWood: (t) => (t >= 32 ? 8 : 6),
+    requiresFocusLabyrinth: true,
   },
 ];
 
@@ -230,16 +335,17 @@ export interface CampfireCalendarReward {
   diamonds: number;
   wood: number;
   bonusItemId?: string;
+  bonusLuckyKey?: number;
 }
 
 export const CAMPFIRE_CALENDAR: CampfireCalendarReward[] = [
-  {day: 1, label: 'Искорка', diamonds: 10, wood: 2},
-  {day: 2, label: 'Тёплый свет', diamonds: 14, wood: 2},
-  {day: 3, label: 'Звёздный чай', diamonds: 18, wood: 3},
-  {day: 4, label: 'Кристалл удачи', diamonds: 22, wood: 3},
-  {day: 5, label: 'Песня костра', diamonds: 26, wood: 4},
-  {day: 6, label: 'Сияние ночи', diamonds: 32, wood: 5},
-  {day: 7, label: 'Светлячок-дракончик!', diamonds: 40, wood: 6, bonusItemId: 'pet_dragon'},
+  {day: 1, label: 'Искорка', diamonds: 15, wood: 2},
+  {day: 2, label: 'Тёплый свет', diamonds: 20, wood: 2},
+  {day: 3, label: 'Звёздный чай', diamonds: 25, wood: 3},
+  {day: 4, label: 'Кристалл удачи', diamonds: 35, wood: 3},
+  {day: 5, label: 'Песня костра', diamonds: 45, wood: 4},
+  {day: 6, label: 'Сияние ночи', diamonds: 60, wood: 5},
+  {day: 7, label: 'Ключ удачи!', diamonds: 120, wood: 8, bonusLuckyKey: 1},
 ];
 
 export function getLocalDateKey(date: Date = new Date()): string {
@@ -310,10 +416,17 @@ function pickUniqueQuests(
   scope: QuestScope,
   count: number,
   seedKey: string,
-  recentHistory: string[]
+  recentHistory: string[],
+  wordTowerVisited = false,
+  focusLabyrinthVisited = false
 ): {quests: QuestInstance[]; pickedKeys: string[]} {
   const rng = createRng(`${scope}:${seedKey}`);
-  const pool = QUEST_TEMPLATES.filter((t) => t.scope === scope);
+  const pool = QUEST_TEMPLATES.filter(
+    (t) =>
+      t.scope === scope &&
+      (!t.requiresWordTower || wordTowerVisited) &&
+      (!t.requiresFocusLabyrinth || focusLabyrinthVisited)
+  );
   const picked: QuestInstance[] = [];
   const pickedKeys: string[] = [];
   const usedMetrics = new Set<string>();
@@ -385,7 +498,9 @@ export function refreshQuestsIfNeeded(
     items: QuestInstance[];
     recentTemplateIds: string[];
   },
-  now: Date = new Date()
+  now: Date = new Date(),
+  wordTowerVisited = false,
+  focusLabyrinthVisited = false
 ): {
   dailyDateKey: string;
   weeklyKey: string;
@@ -400,16 +515,37 @@ export function refreshQuestsIfNeeded(
 
   if (current.dailyDateKey !== todayKey || items.filter((q) => q.scope !== 'weekly').length === 0) {
     const weeklyKeep = items.filter((q) => q.scope === 'weekly');
-    const daily = pickUniqueQuests('daily', 3, todayKey, recent);
+    const daily = pickUniqueQuests(
+      'daily',
+      3,
+      todayKey,
+      recent,
+      wordTowerVisited,
+      focusLabyrinthVisited
+    );
     recent = [...daily.pickedKeys, ...recent].slice(0, 20);
-    const owl = pickUniqueQuests('owl', 1, `${todayKey}_owl`, recent);
+    const owl = pickUniqueQuests(
+      'owl',
+      1,
+      `${todayKey}_owl`,
+      recent,
+      wordTowerVisited,
+      focusLabyrinthVisited
+    );
     recent = [...owl.pickedKeys, ...recent].slice(0, 20);
     items = [...daily.quests, ...owl.quests, ...weeklyKeep];
   }
 
   if (current.weeklyKey !== weekKey || items.filter((q) => q.scope === 'weekly').length === 0) {
     const nonWeekly = items.filter((q) => q.scope !== 'weekly');
-    const weekly = pickUniqueQuests('weekly', 3, weekKey, recent);
+    const weekly = pickUniqueQuests(
+      'weekly',
+      3,
+      weekKey,
+      recent,
+      wordTowerVisited,
+      focusLabyrinthVisited
+    );
     recent = [...weekly.pickedKeys, ...recent].slice(0, 20);
     items = [...nonWeekly, ...weekly.quests];
   }

@@ -2,6 +2,8 @@ import React, {useState} from 'react';
 import {
   Dices,
   Gem,
+  HelpCircle,
+  Lock,
   Map,
   Play,
   SlidersHorizontal,
@@ -17,13 +19,25 @@ import type {
   QuestionFormat,
   TempoMode,
 } from '../../types/game';
+import {getPortalChargesStatus} from '../../data/dailyLimits';
 import {getItemById} from '../../data/wardrobeCatalog';
+import {getLocalDateKey} from '../../quests/questGenerator';
 import {PetSprite} from '../../components/avatar/ArinaAvatar';
+import {
+  PET_SHORT_BADGE,
+  WEAPON_SHORT_BADGE,
+  getPetShortLabel,
+  getWeaponShortLabel,
+} from './combatLogic';
 import {EXPEDITION_PRESETS} from './content/presets';
 import {pickSmartTables} from './mathEngine';
+import {getUnlockDescriptorById, getUnlockState} from './progression';
+import {MathForestOnboarding} from './MathForestOnboarding';
 
 interface ExpeditionSetupProps {
   state: PlayerState;
+  allowAutoIntro?: boolean;
+  onMarkIntroSeen?: () => void;
   onStart: (config: ExpeditionConfig) => void;
   onBack: () => void;
 }
@@ -49,7 +63,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
   switch (presetId) {
     case 'sunny_warmup':
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#451a03" stroke="#f59e0b" strokeWidth="2" />
           <circle cx="28" cy="24" r="10" fill="#fde047" />
           <path d="M28 8 V12 M28 36 V40 M12 24 H16 M40 24 H44 M17 13 L20 16 M39 35 L36 32 M39 13 L36 16 M17 35 L20 32" stroke="#fbbf24" strokeWidth="2.5" strokeLinecap="round" />
@@ -58,7 +72,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
       );
     case 'mul_hunt':
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#064e3b" stroke="#34d399" strokeWidth="2" />
           <polygon points="28,8 42,24 28,44 14,24" fill="#34d399" stroke="#a7f3d0" strokeWidth="2" />
           <path d="M22 20 L34 32 M34 20 L22 32" stroke="#022c22" strokeWidth="4" strokeLinecap="round" />
@@ -67,7 +81,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
       );
     case 'div_mystery':
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#0c4a6e" stroke="#38bdf8" strokeWidth="2" />
           <circle cx="28" cy="17" r="4.5" fill="#7dd3fc" />
           <rect x="14" y="26" width="28" height="5" rx="2.5" fill="#e0f2fe" />
@@ -78,7 +92,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
       );
     case 'keen_eye':
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#2e1065" stroke="#a78bfa" strokeWidth="2" />
           <path d="M10 28 Q28 11 46 28 Q28 45 10 28 Z" fill="#ddd6fe" stroke="#7c3aed" strokeWidth="2" />
           <circle cx="28" cy="28" r="8" fill="#6d28d9" />
@@ -88,7 +102,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
       );
     case 'night_deer_boss':
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#4c0519" stroke="#f472b6" strokeWidth="2" />
           <path d="M19 20 L13 9 M17 15 L10 15 M37 20 L43 9 M39 15 L46 15" stroke="#f9a8d4" strokeWidth="2.5" strokeLinecap="round" />
           <ellipse cx="28" cy="32" rx="11" ry="12" fill="#831843" stroke="#f472b6" strokeWidth="2" />
@@ -100,7 +114,7 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
     case 'logic_stories':
     default:
       return (
-        <svg viewBox="0 0 56 56" className="w-12 h-12 shrink-0" aria-hidden="true">
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
           <rect x="2" y="2" width="52" height="52" rx="14" fill="#431407" stroke="#fb923c" strokeWidth="2" />
           <rect x="13" y="13" width="30" height="30" rx="5" fill="#fef3c7" stroke="#d97706" strokeWidth="2" />
           <line x1="19" y1="21" x2="37" y2="21" stroke="#b45309" strokeWidth="2.5" strokeLinecap="round" />
@@ -113,64 +127,71 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
 };
 
 export function createRandomAdventureConfig(state: PlayerState): ExpeditionConfig {
+  const unlock = getUnlockState(state);
+  const availablePresets = EXPEDITION_PRESETS.filter((p) =>
+    unlock.unlockedPresets.includes(p.id)
+  );
   const randomPreset =
-    EXPEDITION_PRESETS[Math.floor(Math.random() * EXPEDITION_PRESETS.length)];
-  const opPools: MathOperation[][] = [
-    ['×'],
-    ['÷'],
-    ['×', '÷'],
-    ['+', '-'],
-    ['+', '-', '×', '÷'],
-  ];
-  const formatPools: QuestionFormat[][] = [
-    ['classic', 'missing'],
-    ['classic', 'find-operator', 'true-false'],
-    ['logic-life'],
-    ['classic', 'missing', 'logic-life'],
-  ];
-  const waveChoices: Array<8 | 12 | 15> = [8, 12, 15];
-  const pickedOps = opPools[Math.floor(Math.random() * opPools.length)];
-  const pickedFormats = formatPools[Math.floor(Math.random() * formatPools.length)];
-  const pickedWaves = waveChoices[Math.floor(Math.random() * waveChoices.length)];
-  const smartTables = pickSmartTables(state.factStats);
-  const tables =
-    smartTables.length >= 4 ? smartTables : [2, 3, 4, 5, 6, 7, 8, 9];
+    availablePresets[Math.floor(Math.random() * availablePresets.length)] || EXPEDITION_PRESETS[0];
+
+  const opsPool = unlock.unlockedOps;
+  const maxTables = unlock.maxTable === 9 ? [2, 3, 4, 5, 6, 7, 8, 9] : [2, 3, 4, 5];
+  const smartTables = pickSmartTables(state.factStats).filter((t) => t <= unlock.maxTable);
+  const tables = smartTables.length >= 2 ? smartTables : maxTables;
+
+  const pickedWaves: 8 | 12 | 15 =
+    unlock.unlockedPresets.includes('night_deer_boss') && Math.random() < 0.35
+      ? 15
+      : opsPool.includes('×')
+      ? 12
+      : 8;
 
   return {
     presetId: randomPreset.id,
     title: 'Случайное приключение',
-    operations: pickedOps,
+    operations: [...opsPool],
     tables,
     addSubRange: 100,
-    formats: pickedFormats,
-    answerMode: Math.random() < 0.35 ? 'mix' : 'crystals',
-    tempo: Math.random() < 0.4 ? 'cozy' : 'crit-bonus',
+    formats: [...unlock.unlockedFormats],
+    answerMode: unlock.unlockedPresets.includes('night_deer_boss') && Math.random() < 0.3 ? 'mix' : 'crystals',
+    tempo: state.nightsSurvived === 1 ? 'cozy' : Math.random() < 0.4 ? 'cozy' : 'crit-bonus',
     waveCount: pickedWaves,
     bossDoubleReward: pickedWaves === 15,
   };
 }
 
 function getPresetRewardPreview(config: ExpeditionConfig): {diamonds: string; wood: number} {
-  if (config.bossDoubleReward) return {diamonds: '30–48', wood: 6};
-  if (config.waveCount >= 12) return {diamonds: '18–30', wood: 3};
-  return {diamonds: '12–22', wood: 3};
+  if (config.bossDoubleReward) return {diamonds: '65–95', wood: 4};
+  if (config.waveCount >= 12) return {diamonds: '45–70', wood: 2};
+  return {diamonds: '32–52', wood: 2};
 }
 
 export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   state,
+  allowAutoIntro = true,
+  onMarkIntroSeen,
   onStart,
   onBack,
 }) => {
   const [setupTab, setSetupTab] = useState<'presets' | 'custom'>('presets');
-  const [custom, setCustom] = useState<ExpeditionConfig>({
-    title: 'Свой заход',
-    operations: ['×', '÷'],
-    tables: pickSmartTables(state.factStats),
-    addSubRange: 100,
-    formats: ['classic', 'missing'],
-    answerMode: 'crystals',
-    tempo: 'crit-bonus',
-    waveCount: 12,
+  const [openEquipTip, setOpenEquipTip] = useState<'pet' | 'weapon' | null>(null);
+  const [showIntro, setShowIntro] = useState<boolean>(
+    () => allowAutoIntro && !state.mathForestIntroSeen
+  );
+  const [custom, setCustom] = useState<ExpeditionConfig>(() => {
+    const initialUnlock = getUnlockState(state);
+    return {
+      title: 'Свой заход',
+      operations: ['×', '÷'],
+      tables: pickSmartTables(state.factStats),
+      addSubRange: 100,
+      formats: initialUnlock.unlockedFormats.includes('missing')
+        ? ['classic', 'missing']
+        : ['classic'],
+      answerMode: 'crystals',
+      tempo: 'crit-bonus',
+      waveCount: 12,
+    };
   });
 
   const toggleOp = (op: MathOperation) => {
@@ -227,94 +248,165 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
 
   const activePet = getItemById(state.avatar.pet);
   const activeWeapon = getItemById(state.avatar.weapon);
+  const unlockState = getUnlockState(state);
+
+  const petNoun = getPetShortLabel(activePet?.name, activePet?.id);
+  const petShortBonus = PET_SHORT_BADGE[activePet?.petEffect || 'shield'];
+  const weaponNoun = getWeaponShortLabel(activeWeapon?.name, activeWeapon?.id);
+  const weaponShortBonus = WEAPON_SHORT_BADGE[activeWeapon?.weaponEffect || 'wand'];
+  const mathCharge = getPortalChargesStatus(state, getLocalDateKey()).math;
 
   return (
-    <div className="w-full px-3 py-3 pb-28 max-w-5xl mx-auto space-y-3.5 no-scrollbar">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-black text-white">
-            Кристальный Лес: Выбор похода
+    <div className="w-full px-3 pt-2.5 pb-24 max-w-5xl mx-auto space-y-2 no-scrollbar">
+      {/* Compact Header cleanly clear of top HUD */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1
+            data-testid="expedition-setup-title"
+            className="font-display text-lg sm:text-2xl font-black text-white leading-tight truncate"
+          >
+            Кристальные Шахты
           </h1>
-          <p className="text-xs sm:text-sm text-indigo-200">
-            Выбери случайный поход, готовую тропу или настрой свой заход
+          <p className="text-[11px] sm:text-xs text-indigo-200/85">
+            Выбери тропу или настрой свой заход
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            audioEngine.playSfx('tap');
-            onBack();
-          }}
-          className="game-btn shrink-0 rounded-2xl border border-indigo-400/30 bg-indigo-950/80 px-3.5 py-2 text-xs font-bold text-indigo-100 hover:bg-indigo-900"
-        >
-          В лагерь
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="math-intro-open-btn"
+            aria-label="История Кристальных Шахт"
+            onClick={() => {
+              audioEngine.playSfx('pageFlip');
+              setShowIntro(true);
+            }}
+            className="game-btn inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-950/60 px-2.5 py-1.5 text-xs font-extrabold text-emerald-200 hover:bg-emerald-900/70 whitespace-nowrap"
+          >
+            <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>История</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              onBack();
+            }}
+            className="game-btn shrink-0 rounded-xl border border-indigo-400/30 bg-indigo-950/90 px-3 py-1.5 text-xs font-extrabold text-indigo-100 hover:bg-indigo-900 whitespace-nowrap"
+          >
+            ← Лагерь
+          </button>
+        </div>
       </div>
 
-      {/* Prominent Top Random Adventure Button */}
-      <button
-        type="button"
-        data-testid="random-adventure-btn"
-        onClick={() => {
-          audioEngine.playSfx('portal');
-          onStart(createRandomAdventureConfig(state));
-        }}
-        className="game-btn w-full flex items-center justify-between gap-3 rounded-3xl border-2 border-amber-300/60 bg-gradient-to-r from-fuchsia-600 via-violet-600 to-amber-500 p-4 text-left shadow-[0_0_24px_rgba(244,114,182,0.35)] hover:brightness-110 active:scale-[0.98] transition"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-black/25 text-amber-200 border border-white/25">
-            <Dices className="w-7 h-7" />
-          </div>
-          <div className="min-w-0">
-            <div className="font-display text-base sm:text-lg font-black text-white">
-              Случайное приключение
-            </div>
-            <div className="text-xs font-bold text-amber-100/95">
-              Сюрприз: случайный биом, задания и босс!
-            </div>
-          </div>
-        </div>
-        <span className="shrink-0 inline-flex items-center gap-1 rounded-2xl bg-amber-300 px-3.5 py-2 text-xs font-black text-slate-950 shadow">
-          <Play className="w-3.5 h-3.5 fill-current" />
-          Вперёд!
-        </span>
-      </button>
-
-      {/* Active Companion + Weapon Bonus Banner */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {/* 1-Row Compact Equipment Mini-Pills */}
+      <div className="grid grid-cols-2 gap-2">
         {activePet && (
-          <div className="flex items-center gap-3 rounded-2xl border border-amber-400/25 bg-[#1b1742] px-3.5 py-2.5">
-            <PetSprite petId={activePet.id} className="w-10 h-10 shrink-0" />
-            <div className="min-w-0 text-xs">
-              <div className="font-extrabold text-white">Спутник: {activePet.name}</div>
-              <div className="text-amber-300 font-bold">{activePet.petBonus}</div>
+          <button
+            type="button"
+            data-testid="equip-pet-pill"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setOpenEquipTip((prev) => (prev === 'pet' ? null : 'pet'));
+            }}
+            className={`game-btn flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${
+              openEquipTip === 'pet'
+                ? 'border-amber-300 bg-amber-950/40'
+                : 'border-amber-400/25 bg-[#1b1742]/95 hover:border-amber-300/50'
+            }`}
+          >
+            <PetSprite petId={activePet.id} className="w-7 h-7 shrink-0" />
+            <div className="min-w-0 text-[11px] leading-tight">
+              <div className="font-black text-white truncate">{petNoun}</div>
+              <div className="font-extrabold text-amber-300 truncate">{petShortBonus}</div>
             </div>
-          </div>
+          </button>
         )}
         {activeWeapon && (
-          <div className="flex items-center gap-3 rounded-2xl border border-sky-400/25 bg-[#171c45] px-3.5 py-2.5">
+          <button
+            type="button"
+            data-testid="equip-weapon-pill"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setOpenEquipTip((prev) => (prev === 'weapon' ? null : 'weapon'));
+            }}
+            className={`game-btn flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${
+              openEquipTip === 'weapon'
+                ? 'border-sky-300 bg-sky-950/40'
+                : 'border-sky-400/25 bg-[#171c45]/95 hover:border-sky-300/50'
+            }`}
+          >
             <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 font-black text-sm"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/15 text-xs"
               style={{
                 background: `linear-gradient(135deg, ${activeWeapon.previewColors[0]}44, ${activeWeapon.previewColors[1]}44)`,
               }}
             >
               ⚔️
             </div>
-            <div className="min-w-0 text-xs">
-              <div className="font-extrabold text-white">Снаряжение: {activeWeapon.name}</div>
-              <div className="text-sky-300 font-bold">
-                {activeWeapon.weaponBonus || activeWeapon.description}
-              </div>
+            <div className="min-w-0 text-[11px] leading-tight">
+              <div className="font-black text-white truncate">{weaponNoun}</div>
+              <div className="font-extrabold text-sky-300 truncate">{weaponShortBonus}</div>
             </div>
-          </div>
+          </button>
         )}
       </div>
 
-      {/* Prominent Segmented Tabs right under Companion/Weapon */}
+      {/* Tap-to-Expand 1-Row Equipment Details Popover */}
+      {openEquipTip && (
+        <div
+          data-testid="equip-tooltip"
+          className="flex items-center justify-between gap-2 rounded-xl border border-indigo-300/35 bg-[#141033]/95 px-3 py-1.5 text-[11px] text-indigo-100 shadow-lg"
+        >
+          <span className="min-w-0 truncate font-bold">
+            {openEquipTip === 'pet' && activePet
+              ? `🐾 ${activePet.name}: ${activePet.petBonus}`
+              : activeWeapon
+              ? `⚔️ ${activeWeapon.name}: ${activeWeapon.weaponBonus || activeWeapon.description}`
+              : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => setOpenEquipTip(null)}
+            className="shrink-0 font-black text-indigo-300 hover:text-white px-1"
+            aria-label="Закрыть подсказку"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Compact Daily Portal Charge Banner */}
+      <div
+        data-testid="math-portal-charge-bar"
+        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-bold ${
+          mathCharge.hasFullCharge
+            ? 'border-amber-300/40 bg-amber-500/15 text-amber-100'
+            : 'border-white/15 bg-white/6 text-indigo-200'
+        }`}
+      >
+        <span>
+          {mathCharge.hasFullCharge
+            ? `🔥 Полные заряды сегодня: ${mathCharge.remainingFull}/${mathCharge.maxFull} (100% награда)`
+            : '✨ Заряды 100% использованы — идёт 35% награда (полная ждёт в Башне и Лабиринте!)'}
+        </span>
+        <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+          {Array.from({length: mathCharge.maxFull}).map((_, idx) => (
+            <span
+              key={idx}
+              className={`h-2.5 w-2.5 rounded-full border ${
+                idx < mathCharge.remainingFull
+                  ? 'bg-amber-300 border-amber-100 shadow-[0_0_6px_#fde047]'
+                  : 'bg-slate-700 border-slate-500'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Compact 1-Row 3-Way Switcher (Тропы | Свой заход | 🎲 Сюрприз) */}
       <div
         data-testid="expedition-setup-tabs"
-        className="grid grid-cols-2 gap-2 rounded-2xl bg-[#110e2c] border border-indigo-400/25 p-1.5"
+        className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#110e2c] border border-indigo-400/25 p-1"
         role="tablist"
         aria-label="Режим выбора похода"
       >
@@ -327,14 +419,14 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             audioEngine.playSfx('tap');
             setSetupTab('presets');
           }}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-black transition ${
+          className={`game-btn flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] sm:text-xs font-black transition whitespace-nowrap ${
             setupTab === 'presets'
               ? 'bg-emerald-400 text-slate-950 shadow'
               : 'text-indigo-200 hover:bg-white/5'
           }`}
         >
-          <Map className="w-4 h-4" />
-          <span>Готовые тропы</span>
+          <Map className="w-3.5 h-3.5 shrink-0" />
+          <span>Тропы</span>
         </button>
         <button
           type="button"
@@ -345,89 +437,159 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             audioEngine.playSfx('tap');
             setSetupTab('custom');
           }}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-black transition ${
+          className={`game-btn flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] sm:text-xs font-black transition whitespace-nowrap ${
             setupTab === 'custom'
               ? 'bg-amber-400 text-slate-950 shadow'
               : 'text-indigo-200 hover:bg-white/5'
           }`}
         >
-          <SlidersHorizontal className="w-4 h-4" />
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
           <span>Свой заход</span>
+        </button>
+        <button
+          type="button"
+          data-testid="random-adventure-btn"
+          onClick={() => {
+            audioEngine.playSfx('portal');
+            onStart(createRandomAdventureConfig(state));
+          }}
+          className="game-btn flex items-center justify-center gap-1 rounded-xl border border-amber-300/60 bg-gradient-to-r from-fuchsia-600 via-violet-600 to-amber-500 py-2 text-[11px] sm:text-xs font-black text-white shadow-[0_0_12px_rgba(244,114,182,0.3)] hover:brightness-110 active:scale-[0.97] transition whitespace-nowrap"
+        >
+          <Dices className="w-3.5 h-3.5 shrink-0 text-amber-200" />
+          <span>🎲 Сюрприз</span>
         </button>
       </div>
 
-      {/* TAB 1: Presets with Operation Pills & Reward Previews */}
+      {/* TAB 1: Compact Preset Trail Cards (First 2 fit completely on iPhone without scroll) */}
       {setupTab === 'presets' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {EXPEDITION_PRESETS.map((preset) => {
+            const unlocked = unlockState.unlockedPresets.includes(preset.id);
+            const desc = getUnlockDescriptorById(preset.id);
             const reward = getPresetRewardPreview(preset.config);
             const isAttention = preset.id === 'keen_eye';
             const isLogic = preset.id === 'logic_stories';
+            const isMulHunt = preset.id === 'mul_hunt';
+            const effectiveSubtitle =
+              isMulHunt && unlockState.maxTable === 5
+                ? 'Таблицы 2–5 и быстрые криты (дальше 2–9!)'
+                : preset.subtitle;
+
+            const startPreset = () => {
+              if (!unlocked) {
+                audioEngine.playSfx('miss');
+                return;
+              }
+              audioEngine.playSfx('portal');
+              const adjustedConfig: ExpeditionConfig = {
+                ...preset.config,
+                tables:
+                  isMulHunt && unlockState.maxTable === 5
+                    ? [2, 3, 4, 5]
+                    : preset.config.tables,
+                formats:
+                  preset.config.formats.filter((fmt) =>
+                    unlockState.unlockedFormats.includes(fmt)
+                  ).length > 0
+                    ? preset.config.formats.filter((fmt) =>
+                        unlockState.unlockedFormats.includes(fmt)
+                      )
+                    : ['classic'],
+              };
+              onStart(adjustedConfig);
+            };
 
             return (
               <button
                 key={preset.id}
                 type="button"
+                disabled={!unlocked}
                 data-testid={`preset-${preset.id}`}
-                onClick={() => {
-                  audioEngine.playSfx('portal');
-                  onStart(preset.config);
-                }}
-                className="game-btn group relative flex flex-col justify-between rounded-3xl border border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] p-4 text-left shadow-lg hover:border-emerald-400/60 active:scale-[0.98] transition"
+                data-unlocked={unlocked ? 'true' : 'false'}
+                onClick={startPreset}
+                className={`game-btn group relative flex flex-col justify-between rounded-2xl border p-3 text-left shadow-lg transition ${
+                  unlocked
+                    ? 'border-indigo-400/25 bg-gradient-to-br from-[#231e52] to-[#171436] hover:border-emerald-400/60 active:scale-[0.98]'
+                    : 'border-white/10 bg-[#15122e] opacity-70 cursor-not-allowed'
+                }`}
               >
                 <div>
-                  <div className="flex items-start gap-3">
-                    <ModePresetIcon presetId={preset.id} />
+                  <div className="flex items-center gap-2.5">
+                    <div className={unlocked ? '' : 'grayscale opacity-75'}>
+                      <ModePresetIcon presetId={preset.id} />
+                    </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                        <span className="font-extrabold truncate" style={{color: preset.accentColor}}>
-                          {preset.badge}
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span
+                          className="font-extrabold truncate"
+                          style={{color: unlocked ? preset.accentColor : '#94a3b8'}}
+                        >
+                          {unlocked ? preset.badge : 'Закрыто'}
                         </span>
-                        <span className="text-indigo-300 tabular-nums shrink-0">
-                          {preset.config.waveCount} этапов
+                        <span className="text-indigo-300 tabular-nums shrink-0 font-bold">
+                          {unlocked ? (
+                            `${preset.config.waveCount} эт.`
+                          ) : (
+                            <Lock className="w-3 h-3 inline" />
+                          )}
                         </span>
                       </div>
-                      <div className="font-display text-base font-black text-white group-hover:text-emerald-300 transition-colors leading-snug">
+                      <div
+                        className={`font-display text-[15px] font-black leading-tight transition-colors ${
+                          unlocked ? 'text-white group-hover:text-emerald-300' : 'text-slate-300'
+                        }`}
+                      >
                         {preset.title}
                       </div>
-                      <p className="mt-1 text-xs text-indigo-200/90 leading-relaxed">
-                        {preset.subtitle}
+                      <p className="mt-0.5 text-[11px] text-indigo-200/85 leading-snug line-clamp-1">
+                        {unlocked
+                          ? effectiveSubtitle
+                          : desc?.requirementLabel || 'Откроется позже'}
                       </p>
                     </div>
                   </div>
 
-                  {/* Operation / Skill Pill Badges */}
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {isAttention ? (
-                      <span className="rounded-xl border border-violet-400/35 bg-violet-400/15 px-2 py-0.5 text-[11px] font-extrabold text-violet-200">
-                        👁 Внимательность
-                      </span>
-                    ) : isLogic ? (
-                      <span className="rounded-xl border border-orange-400/35 bg-orange-400/15 px-2 py-0.5 text-[11px] font-extrabold text-orange-200">
-                        🧠 Логика · 2–3 шага
-                      </span>
-                    ) : (
-                      preset.config.operations.map((op) => (
-                        <span
-                          key={op}
-                          className={`rounded-xl border px-2 py-0.5 text-[11px] font-extrabold ${OP_PILLS[op].cls}`}
-                        >
-                          {OP_PILLS[op].label}
+                  {/* Operation / Skill Pill Badges (max 2 pills on card for clean density) */}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1 min-w-0">
+                      {isAttention ? (
+                        <span className="rounded-lg border border-violet-400/35 bg-violet-400/15 px-2 py-0.5 text-[10px] font-extrabold text-violet-200">
+                          👁 Внимательность
                         </span>
-                      ))
-                    )}
+                      ) : isLogic ? (
+                        <span className="rounded-lg border border-orange-400/35 bg-orange-400/15 px-2 py-0.5 text-[10px] font-extrabold text-orange-200">
+                          🧠 Логика · 2–3 шага
+                        </span>
+                      ) : (
+                        preset.config.operations.slice(0, 2).map((op) => (
+                          <span
+                            key={op}
+                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-extrabold ${OP_PILLS[op].cls}`}
+                          >
+                            {OP_PILLS[op].label}
+                          </span>
+                        ))
+                      )}
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-300 tabular-nums">
-                    <Gem className="w-3.5 h-3.5" />
+                <div className="mt-2 flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-300 tabular-nums">
+                    <Gem className="w-3 h-3" />
                     +{reward.diamonds} · 🪵 +{reward.wood}
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-slate-950">
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    В бой!
-                  </span>
+                  {unlocked ? (
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1 text-xs font-black text-slate-950 shadow">
+                      <Play className="w-3 h-3 fill-current" />
+                      В бой!
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-slate-800 border border-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-300">
+                      <Lock className="w-3 h-3" />
+                      Скоро
+                    </span>
+                  )}
                 </div>
               </button>
             );
@@ -540,21 +702,50 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-2">
               {FORMAT_OPTIONS.map((f) => {
-                const active = custom.formats.includes(f.id);
+                const isUnlocked = unlockState.unlockedFormats.includes(f.id);
+                const active = isUnlocked && custom.formats.includes(f.id);
+                const reqDesc =
+                  f.id === 'missing'
+                    ? getUnlockDescriptorById('format_missing')
+                    : f.id === 'find-operator' || f.id === 'true-false'
+                    ? getUnlockDescriptorById('keen_eye')
+                    : f.id === 'logic-life'
+                    ? getUnlockDescriptorById('logic_stories')
+                    : undefined;
                 return (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => toggleFormat(f.id)}
+                    disabled={!isUnlocked}
+                    data-testid={`custom-format-${f.id}`}
+                    data-unlocked={isUnlocked ? 'true' : 'false'}
+                    onClick={() => {
+                      if (!isUnlocked) {
+                        audioEngine.playSfx('miss');
+                        return;
+                      }
+                      toggleFormat(f.id);
+                    }}
                     className={`game-btn rounded-2xl border p-2.5 text-left transition ${
-                      active
+                      !isUnlocked
+                        ? 'border-white/10 bg-[#14112c] text-slate-400 opacity-70 cursor-not-allowed'
+                        : active
                         ? 'border-violet-400 bg-violet-500/25 text-white'
                         : 'border-indigo-400/20 bg-indigo-950 text-indigo-300'
                     }`}
                   >
-                    <div className="text-xs font-extrabold">{f.label}</div>
-                    <div className="text-[11px] opacity-80 font-mono-nums mt-0.5">
-                      {f.example}
+                    <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                      <span>{f.label}</span>
+                      {!isUnlocked && <Lock className="w-3 h-3 shrink-0" />}
+                    </div>
+                    <div
+                      className={`text-[11px] opacity-80 mt-0.5 leading-snug ${
+                        isUnlocked ? 'font-mono-nums' : 'font-semibold'
+                      }`}
+                    >
+                      {isUnlocked
+                        ? f.example
+                        : reqDesc?.requirementLabel || 'Откроется позже'}
                     </div>
                   </button>
                 );
@@ -677,7 +868,13 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             type="button"
             onClick={() => {
               audioEngine.playSfx('portal');
-              onStart(custom);
+              const safeFormats = custom.formats.filter((f) =>
+                unlockState.unlockedFormats.includes(f)
+              );
+              onStart({
+                ...custom,
+                formats: safeFormats.length > 0 ? safeFormats : ['classic'],
+              });
             }}
             className="game-btn w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 py-3.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] transition"
           >
@@ -685,6 +882,19 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             Начать свой поход!
           </button>
         </div>
+      )}
+
+      {showIntro && (
+        <MathForestOnboarding
+          onComplete={() => {
+            setShowIntro(false);
+            onMarkIntroSeen?.();
+          }}
+          onSkip={() => {
+            setShowIntro(false);
+            onMarkIntroSeen?.();
+          }}
+        />
       )}
     </div>
   );

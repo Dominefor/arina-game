@@ -2,9 +2,12 @@ export type ScreenId =
   | 'hub'
   | 'expedition-setup'
   | 'battle'
+  | 'word-tower'
   | 'wardrobe'
   | 'quests'
-  | 'parent';
+  | 'parent'
+  | 'art-studio'
+  | 'focus-labyrinth';
 
 export type ItemCategory =
   | 'skinTone'
@@ -117,7 +120,13 @@ export type QuestMetric =
   | 'win_expeditions'
   | 'defeat_boss'
   | 'collect_diamonds'
-  | 'dress_change_battle';
+  | 'dress_change_battle'
+  | 'wt_build_floors'
+  | 'wt_clean_words'
+  | 'wt_play_mechanic'
+  | 'fl_complete_runs'
+  | 'fl_stroop_clean'
+  | 'fl_clean_gates';
 
 export interface QuestInstance {
   id: string;
@@ -148,6 +157,144 @@ export interface AudioSettings {
   sfxEnabled: boolean;
   musicVolume: number;
   sfxVolume: number;
+}
+
+export type WordTowerMechanic =
+  | 'missing-letter'
+  | 'find-error'
+  | 'build-word'
+  | 'match-pairs'
+  | 'stress-accent';
+
+export interface WordTowerStat {
+  attempts: number;
+  correct: number;
+}
+
+export interface WordTowerState {
+  visited: boolean;
+  floor: number; // current floor to build (starts at 1)
+  highestFloor: number; // highest completed floor (starts at 0)
+  decorUnlocked: string[];
+  decorEnabled: string[];
+  bestCombo: number;
+  completedWordsCount: number;
+  totalAttempts: number;
+  correctFirstTry: number;
+  recentTaskIds: string[];
+  topicStats: Record<string, WordTowerStat>;
+  mechanicStats: Record<WordTowerMechanic, WordTowerStat>;
+  unlockAllMechanics?: boolean;
+  announcedMechanics?: WordTowerMechanic[];
+  wordTowerIntroSeen?: boolean;
+}
+
+export type ArtStickerKind =
+  | 'star'
+  | 'heart'
+  | 'butterfly'
+  | 'note'
+  | 'crystal'
+  | 'firefly';
+
+export interface ArtSticker {
+  id: string;
+  kind: ArtStickerKind;
+  x: number; // 0..100 percent within viewBox
+  y: number; // 0..100 percent within viewBox
+  scale: number; // 0.7..1.6
+}
+
+export interface SavedArtwork {
+  pageId: string;
+  regionColors: Record<string, string>; // regionId -> colorId or gradientId
+  stickers: ArtSticker[];
+  autoFrame?: boolean;
+  rewardClaimed?: boolean;
+  updatedAt?: string;
+}
+
+export interface ArtStudioState {
+  artworks: Record<string, SavedArtwork>;
+  framedPageId: string | null;
+  artSparks?: number;
+}
+
+export interface UralGemsState {
+  discoveredIds: string[];
+  counts: Record<string, number>;
+  claimedMilestones: number[]; // e.g. [3, 6, 9, 12]
+  masterTitleUnlocked?: boolean;
+  lastFoundGemId?: string | null;
+}
+
+export type FocusRuleKind =
+  | 'color-shape'
+  | 'stroop'
+  | 'numbers'
+  | 'words'
+  | 'memory'
+  | 'double-rule';
+
+export type FocusTubeId =
+  | 'orange_ring'
+  | 'yellow_duck'
+  | 'watermelon_slice'
+  | 'pink_flamingo'
+  | 'strawberry_lime'
+  | 'star_donut'
+  | 'aqua_wave'
+  | 'rainbow_turtle'
+  | 'mint_cat'
+  | 'cloud_raft'
+  | 'fox_boat'
+  | 'ice_snowflake'
+  | 'neon_shark'
+  | 'unicorn_glider'
+  | 'cosmic_comet'
+  | 'golden_dragon'
+  // legacy IDs retained safely for older localStorage saves
+  | 'rainbow_raft'
+  | 'crystal_dragon';
+
+export interface FocusRuleStat {
+  attempts: number;
+  correct: number;
+}
+
+export interface FocusLabyrinthState {
+  visited: boolean;
+  focusIntroSeen?: boolean;
+  stage: number; // current stage to play (starts at 1)
+  highestStage: number; // highest completed stage (starts at 0)
+  selectedTube: FocusTubeId;
+  unlockedTubes: FocusTubeId[];
+  runsDateKey: string;
+  aquaRunsToday: number;
+  noTimer?: boolean;
+  unlockAllRules?: boolean;
+  totalRunsCompleted: number;
+  totalGatesPassed: number;
+  bestCombo: number;
+  ruleStats: Record<FocusRuleKind, FocusRuleStat>;
+}
+
+export interface DailyUsageState {
+  date: string;
+  secondsUsed: number;
+  bonusMinutes: number;
+  todayRuns: number;
+  todayEarnedDiamonds: number;
+  mathRunsToday?: number;
+  wordFloorsToday?: number;
+}
+
+export interface DailySynergyState {
+  date: string;
+  mathDone: boolean;
+  wordDone: boolean;
+  focusDone: boolean;
+  bonusClaimed: boolean;
 }
 
 export interface PlayerState {
@@ -184,6 +331,28 @@ export interface PlayerState {
   };
   audio: AudioSettings;
   push: PushSettings;
+  introSeen?: boolean;
+  mathForestIntroSeen?: boolean;
+  hubTourDone?: boolean;
+  welcomeGiftClaimed?: boolean;
+  announcedUnlocks?: string[];
+  unlockAllModes?: boolean;
+  recentBossIds?: string[];
+  unlockedChronicles?: number[];
+  heroOath?: string;
+  wordTower?: WordTowerState;
+  artStudio?: ArtStudioState;
+  uralGems?: UralGemsState;
+  focusLabyrinth?: FocusLabyrinthState;
+  dailyLimitEnabled?: boolean;
+  dailyLimitMinutes?: number;
+  dailyUsage?: DailyUsageState;
+  dailySynergy?: DailySynergyState;
+  realLifeQuests?: {
+    guitarCount?: number;
+    artSparks?: number;
+  };
+  bossesDefeatedCount?: number;
   stats: {
     totalProblemsSolved: number;
     bestStreak: number;

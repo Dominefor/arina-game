@@ -1,12 +1,46 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Flame} from 'lucide-react';
+import {Check, Flame} from 'lucide-react';
+import {BG_HUB} from '../../assets/backgrounds';
 import {audioEngine} from '../../audio/AudioEngine';
-import {SAVED_ANIMALS_INFO} from '../../data/campfireProgress';
+import {
+  type SavedAnimalInfo,
+  computeUnlockedFriends,
+  getCampfireSeatedFriends,
+} from '../../data/campfireProgress';
 import {pickNextCompliment} from '../../data/compliments';
+import {
+  DAILY_SYNERGY_REWARD,
+  getPortalChargesStatus,
+  normalizeDailySynergy,
+} from '../../data/dailyLimits';
 import {getItemById} from '../../data/wardrobeCatalog';
 import {GAME_MODULES} from '../../games/registry';
+import {getLocalDateKey} from '../../quests/questGenerator';
 import type {PlayerState, ScreenId} from '../../types/game';
 import {ArinaAvatar, PetSprite} from '../avatar/ArinaAvatar';
+import {FriendStoryModal} from '../camp/FriendStoryModal';
+import {HubAquaParkPortalSvg} from '../../games/focus-labyrinth/FocusVisuals';
+
+const HUB_SPRITE_MODULES = import.meta.glob('../../assets/hub/*.{webp,png}', {
+  eager: true,
+  import: 'default',
+}) as Record<string, string>;
+
+function getHubSprite(name: string): string | undefined {
+  for (const [path, url] of Object.entries(HUB_SPRITE_MODULES)) {
+    const file = path.split('/').pop() ?? '';
+    if (file.replace(/\.(webp|png)$/i, '') === name) {
+      return url;
+    }
+  }
+  return undefined;
+}
+
+const SPRITE_QUESTS = getHubSprite('hub-quests');
+const SPRITE_BOUTIQUE = getHubSprite('hub-boutique');
+const SPRITE_MINE = getHubSprite('hub-mine');
+const SPRITE_TOWER = getHubSprite('hub-tower');
+const SPRITE_AQUA = getHubSprite('hub-aqua');
 
 interface CampHubProps {
   state: PlayerState;
@@ -42,15 +76,6 @@ const HUB_TREES = [
   {x: 68, y: 11, scale: 0.88, dark: false},
   {x: 8, y: 84, scale: 1.12, dark: false},
   {x: 92, y: 84, scale: 1.12, dark: true},
-];
-
-const GLOW_MUSHROOMS = [
-  {x: 24, y: 44, color: '#34d399'},
-  {x: 76, y: 45, color: '#a78bfa'},
-  {x: 35, y: 78, color: '#38bdf8'},
-  {x: 65, y: 77, color: '#f472b6'},
-  {x: 14, y: 64, color: '#fde047'},
-  {x: 86, y: 64, color: '#2dd4bf'},
 ];
 
 const FIREFLIES = [
@@ -98,18 +123,30 @@ export const CampHub: React.FC<CampHubProps> = ({
   const [dusts, setDusts] = useState<DustPuff[]>([]);
   const [hearts, setHearts] = useState<FloatingHeart[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastFriend, setToastFriend] = useState<SavedAnimalInfo | null>(null);
+  const [storyFriend, setStoryFriend] = useState<SavedAnimalInfo | null>(null);
   const [facingLeft, setFacingLeft] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
+  const [showHubHint, setShowHubHint] = useState(true);
   const dragPointerId = useRef<number | null>(null);
   const pointerDownScreen = useRef<{x: number; y: number; time: number} | null>(null);
 
-  const showToast = (msg: string, durationMs = 3400) => {
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowHubHint(false);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const showToast = (msg: string, durationMs = 3400, friend?: SavedAnimalInfo) => {
     setToastMsg(msg);
+    setToastFriend(friend ?? null);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
+      setToastFriend((cur) => (cur === (friend ?? null) ? null : cur));
     }, durationMs);
   };
 
@@ -278,6 +315,7 @@ export const CampHub: React.FC<CampHubProps> = ({
   };
 
   const handleMapPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (showHubHint) setShowHubHint(false);
     if ((e.target as HTMLElement).closest('button')) return;
     dragPointerId.current = e.pointerId;
     pointerDownScreen.current = {x: e.clientX, y: e.clientY, time: performance.now()};
@@ -330,11 +368,19 @@ export const CampHub: React.FC<CampHubProps> = ({
   };
 
   const mathModule = GAME_MODULES.find((m) => m.id === 'math-forest')!;
+  const wordTowerModule = GAME_MODULES.find((m) => m.id === 'word-tower')!;
+  const focusModule = GAME_MODULES.find((m) => m.id === 'focus-labyrinth');
   const lockedModules = GAME_MODULES.filter((m) => m.status === 'coming_soon');
   const campfireLevel = Math.max(1, state.campfireLevel ?? 1);
-  const campfireSavedAnimals = SAVED_ANIMALS_INFO.filter((a) =>
-    state.savedAnimals.includes(a.id)
+  const unlockedAnimalIds = computeUnlockedFriends(
+    campfireLevel,
+    state.nightsSurvived,
+    state.savedAnimals
   );
+  const campfireSavedAnimals = getCampfireSeatedFriends(unlockedAnimalIds);
+  const todayKey = getLocalDateKey();
+  const dailySynergy = normalizeDailySynergy(state.dailySynergy, todayKey);
+  const portalCharges = getPortalChargesStatus(state, todayKey);
 
   return (
     <div
@@ -346,6 +392,19 @@ export const CampHub: React.FC<CampHubProps> = ({
       onPointerCancel={handleMapPointerUp}
       className="game-viewport absolute inset-0 w-full h-full overflow-hidden select-none bg-gradient-to-b from-[#0b0a24] via-[#171742] to-[#0f292b]"
     >
+      {/* Illustrated Hub Clearing Background with light readability scrim (fallback: CSS gradient) */}
+      {BG_HUB && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          <img
+            src={BG_HUB}
+            alt=""
+            className="h-full w-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0b0a24]/34 via-indigo-950/12 to-[#0b1f22]/36" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_48%,rgba(7,8,24,0.34)_100%)]" />
+        </div>
+      )}
+
       {/* Twinkling starfield + floating fireflies */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {[
@@ -373,7 +432,7 @@ export const CampHub: React.FC<CampHubProps> = ({
         ))}
       </div>
 
-      {/* Rich Layered Forest & Clearing SVG Backdrop */}
+      {/* Live Campfire Glow, Trails, Stone Circle & Symmetric Benches (fallback SVG scenery only if image missing) */}
       <svg
         viewBox="0 0 400 600"
         preserveAspectRatio="none"
@@ -381,141 +440,153 @@ export const CampHub: React.FC<CampHubProps> = ({
       >
         <defs>
           <radialGradient id="campfireGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#f59e0b" stopOpacity={Math.min(0.62, 0.36 + campfireLevel * 0.05)} />
-            <stop offset="48%" stopColor="#7c3aed" stopOpacity="0.16" />
+            <stop offset="0%" stopColor="#f59e0b" stopOpacity={Math.min(0.56, 0.30 + campfireLevel * 0.05)} />
+            <stop offset="48%" stopColor="#7c3aed" stopOpacity="0.12" />
             <stop offset="100%" stopColor="#13112c" stopOpacity="0" />
           </radialGradient>
-          <linearGradient id="auroraRibbon" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#34d399" stopOpacity="0.04" />
-            <stop offset="45%" stopColor="#2dd4bf" stopOpacity="0.22" />
-            <stop offset="75%" stopColor="#a78bfa" stopOpacity="0.18" />
-            <stop offset="100%" stopColor="#f472b6" stopOpacity="0.04" />
-          </linearGradient>
-          <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="#fef3c7" stopOpacity="0" />
-          </radialGradient>
+          {!BG_HUB && (
+            <>
+              <linearGradient id="auroraRibbon" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#34d399" stopOpacity="0.04" />
+                <stop offset="45%" stopColor="#2dd4bf" stopOpacity="0.22" />
+                <stop offset="75%" stopColor="#a78bfa" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#f472b6" stopOpacity="0.04" />
+              </linearGradient>
+              <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#fef3c7" stopOpacity="0" />
+              </radialGradient>
+            </>
+          )}
         </defs>
 
-        {/* Soft Northern Lights ribbon */}
-        <path
-          d="M-20 74 Q95 36 210 68 T420 50 L420 112 Q280 90 190 115 T-20 98 Z"
-          fill="url(#auroraRibbon)"
-        />
+        {!BG_HUB && (
+          <>
+            <path
+              d="M-20 74 Q95 36 210 68 T420 50 L420 112 Q280 90 190 115 T-20 98 Z"
+              fill="url(#auroraRibbon)"
+            />
+            <circle cx="332" cy="54" r="40" fill="url(#moonGlow)" />
+            <path
+              d="M336 34 A18 18 0 1 0 348 64 A14 14 0 1 1 336 34 Z"
+              fill="#fef3c7"
+              opacity="0.92"
+            />
+            <path
+              d="M0 165 L52 120 L108 150 L165 112 L230 144 L292 108 L350 142 L400 118 L400 230 L0 230 Z"
+              fill="#161b40"
+              opacity="0.88"
+            />
+            <path
+              d="M0 192 Q70 156 140 184 T280 176 T400 188 L400 270 L0 270 Z"
+              fill="#102935"
+              opacity="0.92"
+            />
+            <ellipse cx="200" cy="355" rx="194" ry="228" fill="#123133" opacity="0.88" />
+            <ellipse cx="200" cy="342" rx="158" ry="188" fill="#19423f" opacity="0.92" />
+            <ellipse cx="200" cy="332" rx="116" ry="136" fill="#215249" opacity="0.85" />
+            <ellipse cx="200" cy="330" rx="108" ry="125" fill="none" stroke="#34d399" strokeWidth="1" strokeDasharray="3 14" opacity="0.28" />
+          </>
+        )}
 
-        {/* Crescent Moon in upper right */}
-        <circle cx="332" cy="54" r="40" fill="url(#moonGlow)" />
-        <path
-          d="M336 34 A18 18 0 1 0 348 64 A14 14 0 1 1 336 34 Z"
-          fill="#fef3c7"
-          opacity="0.92"
-        />
-
-        {/* Distant Misty Mountain & Forest Ridge */}
-        <path
-          d="M0 165 L52 120 L108 150 L165 112 L230 144 L292 108 L350 142 L400 118 L400 230 L0 230 Z"
-          fill="#161b40"
-          opacity="0.88"
-        />
-        <path
-          d="M0 192 Q70 156 140 184 T280 176 T400 188 L400 270 L0 270 Z"
-          fill="#102935"
-          opacity="0.92"
-        />
-
-        {/* Outer Meadow Clearing */}
-        <ellipse cx="200" cy="355" rx="194" ry="228" fill="#123133" opacity="0.88" />
-        <ellipse cx="200" cy="342" rx="158" ry="188" fill="#19423f" opacity="0.92" />
-        <ellipse cx="200" cy="332" rx="116" ry="136" fill="#215249" opacity="0.85" />
-
-        {/* Subtle grass blades & clover rings */}
-        <ellipse cx="200" cy="330" rx="108" ry="125" fill="none" stroke="#34d399" strokeWidth="1" strokeDasharray="3 14" opacity="0.28" />
-
-        {/* Stepping-stone forest trails connecting landmarks */}
-        <path
-          d="M200 284 Q142 232 90 184 M200 284 Q258 232 312 184 M200 284 L200 118 M200 292 Q125 385 74 446 M200 292 Q275 385 326 446"
-          fill="none"
-          stroke="#132d2b"
-          strokeWidth="22"
-          strokeLinecap="round"
-          opacity="0.45"
-        />
-        <path
-          d="M200 284 Q142 232 90 184 M200 284 Q258 232 312 184 M200 284 L200 118 M200 292 Q125 385 74 446 M200 292 Q275 385 326 446"
-          fill="none"
-          stroke="#4b7b6e"
-          strokeWidth="12"
-          strokeLinecap="round"
-          strokeDasharray="1 18"
-          opacity="0.72"
-        />
+        {!BG_HUB && (
+          <>
+            {/* Stepping-stone forest trails connecting landmarks (fallback only) */}
+            <path
+              d="M200 284 Q142 232 90 184 M200 284 Q258 232 312 184 M200 284 L200 118 M200 292 Q125 385 74 446 M200 292 Q275 385 326 446"
+              fill="none"
+              stroke="#132d2b"
+              strokeWidth="22"
+              strokeLinecap="round"
+              opacity="0.45"
+            />
+            <path
+              d="M200 284 Q142 232 90 184 M200 284 Q258 232 312 184 M200 284 L200 118 M200 292 Q125 385 74 446 M200 292 Q275 385 326 446"
+              fill="none"
+              stroke="#6ea898"
+              strokeWidth="11"
+              strokeLinecap="round"
+              strokeDasharray="1 18"
+              opacity="0.72"
+            />
+          </>
+        )}
 
         {/* Warm campfire glow pool */}
         <circle cx="200" cy="282" r="158" fill="url(#campfireGlow)" />
 
-        {/* Stone circle & moss around campfire */}
-        <ellipse cx="200" cy="286" rx="48" ry="28" fill="#27323f" opacity="0.75" />
-        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
-          const rad = (deg * Math.PI) / 180;
-          const sx = 200 + Math.cos(rad) * 42;
-          const sy = 286 + Math.sin(rad) * 22;
-          return (
-            <ellipse
-              key={deg}
-              cx={sx}
-              cy={sy}
-              rx="8.5"
-              ry="5.5"
-              fill="#64748b"
-              stroke="#1e293b"
-              strokeWidth="1.5"
-            />
-          );
-        })}
+        {/* Stone circle & moss around campfire (only if illustrated background isn't providing the stone ring) */}
+        {!BG_HUB && (
+          <>
+            <ellipse cx="200" cy="286" rx="48" ry="28" fill="#27323f" opacity="0.72" />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              const sx = 200 + Math.cos(rad) * 42;
+              const sy = 286 + Math.sin(rad) * 22;
+              return (
+                <ellipse
+                  key={deg}
+                  cx={sx}
+                  cy={sy}
+                  rx="8.5"
+                  ry="5.5"
+                  fill="#64748b"
+                  stroke="#1e293b"
+                  strokeWidth="1.5"
+                />
+              );
+            })}
+          </>
+        )}
 
-        {/* Cozy wooden logs & resting bench near campfire */}
-        <rect x="82" y="320" width="44" height="10" rx="5" transform="rotate(-14 104 325)" fill="#6b3e22" stroke="#3b1f0e" strokeWidth="1.5" />
-        <rect x="274" y="322" width="42" height="10" rx="5" transform="rotate(14 295 327)" fill="#6b3e22" stroke="#3b1f0e" strokeWidth="1.5" />
+        {/* Softened log benches under Fawn & Bunny (blended smoothly on illustrated clearing) */}
+        <g aria-hidden="true">
+          {/* Left bench under Fawn */}
+          <g transform="translate(88 342) rotate(14)">
+            <ellipse cx="0" cy="11" rx="34" ry="8" fill="#061414" opacity="0.48" />
+            <rect x="-22" y="4" width="8" height="8" rx="2.5" fill="#4f2e19" opacity="0.88" />
+            <rect x="14" y="4" width="8" height="8" rx="2.5" fill="#4f2e19" opacity="0.88" />
+            <rect x="-32" y="-5" width="64" height="13" rx="6.5" fill="#7c4b2c" opacity="0.92" />
+            <path d="M-24 -1.5 Q0 -4 24 -1.5" stroke="#b6784b" strokeWidth="2" strokeLinecap="round" fill="none" opacity="0.58" />
+            <ellipse cx="29" cy="1.5" rx="4.2" ry="5.6" fill="#c79563" opacity="0.9" />
+          </g>
+          {/* Right bench under Bunny */}
+          <g transform="translate(312 342) rotate(-14)">
+            <ellipse cx="0" cy="11" rx="34" ry="8" fill="#061414" opacity="0.48" />
+            <rect x="-22" y="4" width="8" height="8" rx="2.5" fill="#4f2e19" opacity="0.88" />
+            <rect x="14" y="4" width="8" height="8" rx="2.5" fill="#4f2e19" opacity="0.88" />
+            <rect x="-32" y="-5" width="64" height="13" rx="6.5" fill="#7c4b2c" opacity="0.92" />
+            <path d="M-24 -1.5 Q0 -4 24 -1.5" stroke="#b6784b" strokeWidth="2" strokeLinecap="round" fill="none" opacity="0.58" />
+            <ellipse cx="-29" cy="1.5" rx="4.2" ry="5.6" fill="#c79563" opacity="0.9" />
+          </g>
+        </g>
 
-        {/* Decorative forest ferns around edges */}
-        <path d="M18 355 Q34 342 48 358 Q30 356 18 355 Z" fill="#10b981" opacity="0.45" />
-        <path d="M382 355 Q366 342 352 358 Q370 356 382 355 Z" fill="#10b981" opacity="0.45" />
-        <path d="M36 530 Q58 510 78 532 Q54 532 36 530 Z" fill="#10b981" opacity="0.45" />
-        <path d="M364 530 Q342 510 322 532 Q346 532 364 530 Z" fill="#10b981" opacity="0.45" />
+        {!BG_HUB && (
+          <>
+            <path d="M18 355 Q34 342 48 358 Q30 356 18 355 Z" fill="#10b981" opacity="0.45" />
+            <path d="M382 355 Q366 342 352 358 Q370 356 382 355 Z" fill="#10b981" opacity="0.45" />
+            <path d="M36 530 Q58 510 78 532 Q54 532 36 530 Z" fill="#10b981" opacity="0.45" />
+            <path d="M364 530 Q342 510 322 532 Q346 532 364 530 Z" fill="#10b981" opacity="0.45" />
+          </>
+        )}
       </svg>
 
-      {/* Layered pine trees around the perimeter */}
-      {HUB_TREES.map((t, i) => (
-        <div
-          key={i}
-          style={{left: `${t.x}%`, top: `${t.y}%`, transform: `translate(-50%, -70%) scale(${t.scale})`}}
-          className="pointer-events-none absolute opacity-90"
-        >
-          <svg width="56" height="72" viewBox="0 0 56 72">
-            <rect x="24" y="52" width="8" height="16" rx="2" fill="#5c3a21" />
-            <polygon points="28,4 9,30 47,30" fill={t.dark ? '#174942' : '#1f5e53'} />
-            <polygon points="28,16 6,44 50,44" fill={t.dark ? '#133d37' : '#174b42'} />
-            <polygon points="28,28 3,56 53,56" fill={t.dark ? '#0f2f2b' : '#133c35'} />
-          </svg>
-        </div>
-      ))}
-
-      {/* Glowing forest mushrooms */}
-      {GLOW_MUSHROOMS.map((m, i) => (
-        <div
-          key={i}
-          style={{left: `${m.x}%`, top: `${m.y}%`}}
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-        >
-          <svg width="24" height="24" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="10" fill={m.color} opacity="0.2" />
-            <rect x="10" y="13" width="4" height="8" rx="2" fill="#fef3c7" />
-            <path d="M4 14 C4 6 20 6 20 14 Z" fill={m.color} />
-            <circle cx="9" cy="10" r="1.5" fill="#fff" opacity="0.85" />
-            <circle cx="15" cy="11" r="1.2" fill="#fff" opacity="0.85" />
-          </svg>
-        </div>
-      ))}
+      {/* Fallback pine trees only when illustrated hub background is absent */}
+      {!BG_HUB &&
+        HUB_TREES.map((t, i) => (
+          <div
+            key={i}
+            style={{left: `${t.x}%`, top: `${t.y}%`, transform: `translate(-50%, -70%) scale(${t.scale})`}}
+            className="pointer-events-none absolute opacity-90"
+          >
+            <svg width="56" height="72" viewBox="0 0 56 72">
+              <rect x="24" y="52" width="8" height="16" rx="2" fill="#5c3a21" />
+              <polygon points="28,4 9,30 47,30" fill={t.dark ? '#174942' : '#1f5e53'} />
+              <polygon points="28,16 6,44 50,44" fill={t.dark ? '#133d37' : '#174b42'} />
+              <polygon points="28,28 3,56 53,56" fill={t.dark ? '#0f2f2b' : '#133c35'} />
+            </svg>
+          </div>
+        ))}
 
       {/* Tap target ring */}
       {tapRing && (
@@ -537,54 +608,84 @@ export const CampHub: React.FC<CampHubProps> = ({
         />
       ))}
 
-      {/* 1. ILLUSTRATED QUEST BOARD: Wooden Roof, Pinned Scrolls & Hanging Lantern */}
+      {/* Clean upper-left Art Studio easel badge (does not overlap Triad bar, Quest Board, or Tent) */}
+      <button
+        type="button"
+        data-testid="hub-art-studio-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          audioEngine.playSfx('pageFlip');
+          onNavigate('art-studio');
+        }}
+        aria-label="Уголок Художника — Мастерская раскрасок"
+        style={{left: '13%', top: '14%'}}
+        className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 rounded-2xl border border-pink-300/55 bg-[#241645]/90 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(244,114,182,0.35)] hover:scale-105 active:scale-95 transition"
+      >
+        <span className="text-lg leading-none" aria-hidden="true">🎨</span>
+        <span className="text-[9.5px] font-black text-pink-100 whitespace-nowrap leading-none">
+          Мольберт
+        </span>
+      </button>
+
+      {/* 1. ILLUSTRATED QUEST BOARD (new hub-quests.webp sprite + fallback SVG) */}
       <button
         type="button"
         data-testid="hub-quests-board"
         onClick={(e) => {
           e.stopPropagation();
           audioEngine.playSfx('tap');
-          walkToAndRun(50, 25, () => onNavigate('quests'));
+          walkToAndRun(50, 26, () => onNavigate('quests'));
         }}
         aria-label="Доска Квестов"
-        style={{left: '50%', top: '18%'}}
+        style={{left: '50%', top: '20%'}}
         className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1"
       >
         <div className="relative group-hover:scale-105 transition-transform">
-          <svg viewBox="0 0 88 74" className="w-20 h-17 drop-shadow-xl" aria-hidden="true">
-            {/* Wooden posts */}
-            <rect x="20" y="54" width="7" height="16" rx="2" fill="#4b2916" stroke="#291509" strokeWidth="1.5" />
-            <rect x="61" y="54" width="7" height="16" rx="2" fill="#4b2916" stroke="#291509" strokeWidth="1.5" />
-            {/* Board frame */}
-            <rect x="14" y="18" width="60" height="40" rx="5" fill="#7c4728" stroke="#3b1f0e" strokeWidth="2.5" />
-            <rect x="19" y="23" width="50" height="30" rx="3" fill="#5c331c" />
-            {/* Pinned scrolls & notices */}
-            <rect x="23" y="26" width="18" height="22" rx="2" fill="#fef3c7" stroke="#d97706" strokeWidth="1.2" />
-            <line x1="26" y1="32" x2="38" y2="32" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" />
-            <line x1="26" y1="37" x2="36" y2="37" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" />
-            <circle cx="32" cy="26" r="2" fill="#ef4444" />
-            <rect x="45" y="27" width="20" height="19" rx="2" transform="rotate(5 55 36)" fill="#fde68a" stroke="#d97706" strokeWidth="1.2" />
-            <polygon points="55,31 56.5,34 60,34.5 57.5,37 58,40 55,38.5 52,40 52.5,37 50,34.5 53.5,34" fill="#f59e0b" />
-            {/* Pitched Shingle Roof */}
-            <polygon points="44,4 6,20 82,20" fill="#9a3412" stroke="#451a03" strokeWidth="2.2" />
-            <polygon points="44,7 14,19 74,19" fill="#c2410c" opacity="0.65" />
-            {/* Hanging Lantern on side */}
-            <line x1="76" y1="20" x2="76" y2="28" stroke="#1e293b" strokeWidth="2" />
-            <circle cx="76" cy="34" r="9" fill="#fde047" opacity="0.22" />
-            <rect x="72" y="28" width="8" height="10" rx="2" fill="#fde047" stroke="#78350f" strokeWidth="1.5" />
-          </svg>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-[78%] rounded-full"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 55%, transparent 78%)',
+            }}
+          />
+          {SPRITE_QUESTS ? (
+            <img
+              src={SPRITE_QUESTS}
+              alt=""
+              className="relative w-22 h-22 sm:w-24 sm:h-24 object-contain drop-shadow-[0_4px_14px_rgba(251,191,36,0.28)]"
+            />
+          ) : (
+            <svg viewBox="0 0 88 74" className="w-20 h-17 drop-shadow-xl" aria-hidden="true">
+              <rect x="20" y="54" width="7" height="16" rx="2" fill="#4b2916" stroke="#291509" strokeWidth="1.5" />
+              <rect x="61" y="54" width="7" height="16" rx="2" fill="#4b2916" stroke="#291509" strokeWidth="1.5" />
+              <rect x="14" y="18" width="60" height="40" rx="5" fill="#7c4728" stroke="#3b1f0e" strokeWidth="2.5" />
+              <rect x="19" y="23" width="50" height="30" rx="3" fill="#5c331c" />
+              <rect x="23" y="26" width="18" height="22" rx="2" fill="#fef3c7" stroke="#d97706" strokeWidth="1.2" />
+              <line x1="26" y1="32" x2="38" y2="32" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="26" y1="37" x2="36" y2="37" stroke="#b45309" strokeWidth="1.8" strokeLinecap="round" />
+              <circle cx="32" cy="26" r="2" fill="#ef4444" />
+              <rect x="45" y="27" width="20" height="19" rx="2" transform="rotate(5 55 36)" fill="#fde68a" stroke="#d97706" strokeWidth="1.2" />
+              <polygon points="55,31 56.5,34 60,34.5 57.5,37 58,40 55,38.5 52,40 52.5,37 50,34.5 53.5,34" fill="#f59e0b" />
+              <polygon points="44,4 6,20 82,20" fill="#9a3412" stroke="#451a03" strokeWidth="2.2" />
+              <polygon points="44,7 14,19 74,19" fill="#c2410c" opacity="0.65" />
+              <line x1="76" y1="20" x2="76" y2="28" stroke="#1e293b" strokeWidth="2" />
+              <circle cx="76" cy="34" r="9" fill="#fde047" opacity="0.22" />
+              <rect x="72" y="28" width="8" height="10" rx="2" fill="#fde047" stroke="#78350f" strokeWidth="1.5" />
+            </svg>
+          )}
           {hasUnclaimedQuests && (
-            <span className="absolute -top-1 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white shadow-md animate-bounce">
+            <span className="absolute top-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white shadow-md animate-bounce">
               !
             </span>
           )}
         </div>
-        <span className="-mt-1 rounded-lg bg-[#13112c]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200 shadow whitespace-nowrap">
+        <span className="-mt-1.5 rounded-lg bg-[#13112c]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200 shadow whitespace-nowrap">
           Доска Квестов
         </span>
       </button>
 
-      {/* 2. ILLUSTRATED STYLE BOUTIQUE: Striped Tent with Pennant & Warm Doorway */}
+      {/* 2. ILLUSTRATED STYLE BOUTIQUE (new hub-boutique.webp sprite + fallback SVG) */}
       <button
         type="button"
         data-testid="hub-style-tent"
@@ -594,37 +695,51 @@ export const CampHub: React.FC<CampHubProps> = ({
           walkToAndRun(23, 35, () => onNavigate('wardrobe'));
         }}
         aria-label="Домик Стиля — Гардероб"
-        style={{left: '21%', top: '31%'}}
+        style={{left: '21%', top: '32%'}}
         className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 rounded-2xl p-1"
       >
         <div className="relative group-hover:scale-105 transition-transform">
-          <svg viewBox="0 0 88 76" className="w-21 h-18 drop-shadow-[0_6px_18px_rgba(244,114,182,0.38)]" aria-hidden="true">
-            {/* Pennant Pole */}
-            <line x1="44" y1="3" x2="44" y2="14" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
-            <polygon points="44,3 60,7 44,11" fill="#fde047" />
-            {/* Tent Body */}
-            <rect x="14" y="34" width="60" height="36" rx="4" fill="#311c52" stroke="#f472b6" strokeWidth="2" />
-            <rect x="16" y="34" width="12" height="35" fill="#db2777" opacity="0.45" />
-            <rect x="60" y="34" width="12" height="35" fill="#db2777" opacity="0.45" />
-            {/* Warm glowing doorway */}
-            <path d="M33 70 L33 48 Q44 38 55 48 L55 70 Z" fill="#fef08a" stroke="#f59e0b" strokeWidth="2" />
-            <circle cx="44" cy="56" r="5" fill="#f472b6" />
-            {/* Striped Boutique Roof */}
-            <polygon points="44,11 8,36 80,36" fill="#ec4899" stroke="#831843" strokeWidth="2.2" />
-            <polygon points="44,11 24,36 44,36" fill="#fbcfe8" opacity="0.85" />
-            <polygon points="44,11 64,36 80,36" fill="#be185d" opacity="0.85" />
-            {/* Scalloped awning edge */}
-            <path d="M10 36 Q18 42 26 36 Q35 42 44 36 Q53 42 62 36 Q70 42 78 36" fill="none" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
-            {/* Sparkle star */}
-            <polygon points="73,16 74.5,19.5 78,20 75.5,22 76,25 73,23.5 70,25 70.5,22 68,20 71.5,19.5" fill="#fde047" />
-          </svg>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-[78%] rounded-full"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 55%, transparent 78%)',
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-3 rounded-full bg-pink-400/20 blur-xl"
+          />
+          {SPRITE_BOUTIQUE ? (
+            <img
+              src={SPRITE_BOUTIQUE}
+              alt=""
+              className="relative w-23 h-23 sm:w-25 sm:h-25 object-contain drop-shadow-[0_6px_18px_rgba(244,114,182,0.34)]"
+            />
+          ) : (
+            <svg viewBox="0 0 88 76" className="w-21 h-18 drop-shadow-[0_6px_18px_rgba(244,114,182,0.38)]" aria-hidden="true">
+              <line x1="44" y1="3" x2="44" y2="14" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
+              <polygon points="44,3 60,7 44,11" fill="#fde047" />
+              <rect x="14" y="34" width="60" height="36" rx="4" fill="#311c52" stroke="#f472b6" strokeWidth="2" />
+              <rect x="16" y="34" width="12" height="35" fill="#db2777" opacity="0.45" />
+              <rect x="60" y="34" width="12" height="35" fill="#db2777" opacity="0.45" />
+              <path d="M33 70 L33 48 Q44 38 55 48 L55 70 Z" fill="#fef08a" stroke="#f59e0b" strokeWidth="2" />
+              <circle cx="44" cy="56" r="5" fill="#f472b6" />
+              <polygon points="44,11 8,36 80,36" fill="#ec4899" stroke="#831843" strokeWidth="2.2" />
+              <polygon points="44,11 24,36 44,36" fill="#fbcfe8" opacity="0.85" />
+              <polygon points="44,11 64,36 80,36" fill="#be185d" opacity="0.85" />
+              <path d="M10 36 Q18 42 26 36 Q35 42 44 36 Q53 42 62 36 Q70 42 78 36" fill="none" stroke="#fde047" strokeWidth="2.5" strokeLinecap="round" />
+              <polygon points="73,16 74.5,19.5 78,20 75.5,22 76,25 73,23.5 70,25 70.5,22 68,20 71.5,19.5" fill="#fde047" />
+            </svg>
+          )}
         </div>
-        <span className="-mt-1 rounded-lg bg-[#13112c]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-pink-200 shadow whitespace-nowrap">
+        <span className="-mt-1.5 rounded-lg bg-[#13112c]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-pink-200 shadow whitespace-nowrap">
           Домик Стиля
         </span>
       </button>
 
-      {/* 3. ILLUSTRATED CRYSTAL MINE PORTAL: Minecraft-Style Stone Arch + Glowing Vortex */}
+      {/* 3. ILLUSTRATED CRYSTAL MINE PORTAL (new hub-mine.webp sprite + fallback SVG) */}
       <button
         type="button"
         data-testid="hub-crystal-portal"
@@ -640,48 +755,60 @@ export const CampHub: React.FC<CampHubProps> = ({
         className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 rounded-2xl p-1"
       >
         <div className="relative group-hover:scale-105 transition-transform">
-          <svg viewBox="0 0 88 86" className="w-21 h-20 drop-shadow-[0_0_24px_rgba(52,211,153,0.55)]" aria-hidden="true">
-            <defs>
-              <linearGradient id="portalVortex" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#34d399" />
-                <stop offset="50%" stopColor="#2dd4bf" />
-                <stop offset="100%" stopColor="#7c3aed" />
-              </linearGradient>
-            </defs>
-            {/* Glowing swirling vortex inside arch */}
-            <rect x="20" y="18" width="48" height="58" rx="14" fill="url(#portalVortex)" />
-            <ellipse cx="44" cy="48" rx="16" ry="22" fill="none" stroke="#e0f2fe" strokeWidth="2.5" strokeDasharray="7 5" opacity="0.85" />
-            <ellipse cx="44" cy="48" rx="9" ry="13" fill="#a78bfa" opacity="0.55" />
-            {/* Blocky Stone Portal Blocks */}
-            <rect x="8" y="6" width="72" height="14" rx="3" fill="#475569" stroke="#1e293b" strokeWidth="2" />
-            <rect x="8" y="20" width="14" height="56" rx="2" fill="#334155" stroke="#1e293b" strokeWidth="2" />
-            <rect x="66" y="20" width="14" height="56" rx="2" fill="#334155" stroke="#1e293b" strokeWidth="2" />
-            {/* Block seams + emerald crystals embedded */}
-            <line x1="28" y1="6" x2="28" y2="20" stroke="#1e293b" strokeWidth="2" />
-            <line x1="60" y1="6" x2="60" y2="20" stroke="#1e293b" strokeWidth="2" />
-            <polygon points="44,1 51,10 44,17 37,10" fill="#34d399" stroke="#064e3b" strokeWidth="1.8" />
-            <polygon points="15,34 19,40 15,46 11,40" fill="#22d3ee" />
-            <polygon points="73,34 77,40 73,46 69,40" fill="#f472b6" />
-          </svg>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-[78%] rounded-full"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 55%, transparent 78%)',
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2 rounded-full bg-emerald-400/22 blur-xl"
+          />
+          {SPRITE_MINE ? (
+            <img
+              src={SPRITE_MINE}
+              alt=""
+              className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain drop-shadow-[0_0_22px_rgba(52,211,153,0.45)]"
+            />
+          ) : (
+            <svg viewBox="0 0 88 86" className="w-21 h-20 drop-shadow-[0_0_24px_rgba(52,211,153,0.55)]" aria-hidden="true">
+              <defs>
+                <linearGradient id="portalVortex" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#34d399" />
+                  <stop offset="50%" stopColor="#2dd4bf" />
+                  <stop offset="100%" stopColor="#7c3aed" />
+                </linearGradient>
+              </defs>
+              <rect x="20" y="18" width="48" height="58" rx="14" fill="url(#portalVortex)" />
+              <ellipse cx="44" cy="48" rx="16" ry="22" fill="none" stroke="#e0f2fe" strokeWidth="2.5" strokeDasharray="7 5" opacity="0.85" />
+              <ellipse cx="44" cy="48" rx="9" ry="13" fill="#a78bfa" opacity="0.55" />
+              <rect x="8" y="6" width="72" height="14" rx="3" fill="#475569" stroke="#1e293b" strokeWidth="2" />
+              <rect x="8" y="20" width="14" height="56" rx="2" fill="#334155" stroke="#1e293b" strokeWidth="2" />
+              <rect x="66" y="20" width="14" height="56" rx="2" fill="#334155" stroke="#1e293b" strokeWidth="2" />
+              <line x1="28" y1="6" x2="28" y2="20" stroke="#1e293b" strokeWidth="2" />
+              <line x1="60" y1="6" x2="60" y2="20" stroke="#1e293b" strokeWidth="2" />
+              <polygon points="44,1 51,10 44,17 37,10" fill="#34d399" stroke="#064e3b" strokeWidth="1.8" />
+              <polygon points="15,34 19,40 15,46 11,40" fill="#22d3ee" />
+              <polygon points="73,34 77,40 73,46 69,40" fill="#f472b6" />
+            </svg>
+          )}
+          {portalCharges.math.hasFullCharge && (
+            <span
+              data-testid="hub-charge-badge-math"
+              title={`Полных заходов сегодня: ${portalCharges.math.remainingFull}/${portalCharges.math.maxFull}`}
+              className="absolute top-0 right-0 flex items-center gap-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.8)]"
+            >
+              🔥{portalCharges.math.remainingFull}
+            </span>
+          )}
         </div>
-        <span className="-mt-1 rounded-lg bg-emerald-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow whitespace-nowrap">
+        <span className="-mt-1.5 rounded-lg bg-emerald-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow whitespace-nowrap">
           {mathModule.title}
         </span>
       </button>
-
-      {/* Cozy Glowing Lantern by Campfire Path */}
-      <div
-        style={{left: '28%', top: '48%'}}
-        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 opacity-90"
-        aria-hidden="true"
-      >
-        <svg width="28" height="36" viewBox="0 0 28 36">
-          <circle cx="14" cy="18" r="13" fill="#fde047" opacity="0.22" />
-          <rect x="12" y="16" width="4" height="18" rx="1.5" fill="#78350f" />
-          <polygon points="8,10 20,10 18,22 10,22" fill="#fbbf24" stroke="#78350f" strokeWidth="1.8" />
-          <polygon points="7,10 14,4 21,10" fill="#475569" />
-        </svg>
-      </div>
 
       {/* Rescued Forest Animals Sitting Around the Campfire */}
       {campfireSavedAnimals.map((animal) => (
@@ -692,16 +819,17 @@ export const CampHub: React.FC<CampHubProps> = ({
           onClick={(e) => {
             e.stopPropagation();
             audioEngine.playSfx('pet');
-            spawnHeart(animal.seatPos.x, animal.seatPos.y - 6, '❤️');
+            const pos = animal.seatPos || {x: 50, y: 50};
+            spawnHeart(pos.x, pos.y - 6, '❤️');
             const pool = [
               ...animal.quotes,
               pickNextCompliment(),
             ];
             const phrase = pool[Math.floor(Math.random() * pool.length)];
-            showToast(`${animal.name}: «${phrase}»`, 3800);
+            showToast(`${animal.name}: «${phrase}»`, 5200, animal);
           }}
           aria-label={`${animal.name} у костра`}
-          style={{left: `${animal.seatPos.x}%`, top: `${animal.seatPos.y}%`}}
+          style={{left: `${animal.seatPos?.x ?? 50}%`, top: `${animal.seatPos?.y ?? 50}%`}}
           className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 hover:scale-110 active:scale-95 transition"
         >
           <PetSprite petId={animal.petId} className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-md" />
@@ -766,8 +894,148 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       </button>
 
-      {/* 4 & 5. ILLUSTRATED IVY RUNE ARCHES FOR LOCKED PORTALS */}
-      {lockedModules.map((mod, idx) => (
+      {/* 4. ILLUSTRATED WORD TOWER (new hub-tower.webp sprite + fallback SVG) */}
+      <button
+        type="button"
+        data-testid="hub-word-tower"
+        onClick={(e) => {
+          e.stopPropagation();
+          audioEngine.playSfx('portal');
+          walkToAndRun(wordTowerModule.portalPosition.x + 2, wordTowerModule.portalPosition.y - 6, () =>
+            onNavigate('word-tower')
+          );
+        }}
+        aria-label="Башня Слов — Играть"
+        style={{
+          left: `${Math.max(22, wordTowerModule.portalPosition.x)}%`,
+          top: `${wordTowerModule.portalPosition.y}%`,
+        }}
+        className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1 z-20"
+      >
+        <div className="relative group-hover:scale-105 transition-transform">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-[78%] rounded-full"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 55%, transparent 78%)',
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2 rounded-full bg-amber-300/20 blur-xl"
+          />
+          {SPRITE_TOWER ? (
+            <img
+              src={SPRITE_TOWER}
+              alt=""
+              className="relative w-24 h-26 sm:w-28 sm:h-28 object-contain drop-shadow-[0_0_20px_rgba(245,158,11,0.42)]"
+            />
+          ) : (
+            <svg
+              viewBox="0 0 88 94"
+              className="w-20 h-22 drop-shadow-[0_0_20px_rgba(245,158,11,0.48)]"
+              aria-hidden="true"
+            >
+              <defs>
+                <radialGradient id="wtHubGlow" cx="50%" cy="55%" r="50%">
+                  <stop offset="0%" stopColor="#fde68a" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="#a78bfa" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <circle cx="44" cy="54" r="38" fill="url(#wtHubGlow)" />
+              <rect x="24" y="32" width="40" height="52" rx="4" fill="#eab88c" stroke="#581c87" strokeWidth="2.2" />
+              <rect x="25" y="33" width="12" height="50" fill="#f7d5b2" opacity="0.55" />
+              <rect x="20" y="30" width="48" height="6" rx="2" fill="#c48a62" stroke="#581c87" strokeWidth="1.8" />
+              <polygon points="44,4 16,32 72,32" fill="#7c3aed" stroke="#3b0764" strokeWidth="2.4" strokeLinejoin="round" />
+              <polygon points="44,8 26,30 44,30" fill="#a78bfa" opacity="0.6" />
+              <path d="M27 23 Q44 19 61 23" fill="none" stroke="#fde68a" strokeWidth="1.6" opacity="0.7" />
+              <circle cx="44" cy="4" r="3.5" fill="#fde047" stroke="#78350f" strokeWidth="1.2" />
+              <path d="M31 53 L31 44 A4 4 0 0 1 39 44 L39 53 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.5" />
+              <path d="M49 53 L49 44 A4 4 0 0 1 57 44 L57 53 Z" fill="#fef08a" stroke="#78350f" strokeWidth="1.5" />
+              <path d="M36 84 L36 68 A8 8 0 0 1 52 68 L52 84 Z" fill="#fde047" stroke="#78350f" strokeWidth="1.8" />
+              <circle cx="44" cy="72" r="2.2" fill="#92400e" />
+              <circle cx="63" cy="25" r="5" fill="#fef3c7" stroke="#581c87" strokeWidth="1.2" />
+              <circle cx="61.5" cy="24" r="1.2" fill="#312e81" />
+              <circle cx="64.5" cy="24" r="1.2" fill="#312e81" />
+            </svg>
+          )}
+          {portalCharges.word.hasFullCharge && (
+            <span
+              data-testid="hub-charge-badge-word"
+              title={`Полных этажей сегодня: ${portalCharges.word.remainingFull}/${portalCharges.word.maxFull}`}
+              className="absolute top-0 right-0 flex items-center gap-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.8)]"
+            >
+              🔥{portalCharges.word.remainingFull}
+            </span>
+          )}
+        </div>
+        <span className="-mt-1.5 rounded-lg bg-gradient-to-r from-amber-300 to-violet-300 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow whitespace-nowrap">
+          {wordTowerModule.title}
+        </span>
+      </button>
+
+      {/* 4b. ILLUSTRATED AQUA-SLIDE & ROPE-PARK PORTAL (new hub-aqua.webp sprite + fallback SVG) */}
+      {focusModule && focusModule.status === 'ready' && (
+        <button
+          type="button"
+          data-testid="hub-focus-labyrinth"
+          onClick={(e) => {
+            e.stopPropagation();
+            audioEngine.playSfx('splash');
+            walkToAndRun(
+              Math.min(76, focusModule.portalPosition.x) - 2,
+              focusModule.portalPosition.y - 6,
+              () => onNavigate('focus-labyrinth')
+            );
+          }}
+          aria-label="Лабиринт Внимания — Аква-Трасса и Верёвочный Парк"
+          style={{
+            left: `${Math.min(76, focusModule.portalPosition.x)}%`,
+            top: `${focusModule.portalPosition.y}%`,
+          }}
+          className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 rounded-2xl p-1 z-20"
+        >
+          <div className="relative group-hover:scale-105 transition-transform">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-[78%] rounded-full"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 55%, transparent 78%)',
+              }}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-2 rounded-full bg-sky-400/22 blur-xl"
+            />
+            {SPRITE_AQUA ? (
+              <img
+                src={SPRITE_AQUA}
+                alt=""
+                className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain drop-shadow-[0_0_20px_rgba(56,189,248,0.52)]"
+              />
+            ) : (
+              <HubAquaParkPortalSvg />
+            )}
+            {portalCharges.focus.hasFullCharge && (
+              <span
+                data-testid="hub-charge-badge-focus"
+                title={`Полных заездов сегодня: ${portalCharges.focus.remainingFull}/${portalCharges.focus.maxFull}`}
+                className="absolute top-0 right-0 flex items-center gap-0.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-1.5 py-0.5 text-[9.5px] font-black text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.8)]"
+              >
+                🔥{portalCharges.focus.remainingFull}
+              </span>
+            )}
+          </div>
+          <span className="-mt-1.5 rounded-lg bg-gradient-to-r from-sky-300 via-teal-300 to-emerald-300 px-2.5 py-0.5 text-[10.5px] font-black text-slate-950 shadow whitespace-nowrap">
+            {focusModule.title}
+          </span>
+        </button>
+      )}
+
+      {/* 5. ILLUSTRATED IVY RUNE ARCHES FOR LOCKED PORTALS */}
+      {lockedModules.map((mod) => (
         <button
           key={mod.id}
           type="button"
@@ -780,7 +1048,7 @@ export const CampHub: React.FC<CampHubProps> = ({
           }}
           aria-label={`${mod.title} — скоро откроется`}
           style={{
-            left: `${idx === 0 ? Math.max(25, mod.portalPosition.x) : Math.min(73, mod.portalPosition.x)}%`,
+            left: `${Math.min(73, mod.portalPosition.x)}%`,
             top: `${mod.portalPosition.y}%`,
           }}
           className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center opacity-90 hover:opacity-100 transition group"
@@ -789,7 +1057,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             <svg viewBox="0 0 76 72" className="w-17 h-16 drop-shadow-lg" aria-hidden="true">
               {/* Stone Rune Arch */}
               <path d="M12 64 L12 30 A26 26 0 0 1 64 30 L64 64 Z" fill="#1e1b4b" stroke="#475569" strokeWidth="3" />
-              <path d="M20 64 L20 33 A18 18 0 0 1 56 33 L56 64 Z" fill={idx === 0 ? '#312e81' : '#164e63'} opacity="0.7" />
+              <path d="M20 64 L20 33 A18 18 0 0 1 56 33 L56 64 Z" fill="#164e63" opacity="0.7" />
               {/* Ivy vines */}
               <path d="M10 34 Q18 22 30 14 Q22 28 14 44" fill="none" stroke="#22c55e" strokeWidth="3" strokeLinecap="round" />
               <circle cx="22" cy="18" r="2.5" fill="#4ade80" />
@@ -808,13 +1076,21 @@ export const CampHub: React.FC<CampHubProps> = ({
         </button>
       ))}
 
-      {/* Active Equipped Pet trailing behind Arina */}
+      {/* Active Equipped Pet trailing behind Arina (with soft grass contact shadow) */}
       <div
         ref={petDomRef}
         data-testid="hub-active-pet"
         style={{left: '41%', top: '74%', transform: 'translate(-50%, -70%)'}}
         className="absolute z-20"
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 h-2.5 w-9 rounded-full"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(4,12,18,0.52) 0%, rgba(4,12,18,0.16) 60%, transparent 80%)',
+          }}
+        />
         <button
           type="button"
           onClick={(e) => {
@@ -828,25 +1104,33 @@ export const CampHub: React.FC<CampHubProps> = ({
             }
           }}
           aria-label="Погладить питомца"
-          className="game-btn p-1 rounded-full active:scale-110 transition"
+          className="game-btn relative p-1 rounded-full active:scale-110 transition"
         >
           <PetSprite petId={state.avatar.pet} className="w-11 h-11 drop-shadow-lg" />
         </button>
       </div>
 
-      {/* Player Avatar (Arina) */}
+      {/* Player Avatar (Arina with soft grass contact shadow) */}
       <div
         ref={playerDomRef}
         data-testid="hub-player-avatar"
         style={{left: '50%', top: '71%', transform: 'translate(-50%, -82%)'}}
         className="pointer-events-none absolute z-30"
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 h-3.5 w-14 rounded-full"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(4,12,18,0.58) 0%, rgba(4,12,18,0.18) 60%, transparent 80%)',
+          }}
+        />
         <div style={{transform: facingLeft ? 'scaleX(-1)' : 'scaleX(1)'}}>
           <ArinaAvatar
             avatar={state.avatar}
             showPet={false}
             animated={!isMoving}
-            className="w-20 h-22 drop-shadow-xl"
+            className="relative w-20 h-22 drop-shadow-xl"
           />
         </div>
       </div>
@@ -877,21 +1161,97 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       )}
 
-      {/* Campfire Compliment / Helpful Tip Banner */}
-      <div className="pointer-events-none absolute bottom-22 left-0 right-0 z-30 flex justify-center px-4">
+      {/* Compact Top Bar: Triad of the Day (3 worlds + Big Chest) + Optional Hint/Toast */}
+      <div className="pointer-events-none absolute top-1.5 left-0 right-0 z-40 flex flex-col items-center gap-1 px-3">
+        <button
+          type="button"
+          data-testid="hub-daily-triad-pill"
+          onClick={(e) => {
+            e.stopPropagation();
+            audioEngine.playSfx('tap');
+            const doneCount =
+              (dailySynergy.mathDone ? 1 : 0) +
+              (dailySynergy.wordDone ? 1 : 0) +
+              (dailySynergy.focusDone ? 1 : 0);
+            showToast(
+              dailySynergy.bonusClaimed
+                ? `🏆 Большой Сундук Дня открыт (+${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет)!`
+                : `Тройной Сундук Дня (${doneCount}/3): сыграй в Шахты, Башню и Лабиринт сегодня → +${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет!`,
+              4500
+            );
+          }}
+          aria-label="Тройной Сундук Дня — 3 игры"
+          className="pointer-events-auto game-btn flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-[#13112c]/88 px-2.5 py-1 shadow-lg backdrop-blur-sm hover:border-amber-200/75 active:scale-95 transition"
+        >
+          {(
+            [
+              {id: 'math', icon: '⚔️', done: dailySynergy.mathDone, label: 'Шахты'},
+              {id: 'word', icon: '🗼', done: dailySynergy.wordDone, label: 'Башня'},
+              {id: 'focus', icon: '🎢', done: dailySynergy.focusDone, label: 'Лабиринт'},
+            ] as const
+          ).map((item) => (
+            <span
+              key={item.id}
+              title={`${item.label}: ${item.done ? 'пройдено' : 'ждёт тебя'}`}
+              className={`relative flex h-5.5 w-5.5 items-center justify-center rounded-full text-[11px] border transition ${
+                item.done
+                  ? 'border-emerald-300 bg-emerald-400/25 shadow-[0_0_8px_rgba(52,211,153,0.55)]'
+                  : 'border-white/20 bg-white/8 opacity-75'
+              }`}
+            >
+              <span>{item.icon}</span>
+              {item.done && (
+                <Check className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 text-slate-950 p-0.5" />
+              )}
+            </span>
+          ))}
+          <span className="h-3.5 w-[1px] bg-white/15" aria-hidden="true" />
+          <span
+            className={`text-[10.5px] font-black whitespace-nowrap ${
+              dailySynergy.bonusClaimed ? 'text-emerald-300' : 'text-amber-200'
+            }`}
+          >
+            {dailySynergy.bonusClaimed ? '🏆 Готово!' : '🎁 Сундук дня'}
+          </span>
+        </button>
+
         {toastMsg ? (
           <div
             data-testid="hub-toast-msg"
-            className="max-w-md rounded-2xl border border-amber-300/50 bg-[#13112c]/95 px-4 py-2 text-xs sm:text-sm font-extrabold text-amber-100 shadow-2xl text-center"
+            className="pointer-events-auto max-w-md rounded-2xl border border-amber-300/50 bg-[#13112c]/95 px-3.5 py-2 text-xs font-extrabold text-amber-100 shadow-2xl text-center flex flex-col items-center gap-1.5"
           >
-            {toastMsg}
+            <span>{toastMsg}</span>
+            {toastFriend && (
+              <button
+                type="button"
+                data-testid="hub-read-friend-story-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  audioEngine.playSfx('tap');
+                  setStoryFriend(toastFriend);
+                }}
+                className="game-btn rounded-xl bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+              >
+                Читать историю ✨
+              </button>
+            )}
           </div>
-        ) : (
-          <div className="rounded-xl bg-[#13112c]/70 px-3 py-1 text-[11px] font-semibold text-indigo-200/85 text-center">
+        ) : showHubHint ? (
+          <div
+            data-testid="hub-hint-strip"
+            className="rounded-full border border-indigo-300/25 bg-[#13112c]/82 px-3 py-0.5 text-[10px] font-bold text-indigo-100/90 text-center shadow-md transition-opacity duration-300"
+          >
             Тапни по поляне, костру, зверькам или порталу!
           </div>
-        )}
+        ) : null}
       </div>
+
+      {storyFriend && (
+        <FriendStoryModal
+          friend={storyFriend}
+          onClose={() => setStoryFriend(null)}
+        />
+      )}
     </div>
   );
 };

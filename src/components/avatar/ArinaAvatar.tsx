@@ -28,7 +28,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
   const hair = {
     main: hairColorItem?.previewColors[0] || '#f472b6',
     dark: hairColorItem?.previewColors[1] || '#be185d',
-    accent: '#ffffff',
+    accent: hairColorItem?.id === 'color_light_blonde' ? '#ebd3a8' : '#ffffff',
   };
 
   const faceVar = getItemById(avatar.faceExpr)?.variant || 'smile';
@@ -292,6 +292,18 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <polygon points="132,54 152,44 134,72 150,84 128,92" fill={hair.dark} />
           </g>
         );
+      case 'arina_bun':
+        return (
+          <g>
+            {/* Gathered low-mid bun tucked behind head with soft texture */}
+            <circle cx="90" cy="24" r="14" fill={hair.main} stroke={hair.dark} strokeWidth="2.2" />
+            <path d="M80 22 Q90 14 100 22" fill="none" stroke={hair.accent} strokeWidth="2.4" strokeLinecap="round" opacity="0.7" />
+            <path d="M77 32 Q90 27 103 32" fill="none" stroke="#8f724d" strokeWidth="2.2" strokeLinecap="round" opacity="0.55" />
+            {/* Subtle nape volume peeking behind ears */}
+            <ellipse cx="52" cy="64" rx="5.5" ry="12" fill={hair.dark} opacity="0.9" />
+            <ellipse cx="128" cy="64" rx="5.5" ry="12" fill={hair.dark} opacity="0.9" />
+          </g>
+        );
       case 'pixie':
       default:
         return null;
@@ -379,6 +391,33 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <rect x="59" y="102" width="62" height="52" rx="12" fill={oc1} stroke="#0f172a" strokeWidth="3" />
             <path d="M68 102 L106 152" stroke={oc2} strokeWidth="5" />
             <rect x="60" y="130" width="60" height="10" fill={oc2} />
+          </g>
+        );
+      case 'arina_classic':
+        return (
+          <g>
+            {/* Relaxed crisp white short-sleeve tee with soft curved hem */}
+            <path
+              d="M60 102 L120 102 Q122 122 121 135 Q96 141 60 136 Q58 122 60 102 Z"
+              fill="#f8fafc"
+              stroke="#64748b"
+              strokeWidth="2.3"
+            />
+            {/* Soft collarbone neckline */}
+            <path d="M77 102 Q90 111 103 102" fill={skin.fill} stroke="#64748b" strokeWidth="1.8" />
+            {/* Subtle chest drape shadows */}
+            <path d="M68 127 Q84 131 104 128" fill="none" stroke="#cbd5e1" strokeWidth="1.8" strokeLinecap="round" opacity="0.8" />
+            {/* Faint soft pink script hint on shirt */}
+            <path
+              d="M73 117 Q77 115 81 117 Q85 119 89 116 Q93 114 97 117 Q101 119 105 116"
+              fill="none"
+              stroke="#f472b6"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              opacity="0.55"
+            />
+            {/* Tiny hint of warm belly above joggers when cropped lightly */}
+            <rect x="66" y="135" width="48" height="4" rx="1.5" fill={skin.shadow} opacity="0.7" />
           </g>
         );
       case 'ranger':
@@ -612,6 +651,35 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <path d="M83 82 Q90 88 97 82" fill="none" stroke="#831843" strokeWidth="2.8" strokeLinecap="round" />
           </g>
         );
+      case 'arina_smile':
+        return (
+          <g>
+            {/* Soft natural light-brown brows */}
+            <path d="M66 57 Q73 54 80 57" fill="none" stroke="#8a6c4c" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M100 57 Q107 54 114 57" fill="none" stroke="#8a6c4c" strokeWidth="2.1" strokeLinecap="round" />
+            {/* Lively warm hazel/light-brown eyes */}
+            <ellipse cx="74" cy="66.5" rx="6.2" ry="6.6" fill="#fefefe" stroke="#5b3e2b" strokeWidth="1.2" />
+            <circle cx="74.4" cy="66.8" r="4.9" fill="#6f4e37" />
+            <circle cx="74.5" cy="66.9" r="2.7" fill="#2e1f14" />
+            <circle cx="76.4" cy="64.5" r="2" fill="#ffffff" />
+            <circle cx="72.6" cy="69" r="0.9" fill="#f3dfc4" opacity="0.85" />
+            <path d="M67.5 63.5 Q74 58.8 80.5 63.5" fill="none" stroke="#4a3222" strokeWidth="2" strokeLinecap="round" />
+
+            <ellipse cx="106" cy="66.5" rx="6.2" ry="6.6" fill="#fefefe" stroke="#5b3e2b" strokeWidth="1.2" />
+            <circle cx="105.6" cy="66.8" r="4.9" fill="#6f4e37" />
+            <circle cx="105.5" cy="66.9" r="2.7" fill="#2e1f14" />
+            <circle cx="107.6" cy="64.5" r="2" fill="#ffffff" />
+            <circle cx="103.8" cy="69" r="0.9" fill="#f3dfc4" opacity="0.85" />
+            <path d="M99.5 63.5 Q106 58.8 112.5 63.5" fill="none" stroke="#4a3222" strokeWidth="2" strokeLinecap="round" />
+
+            {/* Subtle tiny nose hint */}
+            <path d="M88.5 74.5 Q90 76 91.5 74.5" fill="none" stroke="#cf9d7f" strokeWidth="1.6" strokeLinecap="round" />
+
+            {/* Warm playful slightly upturned smile */}
+            <path d="M82.5 81.5 Q90 86.2 98.5 80.4" fill="none" stroke="#b96d68" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M97.4 79.4 Q99.3 80.2 98.8 81.8" fill="none" stroke="#b96d68" strokeWidth="1.5" strokeLinecap="round" />
+          </g>
+        );
       case 'genius':
       case 'dreamy':
       case 'shy':
@@ -796,11 +864,51 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         {/* Back Hair Layer */}
         {renderBackHair()}
 
-        {/* Legs & Boots */}
-        <rect x="68" y="148" width="16" height="32" rx="6" fill={skin.shadow} />
-        <rect x="96" y="148" width="16" height="32" rx="6" fill={skin.shadow} />
-        <rect x="65" y="166" width="21" height="16" rx="7" fill="#312e81" stroke="#0f172a" strokeWidth="2.5" />
-        <rect x="94" y="166" width="21" height="16" rx="7" fill="#312e81" stroke="#0f172a" strokeWidth="2.5" />
+        {/* Legs & Boots (or Wide-Leg Grey Joggers & Dark Sneakers for Classic Arina) */}
+        {outfitVar === 'arina_classic' ? (
+          <g>
+            {/* Dark charcoal sneakers with cream/white midsole & accents */}
+            <g>
+              <rect x="61" y="169" width="25" height="13" rx="6" fill="#1f252c" stroke="#0f172a" strokeWidth="2.1" />
+              <path d="M62 178 Q73.5 182 85 178" fill="none" stroke="#f1f5f9" strokeWidth="3.2" strokeLinecap="round" />
+              <line x1="69" y1="171.5" x2="77" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M64 175 Q68 173 72 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+
+              <rect x="94" y="169" width="25" height="13" rx="6" fill="#1f252c" stroke="#0f172a" strokeWidth="2.1" />
+              <path d="M95 178 Q106.5 182 118 178" fill="none" stroke="#f1f5f9" strokeWidth="3.2" strokeLinecap="round" />
+              <line x1="103" y1="171.5" x2="111" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M108 175 Q112 173 116 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+            </g>
+            {/* Loose wide-leg light-grey joggers with waistband, drawstring & soft folds */}
+            <path
+              d="M61 138 L119 138 L124 170 Q110 174 96 170 L93 152 L87 152 L84 170 Q70 174 56 170 Z"
+              fill="#cfd4dc"
+              stroke="#64748b"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            {/* Soft jogger crease shadows */}
+            <path d="M68 148 Q66 159 68 168" fill="none" stroke="#9aa3b2" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+            <path d="M112 148 Q114 159 112 168" fill="none" stroke="#9aa3b2" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
+            <path d="M60 166 Q71 169 82 166" fill="none" stroke="#9aa3b2" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+            <path d="M98 166 Q109 169 120 166" fill="none" stroke="#9aa3b2" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+            {/* Gathered elastic waistband */}
+            <rect x="61" y="137" width="58" height="8" rx="3.5" fill="#bfc6d1" stroke="#64748b" strokeWidth="1.8" />
+            <line x1="72" y1="138.5" x2="72" y2="143.5" stroke="#94a3b8" strokeWidth="1.2" />
+            <line x1="108" y1="138.5" x2="108" y2="143.5" stroke="#94a3b8" strokeWidth="1.2" />
+            {/* Tied drawstring cord */}
+            <path d="M88 141 Q90 144 92 141" fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
+            <path d="M89 142 Q86 149 85 153" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M91 142 Q94 148 95 152" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+          </g>
+        ) : (
+          <>
+            <rect x="68" y="148" width="16" height="32" rx="6" fill={skin.shadow} />
+            <rect x="96" y="148" width="16" height="32" rx="6" fill={skin.shadow} />
+            <rect x="65" y="166" width="21" height="16" rx="7" fill="#312e81" stroke="#0f172a" strokeWidth="2.5" />
+            <rect x="94" y="166" width="21" height="16" rx="7" fill="#312e81" stroke="#0f172a" strokeWidth="2.5" />
+          </>
+        )}
 
         {/* Torso / Outfit */}
         {renderOutfit()}
@@ -808,6 +916,25 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         {/* Left & Right Arms */}
         <rect x="44" y="106" width="16" height="36" rx="8" fill={skin.fill} stroke="#1e1b4b" strokeWidth="2.5" />
         <rect x="120" y="106" width="16" height="36" rx="8" fill={skin.fill} stroke="#1e1b4b" strokeWidth="2.5" />
+        {/* Crisp white short sleeves for Classic Arina sport tee */}
+        {outfitVar === 'arina_classic' && (
+          <g>
+            <path
+              d="M44 109 Q52 100 61 103 L60 119 Q51 121 43 118 Z"
+              fill="#f8fafc"
+              stroke="#64748b"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M136 109 Q128 100 119 103 L120 119 Q129 121 137 118 Z"
+              fill="#f8fafc"
+              stroke="#64748b"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+          </g>
+        )}
 
         {/* Weapon / Tool in Right Hand */}
         {renderWeapon()}
@@ -832,13 +959,66 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         {renderFace()}
 
         {/* Front Hair / Bangs */}
-        <path
-          d="M50 56 Q52 26 90 26 Q128 26 130 56 Q116 42 98 52 Q84 40 72 52 Q58 42 50 56 Z"
-          fill={hair.main}
-          stroke={hair.dark}
-          strokeWidth="2.5"
-        />
-        <path d="M72 34 Q90 29 108 34" fill="none" stroke={hair.accent} strokeWidth="4" strokeLinecap="round" opacity="0.5" />
+        {hairVar === 'arina_bun' ? (
+          <g>
+            {/* Soft natural parted crown — no heavy helmet bangs */}
+            <path
+              d="M50 62 Q48 27 90 25 Q132 27 130 62 Q123 44 108 38 Q96 34 89 39 Q81 34 69 39 Q56 46 50 62 Z"
+              fill={hair.main}
+              stroke={hair.dark}
+              strokeWidth="2.2"
+              strokeLinejoin="round"
+            />
+            {/* Delicate parting line & natural wheat-blonde highlights */}
+            <path d="M89 26 Q88 33 89 39" fill="none" stroke={hair.dark} strokeWidth="1.5" opacity="0.65" />
+            <path d="M62 38 Q75 29 86 32" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.72" />
+            <path d="M94 31 Q107 30 119 39" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.68" />
+            {/* Soft wispy wavy side strands framing both sides of Arina's face */}
+            <path
+              d="M52 54 Q45 68 51 82 Q47 90 54 95"
+              fill="none"
+              stroke={hair.main}
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M51 55 Q46 69 51 82"
+              fill="none"
+              stroke={hair.accent}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+            <path
+              d="M128 54 Q135 68 129 82 Q133 90 126 95"
+              fill="none"
+              stroke={hair.main}
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M129 55 Q134 69 129 82"
+              fill="none"
+              stroke={hair.accent}
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+            {/* Tiny wispy hair strands tucked gently near temples */}
+            <path d="M58 46 Q53 56 56 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
+            <path d="M122 46 Q127 56 124 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
+          </g>
+        ) : (
+          <>
+            <path
+              d="M50 56 Q52 26 90 26 Q128 26 130 56 Q116 42 98 52 Q84 40 72 52 Q58 42 50 56 Z"
+              fill={hair.main}
+              stroke={hair.dark}
+              strokeWidth="2.5"
+            />
+            <path d="M72 34 Q90 29 108 34" fill="none" stroke={hair.accent} strokeWidth="4" strokeLinecap="round" opacity="0.5" />
+          </>
+        )}
 
         {/* Head Accessories */}
         {renderHeadAccessory()}

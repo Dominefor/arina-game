@@ -63,6 +63,16 @@ export const CatalogItemIcon: React.FC<{item: CatalogItem; className?: string}> 
               <polygon points="18,16 46,16 32,32" fill={c1} />
               <circle cx="32" cy="31" r="3.5" fill="#fb7185" />
             </>
+          ) : v === 'arina_classic' ? (
+            <>
+              {/* White short-sleeve tee */}
+              <path d="M18 14 L46 14 L48 31 L16 31 Z" fill="#f8fafc" stroke="#64748b" strokeWidth="1.8" />
+              <line x1="25" y1="22" x2="39" y2="22" stroke="#f472b6" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
+              {/* Loose light-grey wide-leg joggers */}
+              <path d="M18 33 L46 33 L49 52 L34 52 L32 42 L30 52 L15 52 Z" fill="#cfd4dc" stroke="#64748b" strokeWidth="1.8" strokeLinejoin="round" />
+              <line x1="32" y1="34" x2="30" y2="41" stroke="#f8fafc" strokeWidth="1.5" strokeLinecap="round" />
+              <line x1="32" y1="34" x2="34" y2="41" stroke="#f8fafc" strokeWidth="1.5" strokeLinecap="round" />
+            </>
           ) : (
             <>
               <rect x="16" y="16" width="32" height="34" rx="8" fill={c1} stroke={c2} strokeWidth="2" />
@@ -100,7 +110,16 @@ export const CatalogItemIcon: React.FC<{item: CatalogItem; className?: string}> 
               <circle cx="49" cy="34" r="6" fill={c2} />
             </>
           )}
-          <path d="M17 30 Q18 14 32 14 Q46 14 47 30 Q36 22 32 28 Q26 22 17 30 Z" fill={c1} />
+          {v === 'arina_bun' ? (
+            <>
+              <circle cx="32" cy="15" r="6.5" fill={c1} stroke={c2} strokeWidth="1.8" />
+              <path d="M18 30 Q18 16 32 16 Q46 16 46 30 Q40 22 32 23 Q24 22 18 30 Z" fill={c1} stroke={c2} strokeWidth="1.6" />
+              <path d="M18 28 Q14 36 18 44" fill="none" stroke={c1} strokeWidth="2.8" strokeLinecap="round" />
+              <path d="M46 28 Q50 36 46 44" fill="none" stroke={c1} strokeWidth="2.8" strokeLinecap="round" />
+            </>
+          ) : (
+            <path d="M17 30 Q18 14 32 14 Q46 14 47 30 Q36 22 32 28 Q26 22 17 30 Z" fill={c1} />
+          )}
         </g>
       )}
 
@@ -278,6 +297,15 @@ export const CatalogItemIcon: React.FC<{item: CatalogItem; className?: string}> 
             <>
               <path d="M21 29 Q25 25 29 29" fill="none" stroke="#1e1b4b" strokeWidth="2.5" strokeLinecap="round" />
               <path d="M35 29 Q39 25 43 29" fill="none" stroke="#1e1b4b" strokeWidth="2.5" strokeLinecap="round" />
+            </>
+          ) : v === 'arina_smile' ? (
+            <>
+              <circle cx="25" cy="29" r="3.6" fill="#6f4e37" />
+              <circle cx="25" cy="29" r="1.8" fill="#2e1f14" />
+              <circle cx="26.2" cy="27.6" r="1.2" fill="#fff" />
+              <circle cx="39" cy="29" r="3.6" fill="#6f4e37" />
+              <circle cx="39" cy="29" r="1.8" fill="#2e1f14" />
+              <circle cx="40.2" cy="27.6" r="1.2" fill="#fff" />
             </>
           ) : (
             <>

@@ -115,3 +115,158 @@ test('LOGIC_PROBLEMS_BANK contains at least 100 unique multi-step and logic prob
   assert.equal(prob.choices.length, 4);
   assert.ok(prob.choices.includes(prob.correctAnswer));
 });
+
+test('progressive mode unlock ladder unlocks trails by wins/nights and respects parent bypass', async () => {
+  const {getUnlockState, getNewlyUnlockedItems} = await import('./progression');
+  const s1 = getUnlockState({nightsSurvived: 1, stats: {expeditionsWon: 0} as any, unlockAllModes: false});
+  assert.deepEqual(s1.unlockedPresets, ['sunny_warmup']);
+  assert.deepEqual(s1.unlockedOps, ['+', '-']);
+  assert.deepEqual(s1.unlockedFormats, ['classic']);
+  assert.equal(s1.maxTable, 5);
+
+  const s2 = getUnlockState({nightsSurvived: 1, stats: {expeditionsWon: 1} as any, unlockAllModes: false});
+  assert.ok(s2.unlockedPresets.includes('mul_hunt'));
+  assert.equal(s2.maxTable, 5);
+
+  const s5 = getUnlockState({nightsSurvived: 5, stats: {expeditionsWon: 4} as any, unlockAllModes: false});
+  assert.ok(s5.unlockedPresets.includes('div_mystery'));
+  assert.ok(s5.unlockedFormats.includes('missing'));
+  assert.equal(s5.maxTable, 9);
+
+  const s10 = getUnlockState({nightsSurvived: 10, stats: {expeditionsWon: 0} as any, unlockAllModes: false});
+  assert.ok(s10.unlockedPresets.includes('night_deer_boss'));
+  assert.ok(s10.unlockedFormats.includes('logic-life'));
+
+  const bypassed = getUnlockState({nightsSurvived: 1, stats: {expeditionsWon: 0} as any, unlockAllModes: true});
+  assert.equal(bypassed.unlockedPresets.length, 6);
+  assert.equal(bypassed.maxTable, 9);
+
+  const freshUnlocks = getNewlyUnlockedItems({
+    nightsSurvived: 2,
+    stats: {expeditionsWon: 1} as any,
+    announcedUnlocks: ['sunny_warmup'],
+  });
+  assert.ok(freshUnlocks.some((u) => u.id === 'mul_hunt'));
+});
+
+test('smart 50/30/20 mix blends unlocked formats while strict warmup stays classic +/-', () => {
+  const warmupConfig: ExpeditionConfig = {
+    presetId: 'sunny_warmup',
+    title: 'Солнечная разминка',
+    operations: ['+', '-'],
+    tables: [2, 3, 4, 5],
+    addSubRange: 100,
+    formats: ['classic'],
+    answerMode: 'crystals',
+    tempo: 'cozy',
+    waveCount: 8,
+  };
+  for (let i = 0; i < 20; i++) {
+    const p = generateProblem(warmupConfig, {}, [], () => ((i * 37) % 100) / 100, {
+      unlockedOps: ['+', '-', '×', '÷'],
+      unlockedFormats: ['classic', 'missing', 'find-operator', 'true-false'],
+      isStrictWarmup: true,
+      maxTable: 5,
+    });
+    assert.equal(p.format, 'classic');
+    assert.ok(p.operation === '+' || p.operation === '-');
+  }
+
+  // When smart mix is active and bucketRoll lands in [0.5, 0.8), unlocked ops/formats are mixed in
+  let seenUnlockedFormat = false;
+  for (let i = 0; i < 40; i++) {
+    const p = generateProblem(warmupConfig, {}, [], () => 0.65, {
+      unlockedOps: ['+', '-', '×', '÷'],
+      unlockedFormats: ['classic', 'missing', 'find-operator', 'true-false'],
+      isStrictWarmup: false,
+      maxTable: 9,
+    });
+    if (p.format !== 'classic') seenUnlockedFormat = true;
+  }
+  assert.equal(seenUnlockedFormat, true);
+});
+
+test('all 13 story boss milestones match required IDs and avoid immediate repeats in bands', async () => {
+  const {BOSS_MONSTERS, pickBossForNight} = await import('./content/biomesAndMonsters');
+  const expected: Record<number, string> = {
+    1: 'b01',
+    5: 'b02',
+    10: 'b03',
+    15: 'b08',
+    20: 'b04',
+    25: 'b05',
+    30: 'b06',
+    40: 'b07',
+    50: 'b09',
+    60: 'b10',
+    75: 'b14',
+    85: 'b15',
+    99: 'b40',
+  };
+  for (const [nightStr, expectedId] of Object.entries(expected)) {
+    const boss = pickBossForNight(Number(nightStr), 'mul_hunt');
+    assert.equal(boss.id, expectedId, `Night ${nightStr} expected ${expectedId}, got ${boss.id}`);
+  }
+  assert.equal(BOSS_MONSTERS.length, 40);
+
+  // Repeat avoidance in night 2..4 band
+  const avoided = pickBossForNight(2, 'mul_hunt', ['b22', 'b13', 'b02']);
+  assert.ok(!['b22', 'b13', 'b02'].includes(avoided.id));
+});
+
+test('smart mix 50/30/20 blends ~30% unlocked ops/formats and custom runs keep chosen tables > 5', () => {
+  const mulPreset: ExpeditionConfig = {
+    presetId: 'mul_hunt',
+    title: 'Охота на умножение',
+    operations: ['×'],
+    tables: [2, 3, 4, 5, 6, 7, 8, 9],
+    addSubRange: 100,
+    formats: ['classic'],
+    answerMode: 'crystals',
+    tempo: 'crit-bonus',
+    waveCount: 12,
+  };
+  let seed = 1234567;
+  const rng = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  let nonPresetCount = 0;
+  const N = 1000;
+  for (let i = 0; i < N; i++) {
+    const p = generateProblem(mulPreset, {}, [], rng, {
+      unlockedOps: ['+', '-', '×', '÷'],
+      unlockedFormats: ['classic', 'missing', 'find-operator', 'true-false'],
+      isStrictWarmup: false,
+      isCustom: false,
+      maxTable: 9,
+    });
+    if (p.operation !== '×' || p.format !== 'classic') {
+      nonPresetCount++;
+    }
+  }
+  const ratio = nonPresetCount / N;
+  // Bucket 'unlocked' is 30%; within it 15/16 of (op, format) pairs differ from ('×', 'classic') => ~28.1%
+  assert.ok(ratio >= 0.22 && ratio <= 0.36, `Expected ~0.28 mixed ratio, got ${ratio}`);
+
+  // Custom run with tables [7, 8] stays on [7, 8] even when maxTable is 5
+  const customRun: ExpeditionConfig = {
+    title: 'Свой заход',
+    operations: ['×'],
+    tables: [7, 8],
+    addSubRange: 100,
+    formats: ['classic'],
+    answerMode: 'crystals',
+    tempo: 'cozy',
+    waveCount: 8,
+  };
+  for (let i = 0; i < 30; i++) {
+    const p = generateProblem(customRun, {}, [], rng, {
+      unlockedOps: ['+', '-'],
+      unlockedFormats: ['classic'],
+      isCustom: true,
+      maxTable: 5,
+    });
+    assert.ok(p.tableNumber === 7 || p.tableNumber === 8, `Got unexpected table ${p.tableNumber}`);
+  }
+});

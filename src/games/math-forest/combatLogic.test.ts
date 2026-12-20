@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PET_SHORT_BADGE,
+  WEAPON_SHORT_BADGE,
+  advanceBossDefenseZone,
+  applyCarryoverToNextMonster,
+  calculatePlayerAttack,
+  computeOverkillCarryover,
+  getCritWindowMs,
+  getEnemyEnterAnimKind,
+  getEnemyExitAnimKind,
+  getInitialArmorPips,
+  getInitialShadowVeil,
+  getMonsterStatusMeta,
+  getPetShortLabel,
+  getWeaponShortLabel,
+} from './combatLogic';
+import {WARDROBE_CATALOG} from '../../data/wardrobeCatalog';
+import {BOSS_MONSTERS, REGULAR_MONSTERS} from './content/biomesAndMonsters';
+import {generateProblem} from './mathEngine';
+import type {ExpeditionConfig} from '../../types/game';
+
+const FORBIDDEN_ADJECTIVE_LABELS = new Set([
+  'Маленький',
+  'Добрый',
+  'Сахарный',
+  'Шоколадный',
+  'Сиреневый',
+  'Волшебная',
+  'Мятный',
+  'Голубая',
+  'Кубический',
+  'Бамбуковая',
+  'Серебряный',
+  'Красная',
+  'Белый',
+  'Полярная',
+  'Розовый',
+  'Звёздный',
+  'Космический',
+  'Лавандовый',
+  'Малыш',
+  'Голубой',
+  'Рубиновый',
+  'Кристальный',
+  'Птенец',
+]);
+
+test('getPetShortLabel returns concrete animal nouns for all 35 pets (never bare adjectives)', () => {
+  const pets = WARDROBE_CATALOG.filter((i) => i.category === 'pet');
+  assert.equal(pets.length, 35);
+  assert.equal(getPetShortLabel('Маленький Оленёнок', 'pet_fawn'), 'Оленёнок');
+  assert.equal(getPetShortLabel('Лисичка-огонёк'), 'Лисичка');
+  assert.equal(getPetShortLabel('Дзен-Капибара'), 'Капибара');
+  for (const pet of pets) {
+    const short = getPetShortLabel(pet.name, pet.id);
+    assert.ok(short.length >= 2, `Too short label for ${pet.id}: "${short}"`);
+    assert.ok(
+      !FORBIDDEN_ADJECTIVE_LABELS.has(short),
+      `Pet ${pet.id} ("${pet.name}") returned adjective "${short}"`
+    );
+  }
+});
+
+test('getWeaponShortLabel returns crisp short weapon nouns for all 20 weapons', () => {
+  const weapons = WARDROBE_CATALOG.filter((i) => i.category === 'weapon');
+  assert.equal(weapons.length, 20);
+  for (const w of weapons) {
+    const short = getWeaponShortLabel(w.name, w.id);
+    assert.ok(short.length >= 3, `Too short weapon label for ${w.id}: "${short}"`);
+  }
+  assert.equal(Object.keys(PET_SHORT_BADGE).length, 8);
+  assert.equal(Object.keys(WEAPON_SHORT_BADGE).length, 4);
+});
+
+test('calculatePlayerAttack computes round numbers, armor pierce, frost bonus, and carryover', () => {
+  // Normal hit: 30
+  const norm = calculatePlayerAttack({
+    isCrit: false,
+    isSuper: false,
+    isBoss: false,
+    weaponEffect: 'wand',
+    petEffect: 'shield',
+    streak: 1,
+    statusGroup: 'prize',
+    enemyArmorPips: 0,
+    enemyCurrentHp: 30,
+  });
+  assert.equal(norm.damage, 30);
+  assert.equal(norm.carryoverDamage, 0);
+
+  // Crit + diamond sword + crit pet: 45 + 10 + 10 = 65; vs 30 HP => 35 overkill => 17 carryover
+  const critSword = calculatePlayerAttack({
+    isCrit: true,
+    isSuper: false,
+    isBoss: false,
+    weaponEffect: 'diamond_sword',
+    petEffect: 'crit',
+    streak: 2,
+    statusGroup: 'swift',
+    enemyArmorPips: 0,
+    enemyCurrentHp: 30,
+  });
+  assert.equal(critSword.damage, 65);
+  assert.equal(critSword.overkillRaw, 35);
+  assert.equal(critSword.carryoverDamage, 17);
+
+  // Armored monster: normal hit halved (30 -> 15) & breaks armor; pickaxe pierces & gets +20
+  const vsArmorNormal = calculatePlayerAttack({
+    isCrit: false,
+    isSuper: false,
+    isBoss: false,
+    weaponEffect: 'wand',
+    petEffect: 'shield',
+    streak: 1,
+    statusGroup: 'armored',
+    enemyArmorPips: 1,
+    enemyCurrentHp: 55,
+  });
+  assert.equal(vsArmorNormal.damage, 15);
+  assert.equal(vsArmorNormal.armorBroken, true);
+  assert.equal(vsArmorNormal.armorPierced, false);
+
+  const vsArmorPickaxe = calculatePlayerAttack({
+    isCrit: false,
+    isSuper: false,
+    isBoss: false,
+    weaponEffect: 'pickaxe',
+    petEffect: 'shield',
+    streak: 1,
+    statusGroup: 'armored',
+    enemyArmorPips: 1,
+    enemyCurrentHp: 55,
+  });
+  assert.equal(vsArmorPickaxe.damage, 50);
+  assert.equal(vsArmorPickaxe.armorBroken, true);
+  assert.equal(vsArmorPickaxe.armorPierced, true);
+
+  // Super-Strike: 60 regular, 75 boss, +25% vs frost
+  const superBossFrost = calculatePlayerAttack({
+    isCrit: false,
+    isSuper: true,
+    isBoss: true,
+    weaponEffect: 'wand',
+    petEffect: 'dragon',
+    streak: 4,
+    statusGroup: 'frost',
+    enemyArmorPips: 1,
+    enemyCurrentHp: 180,
+  });
+  assert.equal(superBossFrost.damage, 106); // Math.round((75 + 10) * 1.25)
+  assert.equal(superBossFrost.frostBonusApplied, true);
+  assert.equal(superBossFrost.armorPierced, true);
+});
+
+test('computeOverkillCarryover caps at 30 and applyCarryoverToNextMonster keeps at least 5 HP', () => {
+  assert.equal(computeOverkillCarryover(0), 0);
+  assert.equal(computeOverkillCarryover(21), 10);
+  assert.equal(computeOverkillCarryover(90), 30);
+  assert.equal(applyCarryoverToNextMonster(30, 15), 15);
+  assert.equal(applyCarryoverToNextMonster(30, 30), 5);
+});
+
+test('status helpers, crit window, boss zones, and entrance/exit animations behave consistently', () => {
+  assert.equal(getCritWindowMs('wand', 'prize'), 4200);
+  assert.equal(getCritWindowMs('diamond_sword', 'prize'), 5200);
+  assert.equal(getCritWindowMs('wand', 'swift'), 3300);
+
+  assert.equal(getInitialArmorPips('armored'), 1);
+  assert.equal(getInitialArmorPips('frost'), 0);
+  assert.equal(getInitialShadowVeil('shadow'), true);
+  assert.equal(getInitialShadowVeil('prize'), false);
+
+  assert.equal(getMonsterStatusMeta('armored').id, 'armored');
+  assert.equal(getMonsterStatusMeta('crystal').id, 'prize');
+  assert.equal(getMonsterStatusMeta('shadow_veil').id, 'shadow');
+
+  assert.equal(advanceBossDefenseZone(1, 'hit'), 2);
+  assert.equal(advanceBossDefenseZone(2, 'hit'), 2);
+  assert.equal(advanceBossDefenseZone(1, 'miss'), 0);
+  assert.equal(advanceBossDefenseZone(0, 'miss'), 0);
+  assert.equal(advanceBossDefenseZone(0, 'super'), 2);
+
+  assert.equal(getEnemyExitAnimKind('slime'), 'slime');
+  assert.equal(getEnemyExitAnimKind('golem'), 'shatter');
+  assert.equal(getEnemyExitAnimKind('ghost'), 'spirit');
+  assert.equal(getEnemyExitAnimKind('wolf'), 'hop');
+
+  assert.equal(getEnemyEnterAnimKind('slime'), 'drop');
+  assert.equal(getEnemyEnterAnimKind('ghost'), 'portal');
+  assert.equal(getEnemyEnterAnimKind('owl'), 'fly');
+  assert.equal(getEnemyEnterAnimKind('wolf'), 'bush');
+});
+
+test('rebalanced monster roster has ~55% 30-HP regulars and 150-220 HP bosses', () => {
+  assert.equal(REGULAR_MONSTERS.length, 130);
+  assert.equal(BOSS_MONSTERS.length, 40);
+
+  const count30 = REGULAR_MONSTERS.filter((m) => m.baseHp === 30).length;
+  const countHeavy = REGULAR_MONSTERS.filter((m) => m.baseHp === 55 || m.baseHp === 60).length;
+  assert.equal(count30 + countHeavy, REGULAR_MONSTERS.length);
+  const ratio30 = count30 / REGULAR_MONSTERS.length;
+  assert.ok(ratio30 >= 0.5 && ratio30 <= 0.62, `Expected ~55% 30-HP monsters, got ${ratio30}`);
+
+  for (const boss of BOSS_MONSTERS) {
+    assert.ok(
+      boss.baseHp >= 150 && boss.baseHp <= 220,
+      `Boss ${boss.id} HP ${boss.baseHp} out of 150..220 band`
+    );
+  }
+});
+
+test('generateProblem favors attention formats when preferAttentionChance is 1 (Trickster trait)', () => {
+  const cfg: ExpeditionConfig = {
+    title: 'Mix',
+    operations: ['+', '-', '×'],
+    tables: [2, 3, 4, 5],
+    addSubRange: 100,
+    formats: ['classic', 'missing', 'find-operator', 'true-false'],
+    answerMode: 'crystals',
+    tempo: 'cozy',
+    waveCount: 8,
+  };
+  let attentionCount = 0;
+  for (let i = 0; i < 30; i++) {
+    const p = generateProblem(cfg, {}, [], () => ((i * 19) % 100) / 100, {
+      unlockedOps: ['+', '-', '×'],
+      unlockedFormats: ['classic', 'missing', 'find-operator', 'true-false'],
+      isCustom: true,
+      maxTable: 9,
+      preferAttentionChance: 1,
+    });
+    if (p.format === 'find-operator' || p.format === 'true-false' || p.format === 'missing') {
+      attentionCount++;
+    }
+  }
+  assert.equal(attentionCount, 30);
+});

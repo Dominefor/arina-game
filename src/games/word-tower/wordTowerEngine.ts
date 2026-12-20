@@ -1,0 +1,497 @@
+import type {WordTowerMechanic, WordTowerState} from '../../types/game';
+import {
+  TOWER_DECOR_CATALOG,
+  type TowerDecorItem,
+  getDecorUnlockedByFloor,
+} from './content/decorCatalog';
+import {WORD_BANK_BY_MECHANIC, type WordTowerTask} from './content/wordBank';
+
+export interface MechanicDescriptor {
+  id: WordTowerMechanic;
+  title: string;
+  shortTitle: string;
+  description: string;
+  unlockFloor: number;
+  emoji: string;
+  accent: string;
+}
+
+export const WORD_TOWER_MECHANICS: MechanicDescriptor[] = [
+  {
+    id: 'missing-letter',
+    title: 'Буква-Ключ',
+    shortTitle: 'Буква',
+    description: 'Вставь пропущенную букву по правилу орфографии',
+    unlockFloor: 1,
+    emoji: '🔑',
+    accent: '#f59e0b',
+  },
+  {
+    id: 'find-error',
+    title: 'Сыщик Ошибок',
+    shortTitle: 'Сыщик',
+    description: 'Найди слово с опечаткой среди трёх похожих карточек',
+    unlockFloor: 3,
+    emoji: '🔍',
+    accent: '#f472b6',
+  },
+  {
+    id: 'build-word',
+    title: 'Собери Слово',
+    shortTitle: 'Слоги',
+    description: 'Сложи целое слово из рассыпанных слогов по подсказке',
+    unlockFloor: 6,
+    emoji: '🧩',
+    accent: '#a78bfa',
+  },
+  {
+    id: 'match-pairs',
+    title: 'Пары-Магниты',
+    shortTitle: 'Пары',
+    description: 'Соедини синонимы и антонимы по смыслу',
+    unlockFloor: 10,
+    emoji: '🧲',
+    accent: '#38bdf8',
+  },
+  {
+    id: 'stress-accent',
+    title: 'Звонкое Ударение',
+    shortTitle: 'Ударение',
+    description: 'Выбери, на какой слог правильно падает ударение',
+    unlockFloor: 15,
+    emoji: '🔔',
+    accent: '#34d399',
+  },
+];
+
+export const NORMAL_FLOOR_BRICKS = 5;
+export const WIND_GUST_FLOOR_STREAK = 4;
+
+export const REWARD_BRICK_CLEAN = 2;
+export const REWARD_BRICK_FIXED = 1;
+export const REWARD_FLOOR_DIAMONDS = 15;
+export const REWARD_FLOOR_WOOD = 1;
+export const REWARD_WIND_FLOOR_DIAMONDS = 25;
+export const REWARD_WIND_FLOOR_WOOD = 2;
+
+export function createInitialWordTowerState(): WordTowerState {
+  const starterDecor = getDecorUnlockedByFloor(0);
+  return {
+    visited: false,
+    floor: 1,
+    highestFloor: 0,
+    decorUnlocked: starterDecor,
+    decorEnabled: [...starterDecor],
+    bestCombo: 0,
+    completedWordsCount: 0,
+    totalAttempts: 0,
+    correctFirstTry: 0,
+    recentTaskIds: [],
+    topicStats: {},
+    mechanicStats: {
+      'missing-letter': {attempts: 0, correct: 0},
+      'find-error': {attempts: 0, correct: 0},
+      'build-word': {attempts: 0, correct: 0},
+      'match-pairs': {attempts: 0, correct: 0},
+      'stress-accent': {attempts: 0, correct: 0},
+    },
+    unlockAllMechanics: false,
+    announcedMechanics: ['missing-letter'],
+    wordTowerIntroSeen: false,
+  };
+}
+
+export function normalizeWordTowerState(raw?: Partial<WordTowerState>): WordTowerState {
+  const base = createInitialWordTowerState();
+  if (!raw || typeof raw !== 'object') return base;
+  const highestFloor = Math.max(0, Number(raw.highestFloor ?? 0) || 0);
+  const autoDecor = getDecorUnlockedByFloor(highestFloor);
+  const decorUnlocked = Array.from(
+    new Set([...autoDecor, ...(Array.isArray(raw.decorUnlocked) ? raw.decorUnlocked : [])])
+  );
+  const validEnabled = Array.isArray(raw.decorEnabled)
+    ? raw.decorEnabled.filter((id) => decorUnlocked.includes(id))
+    : [...decorUnlocked];
+  return {
+    visited: Boolean(raw.visited),
+    floor: Math.max(1, Number(raw.floor ?? highestFloor + 1) || 1),
+    highestFloor,
+    decorUnlocked,
+    decorEnabled: validEnabled,
+    bestCombo: Math.max(0, Number(raw.bestCombo ?? 0) || 0),
+    completedWordsCount: Math.max(0, Number(raw.completedWordsCount ?? 0) || 0),
+    totalAttempts: Math.max(0, Number(raw.totalAttempts ?? 0) || 0),
+    correctFirstTry: Math.max(0, Number(raw.correctFirstTry ?? 0) || 0),
+    recentTaskIds: Array.isArray(raw.recentTaskIds) ? raw.recentTaskIds.slice(0, 60) : [],
+    topicStats: raw.topicStats && typeof raw.topicStats === 'object' ? {...raw.topicStats} : {},
+    mechanicStats: {
+      ...base.mechanicStats,
+      ...(raw.mechanicStats && typeof raw.mechanicStats === 'object' ? raw.mechanicStats : {}),
+    },
+    unlockAllMechanics: Boolean(raw.unlockAllMechanics),
+    announcedMechanics: Array.isArray(raw.announcedMechanics)
+      ? Array.from(new Set(['missing-letter' as WordTowerMechanic, ...raw.announcedMechanics]))
+      : ['missing-letter'],
+    wordTowerIntroSeen: Boolean(raw.wordTowerIntroSeen),
+  };
+}
+
+export function isWindGustFloor(floor: number): boolean {
+  return floor > 0 && floor % 5 === 0;
+}
+
+export function getFloorTargetBricks(floor: number): number {
+  return isWindGustFloor(floor) ? WIND_GUST_FLOOR_STREAK : NORMAL_FLOOR_BRICKS;
+}
+
+export function getUnlockedMechanics(wt: Pick<WordTowerState, 'floor' | 'unlockAllMechanics'>): WordTowerMechanic[] {
+  if (wt.unlockAllMechanics) {
+    return WORD_TOWER_MECHANICS.map((m) => m.id);
+  }
+  return WORD_TOWER_MECHANICS.filter((m) => wt.floor >= m.unlockFloor).map((m) => m.id);
+}
+
+export function getMechanicDescriptor(id: WordTowerMechanic): MechanicDescriptor {
+  return WORD_TOWER_MECHANICS.find((m) => m.id === id) ?? WORD_TOWER_MECHANICS[0];
+}
+
+export function getBrickRewardDiamonds(hadMistake: boolean): number {
+  return hadMistake ? REWARD_BRICK_FIXED : REWARD_BRICK_CLEAN;
+}
+
+export function getFloorCompletionReward(floor: number): {
+  diamonds: number;
+  wood: number;
+  isWindGust: boolean;
+} {
+  const wind = isWindGustFloor(floor);
+  return {
+    diamonds: wind ? REWARD_WIND_FLOOR_DIAMONDS : REWARD_FLOOR_DIAMONDS,
+    wood: wind ? REWARD_WIND_FLOOR_WOOD : REWARD_FLOOR_WOOD,
+    isWindGust: wind,
+  };
+}
+
+export function getNewlyUnlockedDecor(
+  prevHighestFloor: number,
+  nextHighestFloor: number,
+  existingUnlocked: string[]
+): TowerDecorItem[] {
+  return TOWER_DECOR_CATALOG.filter(
+    (item) =>
+      item.unlockFloor > prevHighestFloor &&
+      item.unlockFloor <= nextHighestFloor &&
+      !existingUnlocked.includes(item.id)
+  );
+}
+
+export function getNextDecorTarget(
+  highestCompletedFloor: number,
+  decorUnlocked: string[] = []
+): TowerDecorItem | null {
+  const upcoming = TOWER_DECOR_CATALOG.find(
+    (item) => item.unlockFloor > highestCompletedFloor && !decorUnlocked.includes(item.id)
+  );
+  return upcoming ?? null;
+}
+
+export function getWordTowerAccuracy(wt: WordTowerState): number | null {
+  if (wt.totalAttempts <= 0) return null;
+  return Math.round((wt.correctFirstTry / wt.totalAttempts) * 100);
+}
+
+export function getTopicBreakdown(
+  wt: WordTowerState
+): {strongest: Array<{topic: string; pct: number; attempts: number}>; tricky: Array<{topic: string; pct: number; attempts: number}>} {
+  const entries = Object.entries(wt.topicStats)
+    .filter(([, st]) => st.attempts > 0)
+    .map(([topic, st]) => ({
+      topic,
+      pct: Math.round((st.correct / st.attempts) * 100),
+      attempts: st.attempts,
+    }));
+  const sortedAsc = [...entries].sort((a, b) => a.pct - b.pct || b.attempts - a.attempts);
+  const sortedDesc = [...entries].sort((a, b) => b.pct - a.pct || b.attempts - a.attempts);
+  return {
+    tricky: sortedAsc.filter((e) => e.pct < 80).slice(0, 3),
+    strongest: sortedDesc.filter((e) => e.pct >= 80).slice(0, 3),
+  };
+}
+
+export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Generates tasks for a floor (5 for normal floors, 4 for Wind Gust floors)
+ * or for a dedicated single-mechanic training session.
+ * Strongly avoids tasks present in recentTaskIds.
+ */
+export function buildFloorTasks(
+  wt: WordTowerState,
+  options?: {
+    focusMechanic?: WordTowerMechanic | 'mix';
+    floorOverride?: number;
+    countOverride?: number;
+    rng?: () => number;
+  }
+): WordTowerTask[] {
+  const rng = options?.rng ?? Math.random;
+  const floor = options?.floorOverride ?? wt.floor;
+  const count = options?.countOverride ?? getFloorTargetBricks(floor);
+  const unlocked = getUnlockedMechanics(wt);
+  const focus = options?.focusMechanic ?? 'mix';
+
+  const mechanicSequence: WordTowerMechanic[] = [];
+  if (focus !== 'mix' && unlocked.includes(focus)) {
+    for (let i = 0; i < count; i++) mechanicSequence.push(focus);
+  } else {
+    // Ensure newest unlocked mechanic appears at least once on its unlock floor!
+    const newlyAvailable = WORD_TOWER_MECHANICS.find((m) => m.unlockFloor === floor && unlocked.includes(m.id));
+    if (newlyAvailable && floor > 1) {
+      mechanicSequence.push(newlyAvailable.id);
+    }
+    const pool = unlocked.length > 0 ? unlocked : (['missing-letter'] as WordTowerMechanic[]);
+    while (mechanicSequence.length < count) {
+      // Weight slightly toward missing-letter & newer mechanics for balanced variety
+      const pick = pool[Math.floor(rng() * pool.length)];
+      mechanicSequence.push(pick);
+    }
+    // Shuffle order so newest mechanic isn't always first brick
+    const shuffledSeq = shuffleArray(mechanicSequence, rng);
+    mechanicSequence.splice(0, mechanicSequence.length, ...shuffledSeq);
+  }
+
+  const recentSet = new Set(wt.recentTaskIds);
+  const chosenIds = new Set<string>();
+  const tasks: WordTowerTask[] = [];
+
+  for (const mech of mechanicSequence) {
+    const bank = WORD_BANK_BY_MECHANIC[mech];
+    const fresh = bank.filter((t) => !recentSet.has(t.id) && !chosenIds.has(t.id));
+    const fallback = bank.filter((t) => !chosenIds.has(t.id));
+    const pool = fresh.length > 0 ? fresh : fallback.length > 0 ? fallback : bank;
+    const picked = pool[Math.floor(rng() * pool.length)];
+    chosenIds.add(picked.id);
+    tasks.push(picked);
+  }
+
+  return tasks;
+}
+
+export function getNewlyUnlockedMechanics(wt: WordTowerState): MechanicDescriptor[] {
+  if (wt.unlockAllMechanics) return [];
+  const announced = new Set(wt.announcedMechanics ?? ['missing-letter']);
+  return WORD_TOWER_MECHANICS.filter((m) => wt.floor >= m.unlockFloor && !announced.has(m.id));
+}
+
+export function toggleDecorItem(wt: WordTowerState, decorId: string): WordTowerState {
+  if (!wt.decorUnlocked.includes(decorId)) return wt;
+  const enabled = wt.decorEnabled.includes(decorId)
+    ? wt.decorEnabled.filter((id) => id !== decorId)
+    : [...wt.decorEnabled, decorId];
+  return {
+    ...wt,
+    decorEnabled: enabled,
+  };
+}
+
+export type SkyBiomeId = 'sunset' | 'lilac' | 'starry' | 'aurora' | 'cosmos';
+
+export interface SkyBiomeConfig {
+  id: SkyBiomeId;
+  label: string;
+  gradient: string;
+  cloudColor: string;
+  starsOpacity: number;
+  showPines: boolean;
+  showMoon: boolean;
+  showAurora: boolean;
+  showPlanets: boolean;
+  hillFar: string;
+  hillNear: string;
+}
+
+export function getSkyBiomeForFloor(floor: number): SkyBiomeConfig {
+  const f = Math.max(1, floor);
+  if (f <= 4) {
+    return {
+      id: 'sunset',
+      label: 'Медовый закат',
+      gradient: 'linear-gradient(180deg, #321b54 0%, #6b346c 42%, #c96f6b 76%, #f4b26a 100%)',
+      cloudColor: 'rgba(255, 237, 213, 0.34)',
+      starsOpacity: 0.45,
+      showPines: true,
+      showMoon: true,
+      showAurora: false,
+      showPlanets: false,
+      hillFar: '#4c265c',
+      hillNear: '#271738',
+    };
+  }
+  if (f <= 9) {
+    return {
+      id: 'lilac',
+      label: 'Сиреневые облака',
+      gradient: 'linear-gradient(180deg, #2b1d5e 0%, #5b3a8e 48%, #a66fb5 82%, #e6b8d8 100%)',
+      cloudColor: 'rgba(243, 232, 255, 0.42)',
+      starsOpacity: 0.65,
+      showPines: false,
+      showMoon: true,
+      showAurora: false,
+      showPlanets: false,
+      hillFar: '#432c75',
+      hillNear: '#28194a',
+    };
+  }
+  if (f <= 19) {
+    return {
+      id: 'starry',
+      label: 'Звёздная ночь',
+      gradient: 'linear-gradient(180deg, #0d1236 0%, #1d2260 52%, #372d78 88%, #4c3b8a 100%)',
+      cloudColor: 'rgba(199, 210, 254, 0.2)',
+      starsOpacity: 1,
+      showPines: false,
+      showMoon: true,
+      showAurora: false,
+      showPlanets: false,
+      hillFar: '#1e1b4b',
+      hillNear: '#131032',
+    };
+  }
+  if (f <= 34) {
+    return {
+      id: 'aurora',
+      label: 'Полярное сияние',
+      gradient: 'linear-gradient(180deg, #07192b 0%, #113a4d 45%, #1d5762 78%, #2e2f6e 100%)',
+      cloudColor: 'rgba(167, 243, 208, 0.16)',
+      starsOpacity: 0.95,
+      showPines: false,
+      showMoon: true,
+      showAurora: true,
+      showPlanets: false,
+      hillFar: '#0f2f45',
+      hillNear: '#0b1e30',
+    };
+  }
+  return {
+    id: 'cosmos',
+    label: 'Сказочный космос',
+    gradient: 'linear-gradient(180deg, #050516 0%, #120d36 48%, #2b1457 86%, #451e6e 100%)',
+    cloudColor: 'rgba(216, 180, 254, 0.16)',
+    starsOpacity: 1,
+    showPines: false,
+    showMoon: false,
+    showAurora: true,
+    showPlanets: true,
+    hillFar: '#1b1140',
+    hillNear: '#0e0824',
+  };
+}
+
+export interface TowerFloorPalette {
+  wallTop: string;
+  wallBottom: string;
+  brickAlt: string;
+  trim: string;
+  stroke: string;
+  roofMain: string;
+  roofShade: string;
+  balcony: string;
+  flowerColor: string;
+  hasIvy: boolean;
+}
+
+const FLOOR_PALETTES: TowerFloorPalette[] = [
+  {
+    wallTop: '#f6d5b0',
+    wallBottom: '#db9e6e',
+    brickAlt: '#cf8c5c',
+    trim: '#fde68a',
+    stroke: '#5b3319',
+    roofMain: '#6d28d9',
+    roofShade: '#4c1d95',
+    balcony: '#92400e',
+    flowerColor: '#fb7185',
+    hasIvy: true,
+  },
+  {
+    wallTop: '#f0dfbe',
+    wallBottom: '#cfb082',
+    brickAlt: '#be9a6b',
+    trim: '#fed7aa',
+    stroke: '#593d20',
+    roofMain: '#7c2d6e',
+    roofShade: '#581c4f',
+    balcony: '#78350f',
+    flowerColor: '#facc15',
+    hasIvy: false,
+  },
+  {
+    wallTop: '#e7d7f4',
+    wallBottom: '#bfa1d8',
+    brickAlt: '#aa89c6',
+    trim: '#fef08a',
+    stroke: '#43255f',
+    roofMain: '#1e3a8a',
+    roofShade: '#172554',
+    balcony: '#5b21b6',
+    flowerColor: '#f9a8d4',
+    hasIvy: true,
+  },
+  {
+    wallTop: '#d7ebe2',
+    wallBottom: '#9fc5b6',
+    brickAlt: '#87b0a0',
+    trim: '#fef3c7',
+    stroke: '#1e463a',
+    roofMain: '#9a3412',
+    roofShade: '#7c2d12',
+    balcony: '#065f46',
+    flowerColor: '#c4b5fd',
+    hasIvy: true,
+  },
+  {
+    wallTop: '#fae0cb',
+    wallBottom: '#e0a988',
+    brickAlt: '#cf9370',
+    trim: '#fef08a',
+    stroke: '#5c2d1f',
+    roofMain: '#4338ca',
+    roofShade: '#312e81',
+    balcony: '#7c2d12',
+    flowerColor: '#67e8f9',
+    hasIvy: false,
+  },
+];
+
+export function getFloorPalette(floorNumber: number): TowerFloorPalette {
+  const idx = Math.abs(Math.max(1, floorNumber) - 1) % FLOOR_PALETTES.length;
+  return FLOOR_PALETTES[idx];
+}
+
+export interface RuleTextSegment {
+  text: string;
+  highlight: boolean;
+}
+
+/**
+ * Splits a rule string into normal and highlighted segments,
+ * emphasizing words with uppercase stressed/check letters (e.g., "пОле", "пОляна").
+ */
+export function splitRuleHighlights(rule: string): RuleTextSegment[] {
+  const tokens = rule.split(/(\s+)/);
+  return tokens.map((tok) => {
+    const clean = tok.replace(/[.,!?:;«»"'()—–-]/g, '');
+    const hasInnerUpper = clean.length >= 2 && /[А-ЯЁ]/.test(clean.slice(1));
+    return {
+      text: tok,
+      highlight: hasInnerUpper,
+    };
+  });
+}

@@ -148,8 +148,10 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
                     ? 'Забрано ✓'
                     : canClaim
                     ? 'Забрать!'
+                    : entry.bonusLuckyKey
+                    ? 'Ключ удачи!'
                     : entry.bonusItemId
-                    ? 'Дракончик!'
+                    ? 'Подарок!'
                     : entry.label}
                 </span>
               </button>

@@ -82,7 +82,7 @@ export const PWAInstallBanner: React.FC = () => {
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
           <span className="truncate font-semibold">
-            Добавь игру на экран «Домой» для полного экрана и напоминалок
+            Добавь на экран «Домой»
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">

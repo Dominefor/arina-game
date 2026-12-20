@@ -171,11 +171,41 @@ function makeProblemId(rng: () => number): string {
   return `q_${Math.floor(rng() * 1e9).toString(36)}`;
 }
 
+export interface SmartMixContext {
+  unlockedOps: MathOperation[];
+  unlockedFormats: QuestionFormat[];
+  isStrictWarmup?: boolean;
+  isCustom?: boolean;
+  maxTable?: 5 | 9;
+  preferAttentionChance?: number;
+}
+
+function getWeakFactors(
+  factStats: Record<string, FactStat>,
+  allowedTables: number[]
+): Array<{a: number; b: number}> {
+  const weak: Array<{a: number; b: number; acc: number}> = [];
+  for (const a of allowedTables) {
+    for (let b = 2; b <= 9; b++) {
+      const s = factStats[`${a}x${b}`];
+      if (s && s.attempts > 0) {
+        const acc = s.correct / s.attempts;
+        if (acc < 0.85) {
+          weak.push({a, b, acc});
+        }
+      }
+    }
+  }
+  weak.sort((x, y) => x.acc - y.acc);
+  return weak.slice(0, 8).map(({a, b}) => ({a, b}));
+}
+
 export function generateProblem(
   config: ExpeditionConfig,
   factStats: Record<string, FactStat>,
   contentPacks: ContentPack[],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  mixContext?: SmartMixContext
 ): MathProblem {
   // Check if custom content pack is selected
   if (config.contentPackId) {
@@ -199,7 +229,7 @@ export function generateProblem(
             isWordProblem: picked.isWordProblem,
             correctAnswer: picked.answer,
             choices,
-            inputKind: isNumeric ? 'number' : 'number',
+            inputKind: 'number',
             hintTitle: 'Подсказка из набора',
             hintExplanation: `Внимательно перечитай условие: правильный ответ — ${picked.answer}.`,
           };
@@ -217,12 +247,52 @@ export function generateProblem(
     }
   }
 
-  const ops = config.operations.length > 0 ? config.operations : (['×'] as MathOperation[]);
-  const formats = config.formats.length > 0 ? config.formats : (['classic'] as QuestionFormat[]);
-  const tables = config.tables.length > 0 ? config.tables : [2, 3, 4, 5, 6, 7, 8, 9];
+  const baseOps = config.operations.length > 0 ? config.operations : (['×'] as MathOperation[]);
+  const baseFormats = config.formats.length > 0 ? config.formats : (['classic'] as QuestionFormat[]);
+  const maxTbl = mixContext?.isCustom ? 9 : mixContext?.maxTable ?? 9;
+  const clampedConfigTables = (config.tables.length > 0 ? config.tables : [2, 3, 4, 5, 6, 7, 8, 9]).filter(
+    (t) => t <= maxTbl
+  );
+  const tables = clampedConfigTables.length > 0 ? clampedConfigTables : [2, 3, 4, 5];
 
-  const op = ops[Math.floor(rng() * ops.length)];
-  const format = formats[Math.floor(rng() * formats.length)];
+  const enableSmartMix = Boolean(mixContext && !mixContext.isStrictWarmup && !mixContext.isCustom);
+  const bucketRoll = enableSmartMix ? rng() : 0.2;
+  // 0..0.50 => preset theme / weak facts; 0.50..0.80 => unlocked mix; 0.80..1.00 => easy confidence
+  const bucket: 'theme' | 'unlocked' | 'easy' =
+    bucketRoll < 0.5 ? 'theme' : bucketRoll < 0.8 ? 'unlocked' : 'easy';
+
+  let op: MathOperation = baseOps[Math.floor(rng() * baseOps.length)];
+  let format: QuestionFormat = baseFormats[Math.floor(rng() * baseFormats.length)];
+
+  if (enableSmartMix && bucket === 'unlocked' && mixContext) {
+    if (mixContext.unlockedOps.length > 0) {
+      op = mixContext.unlockedOps[Math.floor(rng() * mixContext.unlockedOps.length)];
+    }
+    if (mixContext.unlockedFormats.length > 0) {
+      format = mixContext.unlockedFormats[Math.floor(rng() * mixContext.unlockedFormats.length)];
+    }
+  } else if (enableSmartMix && bucket === 'easy') {
+    format = 'classic';
+    if (baseOps.includes('×') || mixContext?.unlockedOps.includes('×')) {
+      op = rng() < 0.6 && baseOps.includes('×') ? '×' : baseOps[Math.floor(rng() * baseOps.length)];
+    }
+  }
+
+  // Хитрюга status effect: nudge toward attention / pattern problems when formats exist
+  if (
+    mixContext?.preferAttentionChance &&
+    !mixContext.isStrictWarmup &&
+    rng() < mixContext.preferAttentionChance
+  ) {
+    const attentionPool = mixContext.unlockedFormats.filter(
+      (f) => f === 'find-operator' || f === 'true-false'
+    );
+    if (attentionPool.length > 0) {
+      format = attentionPool[Math.floor(rng() * attentionPool.length)];
+    } else if (mixContext.unlockedFormats.includes('missing')) {
+      format = 'missing';
+    }
+  }
 
   if (format === 'logic-life') {
     const logicProb = pickRandomLogicProblem(rng);
@@ -248,11 +318,21 @@ export function generateProblem(
   let factKey: string | undefined;
 
   if (op === '×') {
-    a = tables[Math.floor(rng() * tables.length)];
-    // Weight toward weaker facts if stats exist
-    const bCandidates = [2, 3, 4, 5, 6, 7, 8, 9];
-    b = bCandidates[Math.floor(rng() * bCandidates.length)];
-    // Optionally swap order 40% of time
+    const weakPairs = bucket === 'theme' ? getWeakFactors(factStats, tables) : [];
+    if (bucket === 'easy') {
+      const easyPool = tables.filter((t) => t <= 5);
+      const src = easyPool.length > 0 ? easyPool : [2, 3, 5];
+      a = src[Math.floor(rng() * src.length)];
+      b = [2, 3, 4, 5][Math.floor(rng() * 4)];
+    } else if (weakPairs.length > 0 && rng() < 0.55) {
+      const pair = weakPairs[Math.floor(rng() * weakPairs.length)];
+      a = pair.a;
+      b = pair.b;
+    } else {
+      a = tables[Math.floor(rng() * tables.length)];
+      const bCandidates = [2, 3, 4, 5, 6, 7, 8, 9];
+      b = bCandidates[Math.floor(rng() * bCandidates.length)];
+    }
     const displaySwap = rng() < 0.4;
     tableNumber = a;
     factKey = `${a}x${b}`;
@@ -263,21 +343,23 @@ export function generateProblem(
     }
     res = a * b;
   } else if (op === '÷') {
-    const divisor = tables[Math.floor(rng() * tables.length)];
-    const quotient = 2 + Math.floor(rng() * 8); // 2..9
+    const easyDiv = tables.filter((t) => t <= 5);
+    const divisorPool = bucket === 'easy' && easyDiv.length > 0 ? easyDiv : tables;
+    const divisor = divisorPool[Math.floor(rng() * divisorPool.length)];
+    const quotient = bucket === 'easy' ? 2 + Math.floor(rng() * 4) : 2 + Math.floor(rng() * 8);
     a = divisor * quotient;
     b = divisor;
     res = quotient;
     tableNumber = divisor;
     factKey = `${divisor}x${quotient}`;
   } else if (op === '+') {
-    const max = config.addSubRange;
+    const max = bucket === 'easy' ? Math.min(30, config.addSubRange) : config.addSubRange;
     a = 3 + Math.floor(rng() * Math.max(10, Math.floor(max * 0.7)));
     b = 2 + Math.floor(rng() * Math.max(5, max - a));
     res = a + b;
   } else {
     // '-'
-    const max = config.addSubRange;
+    const max = bucket === 'easy' ? Math.min(30, config.addSubRange) : config.addSubRange;
     a = 10 + Math.floor(rng() * Math.max(10, max - 10));
     b = 2 + Math.floor(rng() * Math.max(2, a - 1));
     res = a - b;

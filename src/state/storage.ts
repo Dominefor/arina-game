@@ -1,6 +1,115 @@
+import {
+  DEFAULT_DAILY_LIMIT_MINUTES,
+  createInitialDailySynergy,
+  createInitialDailyUsage,
+  normalizeDailySynergy,
+  normalizeDailyUsage,
+} from '../data/dailyLimits';
+import {computeUnlockedChronicles} from '../data/forestChronicle';
 import {DEFAULT_AVATAR, getDefaultOwnedIds} from '../data/wardrobeCatalog';
+import {
+  createInitialFocusLabyrinthState,
+  normalizeFocusLabyrinthState,
+} from '../games/focus-labyrinth/focusEngine';
+import {
+  createInitialWordTowerState,
+  normalizeWordTowerState,
+} from '../games/word-tower/wordTowerEngine';
 import {getLocalDateKey, refreshQuestsIfNeeded} from '../quests/questGenerator';
-import type {AvatarConfig, PlayerState} from '../types/game';
+import type {ArtStudioState, AvatarConfig, PlayerState, UralGemsState} from '../types/game';
+
+export function createInitialArtStudioState(): ArtStudioState {
+  return {
+    artworks: {},
+    framedPageId: null,
+    artSparks: 0,
+  };
+}
+
+export function normalizeArtStudioState(raw?: Partial<ArtStudioState> | null): ArtStudioState {
+  if (!raw || typeof raw !== 'object') return createInitialArtStudioState();
+  const safeArtworks: ArtStudioState['artworks'] = {};
+  if (raw.artworks && typeof raw.artworks === 'object') {
+    for (const [pageId, entry] of Object.entries(raw.artworks)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const regionColors: Record<string, string> = {};
+      if (entry.regionColors && typeof entry.regionColors === 'object') {
+        for (const [regId, colId] of Object.entries(entry.regionColors)) {
+          if (typeof colId === 'string' && colId.length < 40) {
+            regionColors[regId] = colId;
+          }
+        }
+      }
+      const stickers = Array.isArray(entry.stickers)
+        ? entry.stickers
+            .filter(
+              (s) =>
+                s &&
+                typeof s.id === 'string' &&
+                typeof s.kind === 'string' &&
+                typeof s.x === 'number' &&
+                typeof s.y === 'number'
+            )
+            .slice(0, 60)
+            .map((s) => ({
+              id: s.id,
+              kind: s.kind,
+              x: Math.max(4, Math.min(96, s.x)),
+              y: Math.max(4, Math.min(96, s.y)),
+              scale: typeof s.scale === 'number' ? Math.max(0.6, Math.min(1.8, s.scale)) : 1,
+            }))
+        : [];
+      safeArtworks[pageId] = {
+        pageId,
+        regionColors,
+        stickers,
+        autoFrame: Boolean(entry.autoFrame),
+        rewardClaimed: Boolean(entry.rewardClaimed),
+        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : undefined,
+      };
+    }
+  }
+  return {
+    artworks: safeArtworks,
+    framedPageId: typeof raw.framedPageId === 'string' ? raw.framedPageId : null,
+    artSparks: typeof raw.artSparks === 'number' && raw.artSparks >= 0 ? Math.floor(raw.artSparks) : 0,
+  };
+}
+
+export function createInitialUralGemsState(): UralGemsState {
+  return {
+    discoveredIds: [],
+    counts: {},
+    claimedMilestones: [],
+    masterTitleUnlocked: false,
+    lastFoundGemId: null,
+  };
+}
+
+export function normalizeUralGemsState(raw?: Partial<UralGemsState> | null): UralGemsState {
+  if (!raw || typeof raw !== 'object') return createInitialUralGemsState();
+  const discoveredIds = Array.isArray(raw.discoveredIds)
+    ? Array.from(new Set(raw.discoveredIds.filter((id): id is string => typeof id === 'string')))
+    : [];
+  const counts: Record<string, number> = {};
+  if (raw.counts && typeof raw.counts === 'object') {
+    for (const [k, v] of Object.entries(raw.counts)) {
+      if (typeof v === 'number' && v > 0) {
+        counts[k] = Math.floor(v);
+      }
+    }
+  }
+  const claimedMilestones = Array.isArray(raw.claimedMilestones)
+    ? Array.from(new Set(raw.claimedMilestones.filter((m): m is number => typeof m === 'number')))
+    : [];
+  return {
+    discoveredIds,
+    counts,
+    claimedMilestones,
+    masterTitleUnlocked: Boolean(raw.masterTitleUnlocked),
+    lastFoundGemId: typeof raw.lastFoundGemId === 'string' ? raw.lastFoundGemId : null,
+  };
+}
 
 export const STORAGE_KEY = 'arina_forest_99_nights_v1';
 
@@ -98,6 +207,24 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
       customMessage: DEFAULT_PUSH_MESSAGES[0],
       subscribedEndpoint: null,
     },
+    introSeen: false,
+    mathForestIntroSeen: false,
+    hubTourDone: false,
+    welcomeGiftClaimed: false,
+    announcedUnlocks: ['sunny_warmup'],
+    unlockAllModes: false,
+    recentBossIds: [],
+    unlockedChronicles: [],
+    heroOath: undefined,
+    wordTower: createInitialWordTowerState(),
+    artStudio: createInitialArtStudioState(),
+    uralGems: createInitialUralGemsState(),
+    focusLabyrinth: createInitialFocusLabyrinthState(todayKey),
+    dailyLimitEnabled: true,
+    dailyLimitMinutes: DEFAULT_DAILY_LIMIT_MINUTES,
+    dailyUsage: createInitialDailyUsage(todayKey),
+    dailySynergy: createInitialDailySynergy(todayKey),
+    bossesDefeatedCount: 0,
     stats: {
       totalProblemsSolved: 0,
       bestStreak: 0,
@@ -108,22 +235,45 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
   };
 }
 
+export function hasExistingProgress(state: PlayerState): boolean {
+  return (
+    state.nightsSurvived > 1 ||
+    state.stats.totalProblemsSolved > 0 ||
+    state.ownedItems.length > getDefaultOwnedIds().length
+  );
+}
+
+export function getCalendarDayDiff(fromDateKey: string, toDateKey: string): number | null {
+  const parse = (k: string): number | null => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(k);
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  };
+  const a = parse(fromDateKey);
+  const b = parse(toDateKey);
+  if (a === null || b === null) return null;
+  return Math.round((b - a) / 86400000);
+}
+
 export function syncDailyLogin(state: PlayerState, now: Date = new Date()): PlayerState {
   const todayKey = getLocalDateKey(now);
-  const refreshed = refreshQuestsIfNeeded(state.quests, now);
+  const wt = normalizeWordTowerState(state.wordTower);
+  const fl = normalizeFocusLabyrinthState(state.focusLabyrinth, todayKey);
+  const refreshed = refreshQuestsIfNeeded(state.quests, now, wt.visited, fl.visited);
 
   let loginStreak = state.quests.loginStreak;
   let claimedLoginDays = [...state.quests.claimedLoginDays];
 
   if (state.quests.lastLoginDate !== todayKey) {
-    const yesterday = new Date(now);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayKey = getLocalDateKey(yesterday);
-    if (state.quests.lastLoginDate === yesterdayKey) {
+    const diff = getCalendarDayDiff(state.quests.lastLoginDate, todayKey);
+    if (diff === 1) {
       loginStreak = loginStreak >= 7 ? 1 : loginStreak + 1;
       if (loginStreak === 1) {
         claimedLoginDays = [];
       }
+    } else if (diff === 2) {
+      // Soft freeze: missing exactly 1 calendar day keeps the current streak intact
+      loginStreak = Math.max(1, Math.min(7, loginStreak));
     } else {
       loginStreak = 1;
       claimedLoginDays = [];
@@ -137,6 +287,28 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     campfireLevel: Math.max(1, state.campfireLevel ?? 1),
     campfireWoodSpent: state.campfireWoodSpent ?? 0,
     encounteredMonsters: Array.isArray(state.encounteredMonsters) ? state.encounteredMonsters : [],
+    announcedUnlocks: Array.isArray(state.announcedUnlocks)
+      ? state.announcedUnlocks
+      : ['sunny_warmup'],
+    unlockAllModes: state.unlockAllModes ?? false,
+    recentBossIds: Array.isArray(state.recentBossIds) ? state.recentBossIds : [],
+    unlockedChronicles: computeUnlockedChronicles(
+      state.nightsSurvived,
+      Array.isArray(state.unlockedChronicles) ? state.unlockedChronicles : []
+    ),
+    heroOath: typeof state.heroOath === 'string' && state.heroOath.trim() ? state.heroOath : undefined,
+    wordTower: wt,
+    artStudio: normalizeArtStudioState(state.artStudio),
+    uralGems: normalizeUralGemsState(state.uralGems),
+    focusLabyrinth: fl,
+    dailyLimitEnabled: state.dailyLimitEnabled ?? true,
+    dailyLimitMinutes:
+      typeof state.dailyLimitMinutes === 'number' && state.dailyLimitMinutes >= 5
+        ? Math.round(state.dailyLimitMinutes)
+        : DEFAULT_DAILY_LIMIT_MINUTES,
+    dailyUsage: normalizeDailyUsage(state.dailyUsage, todayKey),
+    dailySynergy: normalizeDailySynergy(state.dailySynergy, todayKey),
+    bossesDefeatedCount: Math.max(0, state.bossesDefeatedCount ?? 0),
     quests: {
       ...state.quests,
       ...refreshed,
@@ -177,6 +349,29 @@ export function loadPlayerState(): PlayerState {
       audio: {...fallback.audio, ...(parsed.audio || {})},
       push: {...fallback.push, ...(parsed.push || {})},
       stats: {...fallback.stats, ...(parsed.stats || {})},
+      introSeen: parsed.introSeen ?? false,
+      mathForestIntroSeen: parsed.mathForestIntroSeen ?? false,
+      hubTourDone: parsed.hubTourDone ?? false,
+      welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
+      announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
+        ? parsed.announcedUnlocks
+        : undefined,
+      unlockAllModes: parsed.unlockAllModes ?? false,
+      recentBossIds: Array.isArray(parsed.recentBossIds) ? parsed.recentBossIds : [],
+      unlockedChronicles: Array.isArray(parsed.unlockedChronicles) ? parsed.unlockedChronicles : [],
+      heroOath: typeof parsed.heroOath === 'string' && parsed.heroOath.trim() ? parsed.heroOath : undefined,
+      wordTower: normalizeWordTowerState(parsed.wordTower),
+      artStudio: normalizeArtStudioState(parsed.artStudio),
+      uralGems: normalizeUralGemsState(parsed.uralGems),
+      focusLabyrinth: normalizeFocusLabyrinthState(parsed.focusLabyrinth, getLocalDateKey()),
+      dailyLimitEnabled: parsed.dailyLimitEnabled ?? true,
+      dailyLimitMinutes:
+        typeof parsed.dailyLimitMinutes === 'number' && parsed.dailyLimitMinutes >= 5
+          ? Math.round(parsed.dailyLimitMinutes)
+          : DEFAULT_DAILY_LIMIT_MINUTES,
+      dailyUsage: normalizeDailyUsage(parsed.dailyUsage, getLocalDateKey()),
+      dailySynergy: normalizeDailySynergy(parsed.dailySynergy, getLocalDateKey()),
+      bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
       quests: {
         ...fallback.quests,
         ...(parsed.quests || {}),
@@ -232,6 +427,29 @@ export function importPlayerStateJson(jsonStr: string): PlayerState | null {
       audio: {...fallback.audio, ...(parsed.audio || {})},
       push: {...fallback.push, ...(parsed.push || {})},
       stats: {...fallback.stats, ...(parsed.stats || {})},
+      introSeen: parsed.introSeen ?? false,
+      mathForestIntroSeen: parsed.mathForestIntroSeen ?? false,
+      hubTourDone: parsed.hubTourDone ?? false,
+      welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
+      announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
+        ? parsed.announcedUnlocks
+        : undefined,
+      unlockAllModes: parsed.unlockAllModes ?? false,
+      recentBossIds: Array.isArray(parsed.recentBossIds) ? parsed.recentBossIds : [],
+      unlockedChronicles: Array.isArray(parsed.unlockedChronicles) ? parsed.unlockedChronicles : [],
+      heroOath: typeof parsed.heroOath === 'string' && parsed.heroOath.trim() ? parsed.heroOath : undefined,
+      wordTower: normalizeWordTowerState(parsed.wordTower),
+      artStudio: normalizeArtStudioState(parsed.artStudio),
+      uralGems: normalizeUralGemsState(parsed.uralGems),
+      focusLabyrinth: normalizeFocusLabyrinthState(parsed.focusLabyrinth, getLocalDateKey()),
+      dailyLimitEnabled: parsed.dailyLimitEnabled ?? true,
+      dailyLimitMinutes:
+        typeof parsed.dailyLimitMinutes === 'number' && parsed.dailyLimitMinutes >= 5
+          ? Math.round(parsed.dailyLimitMinutes)
+          : DEFAULT_DAILY_LIMIT_MINUTES,
+      dailyUsage: normalizeDailyUsage(parsed.dailyUsage, getLocalDateKey()),
+      dailySynergy: normalizeDailySynergy(parsed.dailySynergy, getLocalDateKey()),
+      bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
       quests: {
         ...fallback.quests,
         ...(parsed.quests || {}),

@@ -53,7 +53,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           importScripts: ['./sw-push.js'],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mp3}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2,mp3}'],
           maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
           runtimeCaching: [
             {

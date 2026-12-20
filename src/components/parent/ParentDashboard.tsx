@@ -13,6 +13,22 @@ import {
   Volume2,
 } from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
+import {
+  DAILY_LIMIT_OPTIONS,
+  addDailyBonusMinutes,
+  formatMinutesRu,
+  getDailyLimitStatus,
+} from '../../data/dailyLimits';
+import {
+  getFocusRuleAccuracyBreakdown,
+  normalizeFocusLabyrinthState,
+} from '../../games/focus-labyrinth/focusEngine';
+import {
+  getTopicBreakdown,
+  getWordTowerAccuracy,
+  normalizeWordTowerState,
+} from '../../games/word-tower/wordTowerEngine';
+import {getLocalDateKey} from '../../quests/questGenerator';
 import {DEFAULT_PUSH_MESSAGES, exportPlayerStateJson, importPlayerStateJson} from '../../state/storage';
 import type {ContentPack, MathOperation, PlayerState, PushSettings, QuestionFormat} from '../../types/game';
 import {isRunningStandalone} from '../pwa/PWAInstallBanner';
@@ -21,6 +37,9 @@ interface ParentDashboardProps {
   state: PlayerState;
   onUpdateState: (updater: (prev: PlayerState) => PlayerState) => void;
   onBack: () => void;
+  onOpenStory?: () => void;
+  onReplayTour?: () => void;
+  onResetGame?: () => void;
 }
 
 const WEEKDAYS = [
@@ -49,6 +68,9 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   state,
   onUpdateState,
   onBack,
+  onOpenStory,
+  onReplayTour,
+  onResetGame,
 }) => {
   const [unlocked, setUnlocked] = useState(false);
   const [gateInput, setGateInput] = useState('');
@@ -58,6 +80,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
   const [tab, setTab] = useState<'stats' | 'packs' | 'push'>('stats');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
 
   // Content Pack Creator state
   const [packName, setPackName] = useState('');
@@ -495,6 +518,203 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </div>
           </div>
 
+          {/* Word Tower Stats Card */}
+          {(() => {
+            const wt = normalizeWordTowerState(state.wordTower);
+            const wtAcc = getWordTowerAccuracy(wt);
+            const {strongest, tricky} = getTopicBreakdown(wt);
+            return (
+              <div
+                data-testid="parent-wt-stats"
+                className="rounded-3xl border border-amber-300/30 bg-gradient-to-br from-[#2d1a46] to-[#1a1740] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-black text-amber-200">
+                    🦉 Башня Слов (русский язык)
+                  </h2>
+                  <span className="text-[11px] font-bold text-violet-200 tabular-nums">
+                    Этаж {wt.floor} · Построено: {wt.highestFloor}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-2xl bg-black/25 p-2.5">
+                    <div className="text-[10.5px] text-violet-200">Точность</div>
+                    <div className="font-mono-nums text-lg font-black text-white">
+                      {wtAcc !== null ? `${wtAcc}%` : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-black/25 p-2.5">
+                    <div className="text-[10.5px] text-violet-200">Слов</div>
+                    <div className="font-mono-nums text-lg font-black text-amber-200">
+                      {wt.completedWordsCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-black/25 p-2.5">
+                    <div className="text-[10.5px] text-violet-200">Серия</div>
+                    <div className="font-mono-nums text-lg font-black text-emerald-300">
+                      {wt.bestCombo}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div className="rounded-2xl bg-emerald-500/10 border border-emerald-400/20 px-3 py-2">
+                    <div className="font-black text-emerald-200 mb-0.5">Любимые темы</div>
+                    <div className="text-indigo-100/90">
+                      {strongest.length > 0
+                        ? strongest.map((t) => `${t.topic} (${t.pct}%)`).join(', ')
+                        : 'Пока собирается статистика'}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-amber-500/10 border border-amber-400/20 px-3 py-2">
+                    <div className="font-black text-amber-200 mb-0.5">Стоит потренировать</div>
+                    <div className="text-indigo-100/90">
+                      {tricky.length > 0
+                        ? tricky.map((t) => `${t.topic} (${t.pct}%)`).join(', ')
+                        : 'Пока нет сложных орфограмм'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Focus Labyrinth Stats Card */}
+          {(() => {
+            const todayKey = getLocalDateKey();
+            const fl = normalizeFocusLabyrinthState(state.focusLabyrinth, todayKey);
+            const breakdown = getFocusRuleAccuracyBreakdown(fl);
+            return (
+              <div
+                data-testid="parent-fl-stats"
+                className="rounded-3xl border border-sky-300/30 bg-gradient-to-br from-[#0e2a4a] to-[#1a1740] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-black text-sky-200">
+                    🌊 Лабиринт Внимания (Аква-Трасса и Парк)
+                  </h2>
+                  <span className="text-[11px] font-bold text-cyan-200 tabular-nums">
+                    Этап {fl.stage} · Заездов: {fl.totalRunsCompleted}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {breakdown.map((entry) => (
+                    <div
+                      key={entry.kind}
+                      className="rounded-2xl bg-black/25 border border-white/10 p-2.5 text-center"
+                    >
+                      <div className="text-[10.5px] font-bold text-sky-100 truncate">
+                        {entry.icon} {entry.shortLabel}
+                      </div>
+                      <div className="font-mono-nums text-base font-black text-white mt-0.5">
+                        {entry.pct !== null ? `${entry.pct}%` : '—'}
+                      </div>
+                      <div className="text-[10px] text-indigo-200/75 tabular-nums">
+                        {entry.correct}/{entry.attempts} верно
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Daily Screen Time Limit Card */}
+          {(() => {
+            const todayKey = getLocalDateKey();
+            const limitStatus = getDailyLimitStatus(state, todayKey);
+            return (
+              <div
+                data-testid="parent-daily-limit-card"
+                className="rounded-3xl border border-emerald-300/30 bg-gradient-to-br from-[#0d3330] to-[#1a1740] p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-sm font-black text-emerald-200">
+                      ⏳ Дневной лимит игрового времени
+                    </h2>
+                    <div className="text-[11px] font-bold text-indigo-100/85 tabular-nums mt-0.5">
+                      Использовано: {formatMinutesRu(limitStatus.usedSeconds)} / {limitStatus.totalMinutes} мин
+                      {limitStatus.bonusMinutes > 0 ? ` (включая +${limitStatus.bonusMinutes} мин)` : ''}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="parent-daily-limit-toggle"
+                    checked={limitStatus.enabled}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      audioEngine.playSfx('tap');
+                      onUpdateState((prev) => ({...prev, dailyLimitEnabled: checked}));
+                      showStatus(
+                        checked
+                          ? 'Дневной лимит времени включён.'
+                          : 'Дневной лимит времени временно отключён.'
+                      );
+                    }}
+                    className="h-5 w-5 shrink-0 accent-emerald-400 cursor-pointer"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {DAILY_LIMIT_OPTIONS.map((mins) => {
+                    const active = limitStatus.baseMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playSfx('tap');
+                          onUpdateState((prev) => ({...prev, dailyLimitMinutes: mins}));
+                          showStatus(`Базовый лимит: ${mins} мин в день.`);
+                        }}
+                        className={`game-btn rounded-xl py-2 text-xs font-black transition ${
+                          active
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'bg-indigo-950/80 text-indigo-100 border border-white/10'
+                        }`}
+                      >
+                        {mins} м
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="parent-add-15-min"
+                    onClick={() => {
+                      audioEngine.playSfx('diamond');
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        dailyUsage: addDailyBonusMinutes(prev.dailyUsage, 15, getLocalDateKey()),
+                      }));
+                      showStatus('Добавлено +15 минут на сегодня!');
+                    }}
+                    className="game-btn rounded-2xl bg-emerald-400 py-2.5 text-xs font-black text-slate-950"
+                  >
+                    +15 мин на сегодня
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="parent-add-30-min"
+                    onClick={() => {
+                      audioEngine.playSfx('diamond');
+                      onUpdateState((prev) => ({
+                        ...prev,
+                        dailyUsage: addDailyBonusMinutes(prev.dailyUsage, 30, getLocalDateKey()),
+                      }));
+                      showStatus('Добавлено +30 минут на сегодня!');
+                    }}
+                    className="game-btn rounded-2xl bg-amber-400 py-2.5 text-xs font-black text-slate-950"
+                  >
+                    +30 мин на сегодня
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Audio Settings */}
           <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
             <div className="flex items-center gap-2 text-sm font-black text-white">
@@ -539,6 +759,153 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 />
               </label>
             </div>
+          </div>
+
+          {/* Story Replay, Tour Replay & Safe Reset */}
+          <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
+            <div className="text-sm font-black text-white">
+              Обучение и управление прогрессом
+            </div>
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white">
+                  Открыть все тропы сразу
+                </div>
+                <div className="text-[11px] text-indigo-200/85">
+                  Снимает замки с режимов в Кристальных Шахтах (во вкладке «Свой заход» они доступны всегда).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="parent-unlock-all-modes-toggle"
+                checked={Boolean(state.unlockAllModes)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  audioEngine.playSfx('tap');
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    unlockAllModes: checked,
+                  }));
+                  showStatus(
+                    checked
+                      ? 'Все тропы в Кристальных Шахтах открыты!'
+                      : 'Включено постепенное открытие троп по победам и ночам.'
+                  );
+                }}
+                className="h-5 w-5 shrink-0 accent-emerald-400 cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white">
+                  Открыть все механики Башни Слов
+                </div>
+                <div className="text-[11px] text-indigo-200/85">
+                  Сразу открывает все 5 игр русского языка (Сыщик Ошибок, Собери Слово, Пары-Магниты, Ударение).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="parent-unlock-all-wt-toggle"
+                checked={Boolean(state.wordTower?.unlockAllMechanics)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  audioEngine.playSfx('tap');
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    wordTower: {
+                      ...normalizeWordTowerState(prev.wordTower),
+                      unlockAllMechanics: checked,
+                    },
+                  }));
+                  showStatus(
+                    checked
+                      ? 'Все 5 механик в Башне Слов открыты!'
+                      : 'Включено постепенное открытие механик по этажам.'
+                  );
+                }}
+                className="h-5 w-5 shrink-0 accent-amber-400 cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-sky-300/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white">
+                  Открыть все правила Лабиринта Внимания
+                </div>
+                <div className="text-[11px] text-indigo-200/85">
+                  Сразу открывает все 6 правил: Цвет/Форма, Струп, Числа, Слова, Память и Двойное.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="parent-unlock-all-fl-toggle"
+                checked={Boolean(state.focusLabyrinth?.unlockAllRules)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  audioEngine.playSfx('tap');
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    focusLabyrinth: {
+                      ...normalizeFocusLabyrinthState(prev.focusLabyrinth, getLocalDateKey()),
+                      unlockAllRules: checked,
+                    },
+                  }));
+                  showStatus(
+                    checked
+                      ? 'Все 6 правил в Лабиринте Внимания открыты!'
+                      : 'Включено постепенное открытие правил по этапам.'
+                  );
+                }}
+                className="h-5 w-5 shrink-0 accent-sky-400 cursor-pointer"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {onOpenStory && (
+                <button
+                  type="button"
+                  data-testid="parent-story-btn"
+                  onClick={() => {
+                    audioEngine.playSfx('tap');
+                    onOpenStory();
+                  }}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl bg-indigo-900 px-3.5 py-2.5 text-xs font-extrabold text-amber-200 hover:bg-indigo-800"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  История игры
+                </button>
+              )}
+              {onReplayTour && (
+                <button
+                  type="button"
+                  data-testid="parent-replay-tour-btn"
+                  onClick={() => {
+                    audioEngine.playSfx('tap');
+                    onReplayTour();
+                  }}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl bg-indigo-900 px-3.5 py-2.5 text-xs font-extrabold text-sky-200 hover:bg-indigo-800"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Повторить обучение
+                </button>
+              )}
+              {onResetGame && (
+                <button
+                  type="button"
+                  data-testid="parent-reset-game-btn"
+                  onClick={() => {
+                    audioEngine.playSfx('miss');
+                    setResetStep(1);
+                  }}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-extrabold text-rose-200 hover:bg-rose-500/25 sm:ml-auto"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Новая игра (сбросить прогресс)
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-indigo-300/80">
+              Кнопка сброса защищена двойным подтверждением — случайно потерять прогресс нельзя.
+            </p>
           </div>
         </div>
       )}
@@ -922,6 +1289,64 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               <Send className="w-4 h-4" />
               Тестовый пуш
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Double-Confirmed Reset Warning Modal */}
+      {resetStep > 0 && onResetGame && (
+        <div
+          data-testid="parent-reset-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Подтверждение сброса игры"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-rose-400/50 bg-[#1c1438] p-5 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="font-display text-lg font-black text-white">
+              {resetStep === 1
+                ? 'Начать новую игру?'
+                : 'Точно удалить весь прогресс?'}
+            </h3>
+            <p className="text-xs font-bold text-indigo-100/90 leading-relaxed">
+              {resetStep === 1
+                ? `Сейчас открыто ${state.ownedItems.length} вещей, накоплено ${state.diamonds} 💎 и пройдено Ночей: ${state.nightsSurvived}. При сбросе всё вернётся к 1-й ночи.`
+                : 'Это действие нельзя отменить (если только вы не скачали резервную копию JSON). Сбросить игру прямо сейчас?'}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetStep(0)}
+                className="game-btn rounded-2xl bg-indigo-900 py-3 text-xs font-extrabold text-white hover:bg-indigo-800"
+              >
+                Отмена
+              </button>
+              {resetStep === 1 ? (
+                <button
+                  type="button"
+                  data-testid="parent-reset-step1-btn"
+                  onClick={() => setResetStep(2)}
+                  className="game-btn rounded-2xl bg-amber-400 py-3 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  Да, далее
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="parent-reset-confirm-btn"
+                  onClick={() => {
+                    setResetStep(0);
+                    onResetGame();
+                  }}
+                  className="game-btn rounded-2xl bg-rose-500 py-3 text-xs font-black text-white hover:bg-rose-400"
+                >
+                  Сбросить всё
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
