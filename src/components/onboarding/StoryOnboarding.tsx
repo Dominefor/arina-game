@@ -20,11 +20,18 @@ import {
   SceneTwoPortals,
 } from './PrologueScenes';
 
+import {
+  NEW_YEAR_STORY_PARAGRAPH_END,
+  NEW_YEAR_STORY_PARAGRAPH_START,
+  type ActiveSeasonalTheme,
+} from '../../theme/seasons';
+
 interface StoryOnboardingProps {
   avatar: AvatarConfig;
   initialOath?: string;
   isReplay: boolean;
   canClaimGift: boolean;
+  seasonalTheme?: ActiveSeasonalTheme;
   onComplete: (claimGift: boolean, heroOath?: string) => void;
   onSkip: () => void;
 }
@@ -49,9 +56,11 @@ export const StoryOnboarding: React.FC<StoryOnboardingProps> = ({
   initialOath,
   isReplay,
   canClaimGift,
+  seasonalTheme = 'default',
   onComplete,
   onSkip,
 }) => {
+  const isNewYear = seasonalTheme === 'new_year';
   const [step, setStep] = useState(0);
   const [ignitionProgress, setIgnitionProgress] = useState(0);
   const [isIgnited, setIsIgnited] = useState(false);
@@ -385,6 +394,15 @@ export const StoryOnboarding: React.FC<StoryOnboardingProps> = ({
                 {para}
               </p>
             ))}
+
+            {isNewYear && (step === 0 || isLast) && (
+              <p
+                data-testid="story-new-year-paragraph"
+                className="rounded-2xl border border-sky-300/40 bg-gradient-to-r from-sky-500/18 via-indigo-500/15 to-amber-400/15 px-3 py-2 text-[13px] font-bold text-sky-50 leading-snug"
+              >
+                {step === 0 ? NEW_YEAR_STORY_PARAGRAPH_START : NEW_YEAR_STORY_PARAGRAPH_END}
+              </p>
+            )}
 
             {current.quote && (!isIgniteStep || isIgnited) && (
               <blockquote className="rounded-2xl border-l-[3px] border-amber-300 bg-amber-300/10 px-3 py-2 text-[13px] italic font-bold text-amber-100 leading-snug">

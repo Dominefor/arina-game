@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOSS_ZONE_START,
   PET_SHORT_BADGE,
   WEAPON_SHORT_BADGE,
   advanceBossDefenseZone,
@@ -176,11 +177,16 @@ test('status helpers, crit window, boss zones, and entrance/exit animations beha
   assert.equal(getMonsterStatusMeta('crystal').id, 'prize');
   assert.equal(getMonsterStatusMeta('shadow_veil').id, 'shadow');
 
-  assert.equal(advanceBossDefenseZone(1, 'hit'), 2);
-  assert.equal(advanceBossDefenseZone(2, 'hit'), 2);
+  assert.equal(BOSS_ZONE_START, 2);
+  assert.equal(advanceBossDefenseZone(2, 'hit'), 3);
+  assert.equal(advanceBossDefenseZone(3, 'hit'), 4);
+  assert.equal(advanceBossDefenseZone(4, 'hit'), 4);
+  assert.equal(advanceBossDefenseZone(2, 'miss'), 1);
   assert.equal(advanceBossDefenseZone(1, 'miss'), 0);
   assert.equal(advanceBossDefenseZone(0, 'miss'), 0);
   assert.equal(advanceBossDefenseZone(0, 'super'), 2);
+  assert.equal(advanceBossDefenseZone(2, 'super'), 4);
+  assert.equal(advanceBossDefenseZone(3, 'super'), 4);
 
   assert.equal(getEnemyExitAnimKind('slime'), 'slime');
   assert.equal(getEnemyExitAnimKind('golem'), 'shatter');

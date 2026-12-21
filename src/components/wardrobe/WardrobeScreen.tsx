@@ -34,11 +34,14 @@ import {getLocalDateKey} from '../../quests/questGenerator';
 import type {AvatarConfig, CatalogItem, ItemCategory, PlayerState} from '../../types/game';
 import {ArinaAvatar} from '../avatar/ArinaAvatar';
 import {CatalogItemIcon} from './CatalogItemIcon';
+import {SnowfallOverlay} from '../../theme/SeasonalDecor';
+import type {ActiveSeasonalTheme} from '../../theme/seasons';
 
 export type ChestOpenMode = 'free' | 'key' | 'diamonds';
 
 interface WardrobeScreenProps {
   state: PlayerState;
+  seasonalTheme?: ActiveSeasonalTheme;
   onEquipItem: (category: ItemCategory, itemId: string) => void;
   onBuyItem: (item: CatalogItem) => void;
   onOpenChest: (reward: {mode: ChestOpenMode; item?: CatalogItem; bonusDiamonds: number}) => void;
@@ -86,6 +89,7 @@ const RARITY_LABELS: Record<string, string> = {
 
 export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   state,
+  seasonalTheme = 'default',
   onEquipItem,
   onBuyItem,
   onOpenChest,
@@ -104,7 +108,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   const complimentTimerRef = useRef<number | null>(null);
   const danceTimerRef = useRef<number | null>(null);
 
-  const items = getCatalogItemsForCategory(activeCategory);
+  const items = getCatalogItemsForCategory(activeCategory).filter(
+    (item) => !item.seasonalExclusive || state.ownedItems.includes(item.id)
+  );
   const equippedId = state.avatar[activeCategory as keyof AvatarConfig];
   const equippedOutfit = getItemById(state.avatar.outfit);
   const equippedPet = getItemById(state.avatar.pet);
@@ -177,6 +183,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-b from-[#131032]/56 via-[#17133a]/48 to-[#100d2a]/66" />
         </div>
+      )}
+      {seasonalTheme === 'new_year' && (
+        <SnowfallOverlay intensity="light" className="pointer-events-none fixed inset-0 z-20" />
       )}
 
       {/* Mobile Sticky Live Character Preview (stays pinned under top HUD while scrolling) */}

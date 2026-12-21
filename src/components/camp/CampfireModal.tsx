@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {BookOpen, Flame, Gem, Pencil, ScrollText, Sparkles, TreePine, X} from 'lucide-react';
+import {BookOpen, Flame, Gem, Lock, Pencil, ScrollText, Sparkles, TreePine, X} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {
   CAMPFIRE_TIERS,
@@ -9,6 +9,10 @@ import {
   computeUnlockedFriends,
   getNextLockedFriend,
 } from '../../data/campfireProgress';
+import {
+  MAX_CAMPFIRE_SEATED_FRIENDS,
+  resolveCampfireFriendIds,
+} from '../../data/savedFriends';
 import type {PlayerState} from '../../types/game';
 import {PetSprite} from '../avatar/PetSprite';
 import {HeroOathPickerModal} from '../onboarding/HeroOathPickerModal';
@@ -18,20 +22,28 @@ interface CampfireModalProps {
   state: PlayerState;
   onClose: () => void;
   onStokeWood: () => void;
+  onToggleCampfireFriend?: (friendId: string) => void;
   onUpdateHeroOath?: (oath: string) => void;
   onOpenCollection: () => void;
   onOpenChronicle?: () => void;
   onOpenStory?: () => void;
+  onOpenPostcard?: () => void;
+  onOpenPetCare?: () => void;
+  onReadStory?: () => void;
 }
 
 export const CampfireModal: React.FC<CampfireModalProps> = ({
   state,
   onClose,
   onStokeWood,
+  onToggleCampfireFriend,
   onUpdateHeroOath,
   onOpenCollection,
   onOpenChronicle,
   onOpenStory,
+  onOpenPostcard,
+  onOpenPetCare,
+  onReadStory,
 }) => {
   const [selectedFriend, setSelectedFriend] = useState<SavedAnimalInfo | null>(null);
   const [oathPickerOpen, setOathPickerOpen] = useState(false);
@@ -54,7 +66,27 @@ export const CampfireModal: React.FC<CampfireModalProps> = ({
     [level, state.nightsSurvived, state.savedAnimals]
   );
   const unlockedSet = useMemo(() => new Set(unlockedIds), [unlockedIds]);
+  const seatedSet = useMemo(
+    () => new Set(resolveCampfireFriendIds(unlockedIds, state.campfireFriends)),
+    [unlockedIds, state.campfireFriends]
+  );
   const nextLockedFriend = useMemo(() => getNextLockedFriend(unlockedIds), [unlockedIds]);
+
+  const sortedFriends = useMemo(() => {
+    const unlocked: SavedAnimalInfo[] = [];
+    const locked: SavedAnimalInfo[] = [];
+    for (const animal of SAVED_ANIMALS_INFO) {
+      if (unlockedSet.has(animal.id)) unlocked.push(animal);
+      else locked.push(animal);
+    }
+    const getUnlockOrder = (a: SavedAnimalInfo): number => {
+      if (a.unlockNight !== undefined) return a.unlockNight;
+      if (a.unlockLevel !== undefined) return a.unlockLevel * 3 - 0.5;
+      return 999;
+    };
+    locked.sort((a, b) => getUnlockOrder(a) - getUnlockOrder(b));
+    return [...unlocked, ...locked];
+  }, [unlockedSet]);
 
   return (
     <>
@@ -193,7 +225,10 @@ export const CampfireModal: React.FC<CampfireModalProps> = ({
             <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-white">
               <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
                 <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                Друзья ({unlockedSet.size}/{SAVED_ANIMALS_INFO.length})
+                <span>Друзья ({unlockedSet.size}/{SAVED_ANIMALS_INFO.length})</span>
+                <span className="text-amber-200/90 tabular-nums">
+                  ⭐ {seatedSet.size}/{MAX_CAMPFIRE_SEATED_FRIENDS}
+                </span>
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 {onOpenChronicle && (
@@ -226,35 +261,59 @@ export const CampfireModal: React.FC<CampfireModalProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-2 max-h-[268px] overflow-y-auto no-scrollbar pr-0.5">
-              {SAVED_ANIMALS_INFO.map((animal) => {
+              {sortedFriends.map((animal) => {
                 const unlocked = unlockedSet.has(animal.id);
+                const isSeated = unlocked && seatedSet.has(animal.id);
                 return (
-                  <button
+                  <div
                     key={animal.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => {
-                      if (!unlocked) return;
-                      audioEngine.playSfx('tap');
-                      setSelectedFriend(animal);
-                    }}
-                    className={`game-btn flex min-h-[88px] flex-col items-center justify-start rounded-2xl border px-1.5 py-2 text-center transition ${
+                    className={`flex flex-col justify-between rounded-2xl border p-1.5 text-center transition ${
                       unlocked
-                        ? 'border-amber-400/35 bg-indigo-950/75 hover:border-amber-300 active:scale-95'
-                        : 'border-white/10 bg-slate-950/60 opacity-55 cursor-default'
+                        ? isSeated
+                          ? 'border-amber-300/70 bg-amber-500/12'
+                          : 'border-amber-400/35 bg-indigo-950/75'
+                        : 'border-white/10 bg-slate-950/60 opacity-55'
                     }`}
                   >
-                    <div className={unlocked ? 'shrink-0' : 'shrink-0 grayscale brightness-50'}>
-                      <PetSprite petId={animal.petId} className="w-10 h-10" />
-                    </div>
-                    <div className="mt-1 w-full text-[10.5px] font-extrabold text-white leading-[1.15] break-words">
-                      {unlocked
-                        ? animal.name
-                        : animal.unlockLevel
-                        ? `Ур. ${animal.unlockLevel}`
-                        : `Н. ${animal.unlockNight}`}
-                    </div>
-                  </button>
+                    <button
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (!unlocked) return;
+                        audioEngine.playSfx('tap');
+                        setSelectedFriend(animal);
+                      }}
+                      className="game-btn flex flex-1 flex-col items-center justify-start px-0.5 py-1 text-center disabled:cursor-default"
+                    >
+                      <div className={unlocked ? 'shrink-0' : 'shrink-0 grayscale brightness-50'}>
+                        <PetSprite petId={animal.petId} className="w-10 h-10" />
+                      </div>
+                      <div className="mt-1 w-full text-[10.5px] font-extrabold text-white leading-[1.15] break-words">
+                        {unlocked
+                          ? animal.name
+                          : animal.unlockLevel
+                          ? `Ур. ${animal.unlockLevel}`
+                          : `Н. ${animal.unlockNight}`}
+                      </div>
+                    </button>
+                    {unlocked && onToggleCampfireFriend && (
+                      <button
+                        type="button"
+                        data-testid={`campfire-seat-toggle-${animal.id}`}
+                        onClick={() => {
+                          audioEngine.playSfx('tap');
+                          onToggleCampfireFriend(animal.id);
+                        }}
+                        className={`game-btn mt-1 w-full rounded-xl py-1 text-[9.5px] font-black transition ${
+                          isSeated
+                            ? 'bg-amber-300 text-slate-950 shadow-sm'
+                            : 'bg-white/10 text-indigo-100 hover:bg-white/20'
+                        }`}
+                      >
+                        {isSeated ? '⭐ У костра' : '+ К костру'}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -283,29 +342,68 @@ export const CampfireModal: React.FC<CampfireModalProps> = ({
 
             <div className="grid grid-cols-2 gap-1.5 pt-1">
               {NIGHT_MILESTONE_ROADMAP.map((m) => {
-                const reached = state.nightsSurvived >= m.night;
+                const defeated =
+                  state.nightsSurvived > m.night ||
+                  (state.unlockedChronicles ?? []).includes(m.night);
+                const rewardLabel = defeated ? m.reward : m.hiddenReward ?? 'Страж: ???';
                 return (
                   <div
                     key={m.night}
+                    data-testid={`roadmap-milestone-${m.night}`}
                     className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${
-                      reached
+                      defeated
                         ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
                         : 'border-white/10 bg-indigo-950/60 text-indigo-200/85'
                     }`}
                   >
                     <div className="font-black text-amber-300">
-                      Ночь {m.night} {reached ? '✓' : ''}
+                      Ночь {m.night} {defeated ? '✓' : ''}
                     </div>
-                    <div className="font-bold text-white">{m.title}</div>
-                    <div className="text-[10px] opacity-85 flex items-center gap-0.5">
-                      <Gem className="w-2.5 h-2.5 text-amber-300 shrink-0" />
-                      <span>{m.reward}</span>
+                    <div className="font-bold text-white leading-tight">{m.title}</div>
+                    <div className="mt-0.5 text-[10px] opacity-90 flex items-center gap-1 leading-tight">
+                      {defeated ? (
+                        <Gem className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                      ) : (
+                        <Lock className="w-2.5 h-2.5 text-indigo-300 shrink-0" />
+                      )}
+                      <span>{rewardLabel}</span>
                     </div>
                   </div>
                 );
               })}
             </div>
           </div>
+
+          {(onOpenPostcard || onOpenPetCare) && (
+            <div className="grid grid-cols-2 gap-2">
+              {onOpenPostcard && (
+                <button
+                  type="button"
+                  data-testid="campfire-postcard-btn"
+                  onClick={() => {
+                    audioEngine.playSfx('tap');
+                    onOpenPostcard();
+                  }}
+                  className="game-btn rounded-2xl border border-amber-300/45 bg-amber-500/18 px-3 py-2.5 text-xs font-black text-amber-100 hover:bg-amber-500/26"
+                >
+                  📸 Открытка
+                </button>
+              )}
+              {onOpenPetCare && (
+                <button
+                  type="button"
+                  data-testid="campfire-petcare-btn"
+                  onClick={() => {
+                    audioEngine.playSfx('pet');
+                    onOpenPetCare();
+                  }}
+                  className="game-btn rounded-2xl border border-pink-300/45 bg-pink-500/18 px-3 py-2.5 text-xs font-black text-pink-100 hover:bg-pink-500/26"
+                >
+                  🐾 Питомец
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex gap-2">
             {onOpenStory && (
@@ -314,6 +412,7 @@ export const CampfireModal: React.FC<CampfireModalProps> = ({
                 data-testid="campfire-story-btn"
                 onClick={() => {
                   audioEngine.playSfx('tap');
+                  onReadStory?.();
                   onOpenStory();
                 }}
                 className="game-btn shrink-0 rounded-2xl border border-indigo-400/30 bg-indigo-950/90 px-3.5 py-3 text-xs font-extrabold text-amber-200 hover:bg-indigo-900"

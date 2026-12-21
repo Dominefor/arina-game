@@ -20,6 +20,9 @@ import type {PlayerState, ScreenId} from '../../types/game';
 import {ArinaAvatar, PetSprite} from '../avatar/ArinaAvatar';
 import {FriendStoryModal} from '../camp/FriendStoryModal';
 import {HubAquaParkPortalSvg} from '../../games/focus-labyrinth/FocusVisuals';
+import {MiniChristmasTree, MiniSantaHat, SnowfallOverlay, WarmGarland} from '../../theme/SeasonalDecor';
+import type {ActiveSeasonalTheme} from '../../theme/seasons';
+import {getHubTimeOfDay, type HubTimeOfDay} from './timeOfDay';
 
 const HUB_SPRITE_MODULES = import.meta.glob('../../assets/hub/*.{webp,png}', {
   eager: true,
@@ -45,8 +48,12 @@ const SPRITE_AQUA = getHubSprite('hub-aqua');
 interface CampHubProps {
   state: PlayerState;
   hasUnclaimedQuests: boolean;
+  seasonalTheme?: ActiveSeasonalTheme;
+  showNewYearGift?: boolean;
   onNavigate: (screen: ScreenId) => void;
   onOpenCampfireModal: () => void;
+  onOpenNewYearGift?: () => void;
+  onOpenPetCare?: () => void;
 }
 
 interface Vec2 {
@@ -90,18 +97,31 @@ const FIREFLIES = [
 export const CampHub: React.FC<CampHubProps> = ({
   state,
   hasUnclaimedQuests,
+  seasonalTheme = 'default',
+  showNewYearGift = false,
   onNavigate,
   onOpenCampfireModal,
+  onOpenNewYearGift,
+  onOpenPetCare,
 }) => {
+  const isNewYear = seasonalTheme === 'new_year';
+  const [timeOfDay, setTimeOfDay] = useState<HubTimeOfDay>(() => getHubTimeOfDay());
   const mapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setTimeOfDay(getHubTimeOfDay());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const playerDomRef = useRef<HTMLDivElement | null>(null);
   const petDomRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   // Mutable 60Hz simulation state (never forces 60Hz React re-renders)
   const simRef = useRef({
-    pos: {x: 50, y: 71} as Vec2,
-    petPos: {x: 41, y: 74} as Vec2,
+    pos: {x: 50, y: 77} as Vec2,
+    petPos: {x: 40, y: 80} as Vec2,
     target: null as Vec2 | null,
     pendingAction: null as (() => void) | null,
     facingLeft: false,
@@ -130,6 +150,7 @@ export const CampHub: React.FC<CampHubProps> = ({
   const [showHubHint, setShowHubHint] = useState(true);
   const dragPointerId = useRef<number | null>(null);
   const pointerDownScreen = useRef<{x: number; y: number; time: number} | null>(null);
+  const seqRef = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -151,7 +172,7 @@ export const CampHub: React.FC<CampHubProps> = ({
   };
 
   const spawnHeart = (x: number, y: number, text = '❤️') => {
-    const id = Date.now() + Math.random();
+    const id = ++seqRef.current;
     setHearts((prev) => [...prev.slice(-5), {id, x, y, text}]);
     window.setTimeout(() => {
       setHearts((prev) => prev.filter((h) => h.id !== id));
@@ -258,7 +279,7 @@ export const CampHub: React.FC<CampHubProps> = ({
         if (sim.stepSoundCooldown <= 0) {
           sim.stepSoundCooldown = 0.28;
           audioEngine.playSfx('step');
-          const dId = now + Math.random();
+          const dId = ++seqRef.current;
           setDusts((prev) => [...prev.slice(-4), {id: dId, x: sim.pos.x, y: sim.pos.y + 2}]);
           window.setTimeout(() => {
             setDusts((prev) => prev.filter((d) => d.id !== dId));
@@ -377,7 +398,10 @@ export const CampHub: React.FC<CampHubProps> = ({
     state.nightsSurvived,
     state.savedAnimals
   );
-  const campfireSavedAnimals = getCampfireSeatedFriends(unlockedAnimalIds);
+  const campfireSavedAnimals = getCampfireSeatedFriends(
+    unlockedAnimalIds,
+    state.campfireFriends
+  );
   const todayKey = getLocalDateKey();
   const dailySynergy = normalizeDailySynergy(state.dailySynergy, todayKey);
   const portalCharges = getPortalChargesStatus(state, todayKey);
@@ -400,34 +424,82 @@ export const CampHub: React.FC<CampHubProps> = ({
             alt=""
             className="h-full w-full object-cover object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#0b0a24]/34 via-indigo-950/12 to-[#0b1f22]/36" />
+          <div
+            className={`absolute inset-0 transition-colors duration-1000 ${
+              timeOfDay === 'morning'
+                ? 'bg-gradient-to-b from-amber-300/26 via-amber-100/12 to-emerald-950/18'
+                : timeOfDay === 'day'
+                ? 'bg-gradient-to-b from-sky-200/16 via-transparent to-emerald-950/14'
+                : timeOfDay === 'evening'
+                ? 'bg-gradient-to-b from-indigo-950/48 via-purple-900/28 to-[#0e1928]/44'
+                : 'bg-gradient-to-b from-[#0b0a24]/38 via-indigo-950/16 to-[#0b1f22]/40'
+            }`}
+          />
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_48%,rgba(7,8,24,0.34)_100%)]" />
+          {/* Soft morning golden sun rays from above */}
+          {timeOfDay === 'morning' && (
+            <div
+              data-testid="hub-time-overlay-morning"
+              className="absolute inset-0 bg-[radial-gradient(ellipse_85%_55%_at_50%_-8%,rgba(253,224,71,0.36)_0%,rgba(251,191,36,0.12)_48%,transparent_78%)]"
+            />
+          )}
+          {/* Evening cozy campfire glow enhancement */}
+          {timeOfDay === 'evening' && (
+            <div
+              data-testid="hub-time-overlay-evening"
+              className="absolute inset-0 bg-[radial-gradient(circle_at_50%_58%,rgba(245,158,11,0.22)_0%,transparent_48%)]"
+            />
+          )}
         </div>
       )}
 
-      {/* Twinkling starfield + floating fireflies */}
+      {/* Twinkling starfield + floating fireflies / daytime dust motes */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {[
-          {l: '10%', t: '6%', d: '0s'},
-          {l: '22%', t: '11%', d: '0.7s'},
-          {l: '38%', t: '5%', d: '1.4s'},
-          {l: '56%', t: '8%', d: '0.3s'},
-          {l: '72%', t: '6%', d: '1.1s'},
-          {l: '89%', t: '10%', d: '1.7s'},
-          {l: '17%', t: '21%', d: '1.3s'},
-          {l: '79%', t: '19%', d: '0.6s'},
-        ].map((s, idx) => (
-          <div
-            key={`star-${idx}`}
-            style={{left: s.l, top: s.t, animationDelay: s.d}}
-            className="animate-twinkle absolute h-1.5 w-1.5 rounded-full bg-amber-100 shadow-[0_0_8px_#fde68a]"
-          />
-        ))}
+        {(timeOfDay === 'evening' || timeOfDay === 'midnight') &&
+          [
+            {l: '10%', t: '6%', d: '0s'},
+            {l: '22%', t: '11%', d: '0.7s'},
+            {l: '38%', t: '5%', d: '1.4s'},
+            {l: '56%', t: '8%', d: '0.3s'},
+            {l: '72%', t: '6%', d: '1.1s'},
+            {l: '89%', t: '10%', d: '1.7s'},
+            {l: '17%', t: '21%', d: '1.3s'},
+            {l: '79%', t: '19%', d: '0.6s'},
+          ].map((s, idx) => (
+            <div
+              key={`star-${idx}`}
+              style={{left: s.l, top: s.t, animationDelay: s.d}}
+              className="animate-twinkle absolute h-1.5 w-1.5 rounded-full bg-amber-100 shadow-[0_0_8px_#fde68a]"
+            />
+          ))}
+        {timeOfDay === 'day' &&
+          [
+            {l: '15%', t: '24%', d: '0s'},
+            {l: '34%', t: '18%', d: '0.9s'},
+            {l: '52%', t: '28%', d: '1.8s'},
+            {l: '71%', t: '22%', d: '0.5s'},
+            {l: '84%', t: '36%', d: '1.3s'},
+            {l: '27%', t: '48%', d: '2.1s'},
+          ].map((m, idx) => (
+            <div
+              key={`mote-${idx}`}
+              style={{left: m.l, top: m.t, animationDelay: m.d}}
+              className="animate-float-slow absolute h-1.5 w-1.5 rounded-full bg-amber-100/70 shadow-[0_0_10px_rgba(254,243,199,0.75)]"
+            />
+          ))}
         {FIREFLIES.map((f, idx) => (
           <div
             key={`ff-${idx}`}
             style={{left: f.l, top: f.t, animationDelay: f.d}}
-            className="animate-float-slow absolute h-2 w-2 rounded-full bg-amber-300/80 shadow-[0_0_12px_#fde047]"
+            className={`animate-float-slow absolute rounded-full ${
+              timeOfDay === 'evening'
+                ? 'h-2.5 w-2.5 bg-amber-200/95 shadow-[0_0_16px_#fde047]'
+                : timeOfDay === 'morning'
+                ? 'h-1.5 w-1.5 bg-yellow-100/55 shadow-[0_0_8px_#fef08a]'
+                : timeOfDay === 'day'
+                ? 'h-1.5 w-1.5 bg-amber-100/45 shadow-[0_0_6px_#fef3c7]'
+                : 'h-2 w-2 bg-amber-300/80 shadow-[0_0_12px_#fde047]'
+            }`}
           />
         ))}
       </div>
@@ -617,13 +689,13 @@ export const CampHub: React.FC<CampHubProps> = ({
           audioEngine.playSfx('pageFlip');
           onNavigate('art-studio');
         }}
-        aria-label="Уголок Художника — Мастерская раскрасок"
+        aria-label="Творческая Мастерская — раскраски и гитара"
         style={{left: '13%', top: '14%'}}
         className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 rounded-2xl border border-pink-300/55 bg-[#241645]/90 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(244,114,182,0.35)] hover:scale-105 active:scale-95 transition"
       >
         <span className="text-lg leading-none" aria-hidden="true">🎨</span>
         <span className="text-[9.5px] font-black text-pink-100 whitespace-nowrap leading-none">
-          Мольберт
+          Мастерская
         </span>
       </button>
 
@@ -653,7 +725,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             <img
               src={SPRITE_QUESTS}
               alt=""
-              className="relative w-22 h-22 sm:w-24 sm:h-24 object-contain drop-shadow-[0_4px_14px_rgba(251,191,36,0.28)]"
+              className="relative w-22 h-22 sm:w-24 sm:h-24 object-contain hub-sprite-blend"
             />
           ) : (
             <svg viewBox="0 0 88 74" className="w-20 h-17 drop-shadow-xl" aria-hidden="true">
@@ -715,7 +787,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             <img
               src={SPRITE_BOUTIQUE}
               alt=""
-              className="relative w-23 h-23 sm:w-25 sm:h-25 object-contain drop-shadow-[0_6px_18px_rgba(244,114,182,0.34)]"
+              className="relative w-23 h-23 sm:w-25 sm:h-25 object-contain hub-sprite-blend"
             />
           ) : (
             <svg viewBox="0 0 88 76" className="w-21 h-18 drop-shadow-[0_6px_18px_rgba(244,114,182,0.38)]" aria-hidden="true">
@@ -771,7 +843,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             <img
               src={SPRITE_MINE}
               alt=""
-              className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain drop-shadow-[0_0_22px_rgba(52,211,153,0.45)]"
+              className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain hub-sprite-blend"
             />
           ) : (
             <svg viewBox="0 0 88 86" className="w-21 h-20 drop-shadow-[0_0_24px_rgba(52,211,153,0.55)]" aria-hidden="true">
@@ -894,6 +966,54 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       </button>
 
+      {/* Seasonal Mini Christmas Tree beside Campfire */}
+      {isNewYear && (
+        <div
+          style={{left: '67%', top: '46%'}}
+          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
+          aria-hidden="true"
+        >
+          <MiniChristmasTree className="w-13 h-17 sm:w-16 sm:h-20" />
+        </div>
+      )}
+
+      {/* Pulsing New Year Gift Box (Jan 1-10 or parent test mode, after 1 completed run) */}
+      {showNewYearGift && onOpenNewYearGift && (
+        <button
+          type="button"
+          data-testid="hub-new-year-gift-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            audioEngine.playSfx('diamond');
+            onOpenNewYearGift();
+          }}
+          aria-label="Новогодний подарок — нажми, чтобы открыть!"
+          style={{left: '34%', top: '61%'}}
+          className="game-btn absolute z-30 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full bg-amber-300/35 blur-lg animate-pulse"
+          />
+          <svg
+            viewBox="0 0 64 64"
+            className="relative w-12 h-12 sm:w-14 sm:h-14 animate-float-slow drop-shadow-[0_6px_16px_rgba(251,191,36,0.65)] group-hover:scale-110 transition-transform"
+          >
+            <ellipse cx="32" cy="57" rx="18" ry="4.5" fill="#040d14" opacity="0.52" />
+            <rect x="11" y="28" width="42" height="27" rx="5" fill="#e11d48" stroke="#881337" strokeWidth="2.2" />
+            <rect x="28" y="28" width="8" height="27" fill="#fde047" />
+            <rect x="8" y="21" width="48" height="10" rx="3.5" fill="#f43f5e" stroke="#881337" strokeWidth="2.2" />
+            <rect x="28" y="21" width="8" height="10" fill="#fef08a" />
+            <path d="M32 21 C20 8 10 14 18 21 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.8" />
+            <path d="M32 21 C44 8 54 14 46 21 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.8" />
+            <circle cx="32" cy="20" r="3.5" fill="#fef08a" stroke="#ca8a04" strokeWidth="1.6" />
+          </svg>
+          <span className="-mt-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-400 px-2 py-0.5 text-[9.5px] font-black text-white shadow animate-pulse whitespace-nowrap">
+            🎁 Подарок!
+          </span>
+        </button>
+      )}
+
       {/* 4. ILLUSTRATED WORD TOWER (new hub-tower.webp sprite + fallback SVG) */}
       <button
         type="button"
@@ -929,7 +1049,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             <img
               src={SPRITE_TOWER}
               alt=""
-              className="relative w-24 h-26 sm:w-28 sm:h-28 object-contain drop-shadow-[0_0_20px_rgba(245,158,11,0.42)]"
+              className="relative w-24 h-26 sm:w-28 sm:h-28 object-contain hub-sprite-blend"
             />
           ) : (
             <svg
@@ -989,7 +1109,7 @@ export const CampHub: React.FC<CampHubProps> = ({
               () => onNavigate('focus-labyrinth')
             );
           }}
-          aria-label="Лабиринт Внимания — Аква-Трасса и Верёвочный Парк"
+          aria-label="Парк Приключений — Аква-Трасса и Верёвочный Парк"
           style={{
             left: `${Math.min(76, focusModule.portalPosition.x)}%`,
             top: `${focusModule.portalPosition.y}%`,
@@ -1013,7 +1133,7 @@ export const CampHub: React.FC<CampHubProps> = ({
               <img
                 src={SPRITE_AQUA}
                 alt=""
-                className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain drop-shadow-[0_0_20px_rgba(56,189,248,0.52)]"
+                className="relative w-24 h-24 sm:w-26 sm:h-26 object-contain hub-sprite-blend"
               />
             ) : (
               <HubAquaParkPortalSvg />
@@ -1080,7 +1200,7 @@ export const CampHub: React.FC<CampHubProps> = ({
       <div
         ref={petDomRef}
         data-testid="hub-active-pet"
-        style={{left: '41%', top: '74%', transform: 'translate(-50%, -70%)'}}
+        style={{left: '40%', top: '80%', transform: 'translate(-50%, -70%)'}}
         className="absolute z-20"
       >
         <span
@@ -1098,15 +1218,22 @@ export const CampHub: React.FC<CampHubProps> = ({
             audioEngine.playSfx('pet');
             const pos = simRef.current.petPos;
             spawnHeart(pos.x, pos.y - 6, '💛');
-            const pet = getItemById(state.avatar.pet);
-            if (pet) {
-              showToast(`${pet.name}: ${pet.petBonus || pet.description}`);
+            if (onOpenPetCare) {
+              onOpenPetCare();
+            } else {
+              const pet = getItemById(state.avatar.pet);
+              if (pet) {
+                showToast(`${pet.name}: ${pet.petBonus || pet.description}`);
+              }
             }
           }}
-          aria-label="Погладить питомца"
+          aria-label="Забота о питомце"
           className="game-btn relative p-1 rounded-full active:scale-110 transition"
         >
           <PetSprite petId={state.avatar.pet} className="w-11 h-11 drop-shadow-lg" />
+          {isNewYear && (
+            <MiniSantaHat className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-6 h-5" />
+          )}
         </button>
       </div>
 
@@ -1114,7 +1241,7 @@ export const CampHub: React.FC<CampHubProps> = ({
       <div
         ref={playerDomRef}
         data-testid="hub-player-avatar"
-        style={{left: '50%', top: '71%', transform: 'translate(-50%, -82%)'}}
+        style={{left: '50%', top: '77%', transform: 'translate(-50%, -82%)'}}
         className="pointer-events-none absolute z-30"
       >
         <span
@@ -1161,8 +1288,16 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       )}
 
+      {/* Seasonal gentle snowfall & top warm garland (pointer-events-none) */}
+      {isNewYear && (
+        <>
+          <SnowfallOverlay intensity="light" className="absolute inset-0 z-30" />
+          <WarmGarland className="absolute top-0 left-0 right-0 z-30 opacity-95" />
+        </>
+      )}
+
       {/* Compact Top Bar: Triad of the Day (3 worlds + Big Chest) + Optional Hint/Toast */}
-      <div className="pointer-events-none absolute top-1.5 left-0 right-0 z-40 flex flex-col items-center gap-1 px-3">
+      <div className="pointer-events-none absolute top-1.5 left-0 right-0 z-40 flex flex-col items-center gap-1 px-2">
         <button
           type="button"
           data-testid="hub-daily-triad-pill"
@@ -1176,7 +1311,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             showToast(
               dailySynergy.bonusClaimed
                 ? `🏆 Большой Сундук Дня открыт (+${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет)!`
-                : `Тройной Сундук Дня (${doneCount}/3): сыграй в Шахты, Башню и Лабиринт сегодня → +${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет!`,
+                : `Тройной Сундук Дня (${doneCount}/3): сыграй в Шахты, Башню и Парк Приключений сегодня → +${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет!`,
               4500
             );
           }}
@@ -1187,7 +1322,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             [
               {id: 'math', icon: '⚔️', done: dailySynergy.mathDone, label: 'Шахты'},
               {id: 'word', icon: '🗼', done: dailySynergy.wordDone, label: 'Башня'},
-              {id: 'focus', icon: '🎢', done: dailySynergy.focusDone, label: 'Лабиринт'},
+              {id: 'focus', icon: '🎢', done: dailySynergy.focusDone, label: 'Парк'},
             ] as const
           ).map((item) => (
             <span

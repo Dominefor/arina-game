@@ -1,6 +1,9 @@
 import React, {useMemo, useState} from 'react';
 import {
+  Award,
   BookOpen,
+  Camera,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Crown,
@@ -19,6 +22,10 @@ import {
   computeUnlockedFriends,
 } from '../../data/campfireProgress';
 import {
+  MAX_CAMPFIRE_SEATED_FRIENDS,
+  resolveCampfireFriendIds,
+} from '../../data/savedFriends';
+import {
   FOREST_CHRONICLE_CHAPTERS,
   type ForestChronicleChapter,
   computeUnlockedChronicles,
@@ -31,6 +38,7 @@ import {
   type MonsterDef,
 } from '../../games/math-forest/content/biomesAndMonsters';
 import {getMonsterStatusMeta} from '../../games/math-forest/combatLogic';
+import {BossDossierModal} from '../../games/math-forest/BossDossierModal';
 import type {PlayerState} from '../../types/game';
 import {PetSprite} from '../avatar/PetSprite';
 import {MonsterSprite} from '../monsters/MonsterSprite';
@@ -47,18 +55,30 @@ import {
 } from '../../data/uralGems';
 import {UralGemIcon} from '../gems/UralGemIcon';
 import {FriendStoryModal} from './FriendStoryModal';
+import {
+  evaluateAchievements,
+  getTotalMedalsCount,
+} from '../../data/achievements';
 
-export type CollectionTab = 'animals' | 'chronicle' | 'monsters' | 'bosses' | 'gems';
+export type CollectionTab = 'animals' | 'medals' | 'chronicle' | 'monsters' | 'bosses' | 'gems';
 
 interface CollectionModalProps {
   state: PlayerState;
   initialTab?: CollectionTab;
+  onToggleCampfireFriend?: (friendId: string) => void;
+  onClaimAchievement?: (achievementId: string) => void;
+  onOpenPostcard?: () => void;
+  onReadStory?: () => void;
   onClose: () => void;
 }
 
 export const CollectionModal: React.FC<CollectionModalProps> = ({
   state,
   initialTab = 'animals',
+  onToggleCampfireFriend,
+  onClaimAchievement,
+  onOpenPostcard,
+  onReadStory,
   onClose,
 }) => {
   const [tab, setTab] = useState<CollectionTab>(initialTab);
@@ -80,14 +100,26 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     [filterMode, discoveredGemIds]
   );
 
-  const unlockedFriendsSet = useMemo(() => {
-    const ids = computeUnlockedFriends(
-      Math.max(1, state.campfireLevel ?? 1),
-      state.nightsSurvived,
-      state.savedAnimals
-    );
-    return new Set(ids);
-  }, [state.campfireLevel, state.nightsSurvived, state.savedAnimals]);
+  const unlockedFriendsList = useMemo(
+    () =>
+      computeUnlockedFriends(
+        Math.max(1, state.campfireLevel ?? 1),
+        state.nightsSurvived,
+        state.savedAnimals
+      ),
+    [state.campfireLevel, state.nightsSurvived, state.savedAnimals]
+  );
+  const unlockedFriendsSet = useMemo(
+    () => new Set(unlockedFriendsList),
+    [unlockedFriendsList]
+  );
+  const seatedFriendsSet = useMemo(
+    () =>
+      new Set(
+        resolveCampfireFriendIds(unlockedFriendsList, state.campfireFriends)
+      ),
+    [unlockedFriendsList, state.campfireFriends]
+  );
 
   const metIds = useMemo(
     () => new Set(state.encounteredMonsters ?? []),
@@ -143,6 +175,23 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     [metIds]
   );
 
+  const achievementsList = useMemo(() => evaluateAchievements(state), [state]);
+  const unlockedMedalsCount = useMemo(
+    () => achievementsList.filter((a) => a.unlocked).length,
+    [achievementsList]
+  );
+  const unclaimedMedalsCount = useMemo(
+    () => achievementsList.filter((a) => a.unlocked && !a.claimed).length,
+    [achievementsList]
+  );
+  const visibleMedals = useMemo(
+    () =>
+      filterMode === 'unlocked'
+        ? achievementsList.filter((a) => a.unlocked)
+        : achievementsList,
+    [filterMode, achievementsList]
+  );
+
   return (
     <>
       <div
@@ -176,8 +225,38 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             </button>
           </div>
 
-          {/* Section Tabs */}
-          <div className="grid grid-cols-5 gap-1 mt-3" role="tablist" aria-label="Разделы коллекции">
+          {/* Section Tabs (6 compact scrollable tabs for 375px comfort) */}
+          <div
+            className="flex items-stretch gap-1 mt-3 overflow-x-auto no-scrollbar pb-0.5"
+            role="tablist"
+            aria-label="Разделы коллекции"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'medals'}
+              data-testid="collection-tab-medals"
+              onClick={() => {
+                audioEngine.playSfx('tap');
+                setTab('medals');
+              }}
+              className={`game-btn relative shrink-0 min-w-[60px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1.5 text-[9.5px] font-extrabold leading-tight ${
+                tab === 'medals'
+                  ? 'bg-gradient-to-b from-amber-300 to-yellow-400 text-slate-950'
+                  : 'bg-indigo-950 text-amber-200'
+              }`}
+            >
+              {unclaimedMedalsCount > 0 && (
+                <span className="absolute -top-1 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow">
+                  {unclaimedMedalsCount}
+                </span>
+              )}
+              <Award className="w-3.5 h-3.5 shrink-0" />
+              <span className="whitespace-nowrap">Медали</span>
+              <span className="text-[8.5px] tabular-nums opacity-85">
+                {unlockedMedalsCount}/{getTotalMedalsCount()}
+              </span>
+            </button>
             <button
               type="button"
               role="tab"
@@ -187,14 +266,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('animals');
               }}
-              className={`game-btn flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-0.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
                 tab === 'animals'
                   ? 'bg-amber-400 text-slate-950'
                   : 'bg-indigo-950 text-indigo-200'
               }`}
             >
               <PawPrint className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">Друзья</span>
+              <span className="whitespace-nowrap">Друзья</span>
               <span className="text-[8.5px] tabular-nums opacity-85">
                 {unlockedFriendsSet.size}/{SAVED_ANIMALS_INFO.length}
               </span>
@@ -208,14 +287,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('chronicle');
               }}
-              className={`game-btn flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-0.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
                 tab === 'chronicle'
                   ? 'bg-violet-400 text-slate-950'
                   : 'bg-indigo-950 text-indigo-200'
               }`}
             >
               <ScrollText className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">Хроника</span>
+              <span className="whitespace-nowrap">Хроника</span>
               <span className="text-[8.5px] tabular-nums opacity-85">
                 {unlockedChroniclesSet.size}/{FOREST_CHRONICLE_CHAPTERS.length}
               </span>
@@ -229,14 +308,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('gemFind');
                 setTab('gems');
               }}
-              className={`game-btn flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-0.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
                 tab === 'gems'
                   ? 'bg-cyan-300 text-slate-950'
                   : 'bg-indigo-950 text-indigo-200'
               }`}
             >
               <Gem className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">Камни</span>
+              <span className="whitespace-nowrap">Камни</span>
               <span className="text-[8.5px] tabular-nums opacity-85">
                 {discoveredGemIds.size}/{URAL_GEMS.length}
               </span>
@@ -250,14 +329,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('monsters');
               }}
-              className={`game-btn flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-0.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
                 tab === 'monsters'
                   ? 'bg-emerald-400 text-slate-950'
                   : 'bg-indigo-950 text-indigo-200'
               }`}
             >
               <Skull className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">Монстры</span>
+              <span className="whitespace-nowrap">Монстры</span>
               <span className="text-[8.5px] tabular-nums opacity-85">
                 {metRegularCount}/{REGULAR_MONSTERS.length}
               </span>
@@ -271,14 +350,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('bosses');
               }}
-              className={`game-btn flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-0.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn shrink-0 min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
                 tab === 'bosses'
                   ? 'bg-pink-500 text-white'
                   : 'bg-indigo-950 text-indigo-200'
               }`}
             >
               <Crown className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">Боссы</span>
+              <span className="whitespace-nowrap">Боссы</span>
               <span className="text-[8.5px] tabular-nums opacity-85">
                 {metBossCount}/{BOSS_MONSTERS.length}
               </span>
@@ -316,7 +395,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                     : 'bg-indigo-950/70 text-indigo-300 hover:bg-indigo-900/70'
                 }`}
               >
-                {tab === 'animals' || tab === 'chronicle'
+                {tab === 'animals' || tab === 'chronicle' || tab === 'medals'
                   ? 'Открытые'
                   : tab === 'gems'
                   ? 'Найденные'
@@ -324,8 +403,10 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               </button>
             </div>
             <span className="text-[10px] font-bold text-indigo-300">
-              {tab === 'animals'
-                ? 'Тапни — читать историю'
+              {tab === 'medals'
+                ? `Медали Хранительницы · ${unlockedMedalsCount}/${getTotalMedalsCount()}`
+                : tab === 'animals'
+                ? `У костра ${seatedFriendsSet.size}/${MAX_CAMPFIRE_SEATED_FRIENDS} · тап — история`
                 : tab === 'chronicle'
                 ? 'Тапни — перечитать главу'
                 : tab === 'gems'
@@ -339,45 +420,72 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             {tab === 'animals' && (
               visibleFriends.length === 0 ? (
                 <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
-                  Пока ни один друг не открыт в этом фильтре.
+                  {filterMode === 'unlocked'
+                    ? 'Спасай лесных друзей в Кристальной Шахте и у Костра — они появятся здесь!'
+                    : 'Пока ни один друг не открыт в этом фильтре.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5">
                   {visibleFriends.map((animal) => {
                     const unlocked = unlockedFriendsSet.has(animal.id);
+                    const isSeated = unlocked && seatedFriendsSet.has(animal.id);
                     return (
-                      <button
+                      <div
                         key={animal.id}
-                        type="button"
-                        data-testid={`collection-friend-${animal.id}`}
-                        disabled={!unlocked}
-                        onClick={() => {
-                          if (!unlocked) return;
-                          audioEngine.playSfx('tap');
-                          setActiveFriend(animal);
-                        }}
-                        className={`game-btn rounded-2xl border p-3 flex flex-col items-center text-center transition ${
+                        className={`rounded-2xl border p-2.5 flex flex-col items-center justify-between text-center transition ${
                           unlocked
-                            ? 'border-amber-400/40 bg-indigo-950/80 hover:border-amber-300 active:scale-[0.98]'
-                            : 'border-white/10 bg-slate-950/60 opacity-60 cursor-default'
+                            ? isSeated
+                              ? 'border-amber-300/70 bg-amber-500/12'
+                              : 'border-amber-400/40 bg-indigo-950/80'
+                            : 'border-white/10 bg-slate-950/60 opacity-60'
                         }`}
                       >
-                        <div className={unlocked ? '' : 'grayscale brightness-50'}>
-                          <PetSprite petId={animal.petId} className="w-14 h-14" />
-                        </div>
-                        <div className="mt-1 text-xs font-black text-white leading-tight">
-                          {unlocked ? animal.name : '???'}
-                        </div>
-                        <div className="mt-0.5 text-[10px] font-semibold text-indigo-200 line-clamp-2">
-                          {unlocked ? animal.title : animal.unlockDesc}
-                        </div>
-                        {unlocked && (
-                          <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-amber-400/20 px-2 py-0.5 text-[9.5px] font-black text-amber-200">
-                            <Sparkles className="w-2.5 h-2.5" />
-                            <span>История</span>
+                        <button
+                          type="button"
+                          data-testid={`collection-friend-${animal.id}`}
+                          disabled={!unlocked}
+                          onClick={() => {
+                            if (!unlocked) return;
+                            audioEngine.playSfx('tap');
+                            onReadStory?.();
+                            setActiveFriend(animal);
+                          }}
+                          className="game-btn w-full flex flex-col items-center text-center disabled:cursor-default"
+                        >
+                          <div className={unlocked ? '' : 'grayscale brightness-50'}>
+                            <PetSprite petId={animal.petId} className="w-14 h-14" />
                           </div>
+                          <div className="mt-1 text-xs font-black text-white leading-tight">
+                            {unlocked ? animal.name : '???'}
+                          </div>
+                          <div className="mt-0.5 text-[10px] font-semibold text-indigo-200 line-clamp-2">
+                            {unlocked ? animal.title : animal.unlockDesc}
+                          </div>
+                          {unlocked && (
+                            <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-indigo-800/70 px-2 py-0.5 text-[9.5px] font-black text-amber-200">
+                              <Sparkles className="w-2.5 h-2.5" />
+                              <span>История</span>
+                            </div>
+                          )}
+                        </button>
+                        {unlocked && onToggleCampfireFriend && (
+                          <button
+                            type="button"
+                            data-testid={`collection-seat-toggle-${animal.id}`}
+                            onClick={() => {
+                              audioEngine.playSfx('tap');
+                              onToggleCampfireFriend(animal.id);
+                            }}
+                            className={`game-btn mt-2 w-full rounded-xl py-1.5 text-[10.5px] font-black transition ${
+                              isSeated
+                                ? 'bg-amber-300 text-slate-950 shadow'
+                                : 'bg-white/10 text-indigo-100 hover:bg-white/20'
+                            }`}
+                          >
+                            {isSeated ? '⭐ У костра' : '+ К костру'}
+                          </button>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -675,6 +783,114 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 )}
               </div>
             )}
+
+            {tab === 'medals' && (
+              <div className="space-y-2.5" data-testid="collection-medals-panel">
+                {onOpenPostcard && (
+                  <button
+                    type="button"
+                    data-testid="medals-postcard-btn"
+                    onClick={() => {
+                      audioEngine.playSfx('tap');
+                      onOpenPostcard();
+                    }}
+                    className="game-btn flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/50 bg-gradient-to-r from-amber-500/22 via-yellow-400/18 to-pink-500/22 px-3 py-2.5 text-xs font-black text-amber-100 hover:brightness-110"
+                  >
+                    <Camera className="w-4 h-4 text-amber-300" />
+                    <span>📸 Открытка Хранительницы</span>
+                  </button>
+                )}
+
+                {visibleMedals.length === 0 ? (
+                  <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
+                    Продолжай приключения — скоро откроешь свою первую медаль!
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {visibleMedals.map((item) => {
+                      const readyToClaim = item.unlocked && !item.claimed;
+                      return (
+                        <div
+                          key={item.def.id}
+                          data-testid={`medal-card-${item.def.id}`}
+                          className={`rounded-2xl border p-3 transition ${
+                            readyToClaim
+                              ? 'border-amber-300 bg-gradient-to-r from-[#34265d] to-[#231d4c] shadow-lg'
+                              : item.claimed
+                              ? 'border-emerald-400/35 bg-emerald-950/25'
+                              : 'border-white/10 bg-indigo-950/65 opacity-85'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <div
+                                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-xl border ${
+                                  item.unlocked
+                                    ? 'border-amber-300/60 bg-amber-400/20'
+                                    : 'border-white/10 bg-black/30 grayscale opacity-60'
+                                }`}
+                              >
+                                {item.def.icon}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-white leading-tight">
+                                  {item.def.title}
+                                </div>
+                                <div className="mt-0.5 text-[10.5px] font-semibold text-indigo-200 leading-snug">
+                                  {item.def.description}
+                                </div>
+                              </div>
+                            </div>
+
+                            {item.claimed ? (
+                              <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-2 py-1 text-[10px] font-black text-emerald-300">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Получена
+                              </span>
+                            ) : readyToClaim && onClaimAchievement ? (
+                              <button
+                                type="button"
+                                data-testid={`claim-medal-${item.def.id}`}
+                                onClick={() => {
+                                  audioEngine.playSfx('victory');
+                                  onClaimAchievement(item.def.id);
+                                }}
+                                className="game-btn shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-2.5 py-1.5 text-[10.5px] font-black text-slate-950 shadow"
+                              >
+                                +{item.def.rewardDiamonds} 💎
+                              </button>
+                            ) : (
+                              <span className="shrink-0 rounded-xl border border-amber-300/25 bg-black/25 px-2 py-1 text-[10px] font-black text-amber-200 tabular-nums">
+                                +{item.def.rewardDiamonds} 💎
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-2 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/35">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{
+                                  width: `${item.pct}%`,
+                                  backgroundColor: item.claimed
+                                    ? '#34d399'
+                                    : item.unlocked
+                                    ? '#fbbf24'
+                                    : '#818cf8',
+                                }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono-nums font-bold text-indigo-200">
+                              {item.current}/{item.target}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -772,7 +988,15 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
       })()}
 
       {/* Monster / Boss Dossier Modal */}
-      {activeMonster && (
+      {activeMonster && activeMonster.isBoss && (
+        <BossDossierModal
+          boss={activeMonster}
+          ctaLabel="Закрыть"
+          onConfirm={() => setActiveMonster(null)}
+          onClose={() => setActiveMonster(null)}
+        />
+      )}
+      {activeMonster && !activeMonster.isBoss && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-4"
           role="dialog"

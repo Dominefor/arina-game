@@ -15,6 +15,7 @@
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior: none;
+    overflow-x: hidden;
   }
 }
 
@@ -1049,6 +1050,101 @@ button,
   animation: wtComboTrail 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes wtAnswerArc {
+  0% {
+    opacity: 0;
+    transform: translateY(72px) scale(0.85) rotate(-4deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(18px) scale(1.16) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wtHangingBrickDrop {
+  0% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.04);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(76px) scale(0.96, 1.06);
+  }
+  100% {
+    opacity: 0.15;
+    transform: translateY(84px) scale(0.9, 0.85);
+  }
+}
+
+@keyframes wtWaveGlow {
+  0%, 100% {
+    filter: brightness(1);
+    transform: scale(1);
+  }
+  45% {
+    filter: brightness(1.45);
+    transform: scale(1.12);
+    box-shadow: 0 0 14px rgba(253, 224, 71, 0.95);
+  }
+}
+
+@keyframes wtDiamondFly {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.7);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.15);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-64px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-96px) scale(0.82);
+  }
+}
+
+@keyframes wtFireworkPop {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.35);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx, 0px), var(--fy, -30px)) scale(1.15);
+  }
+}
+
+.animate-wt-answer-arc {
+  animation: wtAnswerArc 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wt-hanging-drop {
+  animation: wtHangingBrickDrop 0.45s cubic-bezier(0.38, 0.04, 0.78, 0.96) forwards;
+}
+
+.animate-wt-wave-glow {
+  animation: wtWaveGlow 0.55s ease-in-out forwards;
+}
+
+.animate-wt-diamond-fly {
+  animation: wtDiamondFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wt-firework-pop {
+  animation: wtFireworkPop 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);
 }
@@ -1194,7 +1290,7 @@ button,
     background-position-y: 0px;
   }
   100% {
-    background-position-y: 88px;
+    background-position-y: 96px;
   }
 }
 
@@ -1306,7 +1402,7 @@ button,
 }
 
 .animate-aqua-flow {
-  animation: aquaFlowDown var(--track-dur, 0.95s) linear infinite;
+  animation: aquaFlowDown var(--track-dur, 0.9s) linear infinite;
 }
 
 .animate-rope-plank {
@@ -1362,16 +1458,197 @@ button,
   }
 }
 
+@keyframes focusBgCruise {
+  0%, 100% {
+    transform: scale(1.04) translate(-2px, 0px);
+  }
+  50% {
+    transform: scale(1.13) translate(2px, 4px);
+  }
+}
+
+@keyframes focusBgDash {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  30% {
+    transform: scale(1.22) translateY(-4px);
+    filter: brightness(1.16);
+  }
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes focusLandmarkLeft {
+  0% {
+    opacity: 0;
+    transform: translate(18px, 0px) scale(0.32);
+  }
+  14% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-38px, 310px) scale(1.48);
+  }
+}
+
+@keyframes focusLandmarkRight {
+  0% {
+    opacity: 0;
+    transform: translate(-18px, 0px) scale(0.32);
+  }
+  14% {
+    opacity: 0.95;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(38px, 310px) scale(1.48);
+  }
+}
+
+@keyframes focusWindBurst {
+  0% {
+    opacity: 0;
+    transform: translateY(-40px) scaleY(0.5);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(250px) scaleY(1.65);
+  }
+}
+
+@keyframes focusRadialStreak {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--rdeg, 0deg)) translateY(0px) scaleY(0.4);
+  }
+  22% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--rdeg, 0deg)) translateY(270px) scaleY(1.8);
+  }
+}
+
 .animate-focus-soft-bounce {
   animation: focusSoftBounce 0.48s ease-in-out;
 }
 
 .animate-focus-run-bob {
-  animation: focusRunBob 0.56s ease-in-out infinite;
+  animation: focusRunBob 0.52s ease-in-out infinite;
 }
 
 .animate-focus-gate-fly-past {
-  animation: focusGateFlyPast 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: focusGateFlyPast 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-focus-bg-cruise {
+  animation: focusBgCruise var(--bg-cruise-dur, 4.2s) ease-in-out infinite;
+}
+
+.animate-focus-bg-dash {
+  animation: focusBgDash 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-focus-landmark-left {
+  animation: focusLandmarkLeft var(--lm-dur, 1.35s) cubic-bezier(0.55, 0.04, 0.85, 0.35) infinite;
+}
+
+.animate-focus-landmark-right {
+  animation: focusLandmarkRight var(--lm-dur, 1.35s) cubic-bezier(0.55, 0.04, 0.85, 0.35) infinite;
+}
+
+.animate-focus-wind-burst {
+  animation: focusWindBurst 0.46s ease-out forwards;
+}
+
+.animate-focus-radial-streak {
+  animation: focusRadialStreak 0.46s ease-out forwards;
+}
+
+@keyframes emeraldCtaPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.52), 0 4px 16px rgba(16, 185, 129, 0.28);
+  }
+  50% {
+    transform: scale(1.045);
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0), 0 6px 22px rgba(16, 185, 129, 0.5);
+  }
+}
+
+.animate-emerald-cta-pulse {
+  animation: emeraldCtaPulse 2s ease-in-out infinite;
+}
+
+/* Seasonal gentle snowfall (GPU transform-only, pointer-events-none) */
+@keyframes snowfall {
+  0% {
+    transform: translate3d(0, -4vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+.animate-snowfall {
+  animation: snowfall 12s linear infinite;
+  will-change: transform;
+}
+
+/* Soften white cutout halos on hub building sprites */
+.hub-sprite-blend {
+  filter: drop-shadow(0 6px 12px rgba(4, 12, 18, 0.52)) brightness(0.96) contrast(1.04);
+}
+
+/* Sequential drop-in for crystals laid into division hint baskets */
+@keyframes basketCrystalIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) rotate(45deg) scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) rotate(45deg) scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(45deg) scale(1);
+  }
+}
+
+.animate-basket-crystal-in {
+  animation: basketCrystalIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes passwordShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px); }
+  36% { transform: translateX(8px); }
+  54% { transform: translateX(-6px); }
+  72% { transform: translateX(6px); }
+  90% { transform: translateX(-3px); }
+}
+
+.animate-password-shake {
+  animation: passwordShake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1409,6 +1686,11 @@ button,
   .animate-wt-roof-lift,
   .animate-wt-aurora-wave,
   .animate-wt-combo-trail,
+  .animate-wt-answer-arc,
+  .animate-wt-hanging-drop,
+  .animate-wt-wave-glow,
+  .animate-wt-diamond-fly,
+  .animate-wt-firework-pop,
   .animate-shooting-star,
   .animate-pine-sway,
   .animate-deer-prowl,
@@ -1446,7 +1728,13 @@ button,
   .animate-focus-speed-line,
   .animate-focus-water-bob,
   .animate-focus-run-bob,
-  .animate-focus-trail-drift {
+  .animate-focus-bg-cruise,
+  .animate-focus-landmark-left,
+  .animate-focus-landmark-right,
+  .animate-focus-trail-drift,
+  .animate-emerald-cta-pulse,
+  .animate-snowfall,
+  .animate-password-shake {
     animation: none !important;
   }
 }

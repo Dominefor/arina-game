@@ -123,20 +123,52 @@ export function isArtColorUnlocked(
   return false;
 }
 
+export type StickerCategory = 'sky' | 'nature' | 'magic';
+
+export interface StickerCategoryDef {
+  id: StickerCategory;
+  label: string;
+  emoji: string;
+}
+
+export const STICKER_CATEGORIES: StickerCategoryDef[] = [
+  {id: 'sky', label: 'Небо', emoji: '✨'},
+  {id: 'nature', label: 'Природа', emoji: '🌸'},
+  {id: 'magic', label: 'Магия', emoji: '💎'},
+];
+
 export interface StickerDef {
   kind: ArtStickerKind;
   label: string;
   emoji: string;
   color: string;
+  category: StickerCategory;
 }
 
 export const ART_STICKERS: StickerDef[] = [
-  {kind: 'star', label: 'Звезда', emoji: '⭐', color: '#fde047'},
-  {kind: 'heart', label: 'Сердечко', emoji: '💖', color: '#f472b6'},
-  {kind: 'butterfly', label: 'Бабочка', emoji: '🦋', color: '#38bdf8'},
-  {kind: 'note', label: 'Нотка', emoji: '♪', color: '#c084fc'},
-  {kind: 'crystal', label: 'Кристалл', emoji: '💎', color: '#22d3ee'},
-  {kind: 'firefly', label: 'Светлячок', emoji: '✨', color: '#fef08a'},
+  // Волшебство и небо (8)
+  {kind: 'star', label: 'Звезда', emoji: '⭐', color: '#fde047', category: 'sky'},
+  {kind: 'crescent', label: 'Полумесяц', emoji: '🌙', color: '#fef08a', category: 'sky'},
+  {kind: 'rainbow', label: 'Радуга', emoji: '🌈', color: '#f472b6', category: 'sky'},
+  {kind: 'cloud', label: 'Облачко', emoji: '☁️', color: '#e0f2fe', category: 'sky'},
+  {kind: 'snowflake', label: 'Снежинка', emoji: '❄️', color: '#7dd3fc', category: 'sky'},
+  {kind: 'lightning', label: 'Молния', emoji: '⚡', color: '#facc15', category: 'sky'},
+  {kind: 'firefly', label: 'Блёстки', emoji: '✨', color: '#fef08a', category: 'sky'},
+  {kind: 'flame', label: 'Огонёк', emoji: '🔥', color: '#fb923c', category: 'sky'},
+  // Милота и природа (8)
+  {kind: 'heart', label: 'Сердечко', emoji: '💖', color: '#f472b6', category: 'nature'},
+  {kind: 'butterfly', label: 'Бабочка', emoji: '🦋', color: '#38bdf8', category: 'nature'},
+  {kind: 'flower', label: 'Цветок', emoji: '🌺', color: '#fb7185', category: 'nature'},
+  {kind: 'daisy', label: 'Ромашка', emoji: '🌼', color: '#fef08a', category: 'nature'},
+  {kind: 'leaf', label: 'Листик', emoji: '🍃', color: '#4ade80', category: 'nature'},
+  {kind: 'mushroom', label: 'Грибочек', emoji: '🍄', color: '#f87171', category: 'nature'},
+  {kind: 'paw', label: 'Лапка', emoji: '🐾', color: '#c084fc', category: 'nature'},
+  {kind: 'strawberry', label: 'Клубничка', emoji: '🍓', color: '#fb7185', category: 'nature'},
+  // Сокровища и музыка (4)
+  {kind: 'note', label: 'Нотка ♪', emoji: '♪', color: '#c084fc', category: 'magic'},
+  {kind: 'guitar', label: 'Гитара', emoji: '🎸', color: '#fb923c', category: 'magic'},
+  {kind: 'crystal', label: 'Кристалл', emoji: '💎', color: '#22d3ee', category: 'magic'},
+  {kind: 'crown', label: 'Корона', emoji: '👑', color: '#fbbf24', category: 'magic'},
 ];
 
 export function isArtworkComplete(

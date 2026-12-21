@@ -98,10 +98,16 @@ export const FocusOnboarding: React.FC<FocusOnboardingProps> = ({onComplete, onS
           )}
           {idx === 1 && (
             <div className="mt-4 flex gap-3">
-              <span className="rounded-2xl bg-white px-4 py-2 text-lg font-black text-rose-500 shadow-lg">
+              <span
+                className="rounded-2xl bg-white px-4 py-2 text-lg font-black shadow-lg"
+                style={{color: '#ef4444'}}
+              >
                 СИНИЙ
               </span>
-              <span className="rounded-2xl bg-white px-4 py-2 text-lg font-black text-sky-500 shadow-lg">
+              <span
+                className="rounded-2xl bg-white px-4 py-2 text-lg font-black shadow-lg"
+                style={{color: '#2563eb'}}
+              >
                 ЗЕЛЁНЫЙ
               </span>
             </div>

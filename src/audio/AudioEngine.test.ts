@@ -254,3 +254,162 @@ test('AudioEngine prevents stale AbortError from clobbering active track status 
     (globalThis as {Audio?: unknown}).Audio = prevAudio;
   }
 });
+
+test('setTempMusicMuted pauses only BGM without suspending AudioContext and blocks auto-resume until unmuted', async () => {
+  const prevWindow = (globalThis as {window?: unknown}).window;
+  const prevDocument = (globalThis as {document?: unknown}).document;
+  const prevAudio = (globalThis as {Audio?: unknown}).Audio;
+
+  let playCalls = 0;
+  let loadCalls = 0;
+  let suspendCalls = 0;
+  const visibilityListeners: Array<() => void> = [];
+
+  class MockAudioParam {
+    value = 0;
+    setValueAtTime() {}
+    exponentialRampToValueAtTime() {}
+  }
+
+  class MockAudioContext {
+    state = 'running';
+    currentTime = 0.5;
+    destination = {};
+    resume() {
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    suspend() {
+      suspendCalls += 1;
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: new MockAudioParam(),
+        connect() {},
+        start() {},
+        stop() {},
+      };
+    }
+    createGain() {
+      return {gain: new MockAudioParam(), connect() {}};
+    }
+  }
+
+  let audioInst: MockAudio | null = null;
+  class MockAudio {
+    public src = '';
+    public loop = false;
+    public volume = 1;
+    public paused = true;
+    public currentTime = 0;
+    public preload = 'auto';
+    private listeners = new Map<string, Array<() => void>>();
+
+    constructor() {
+      audioInst = this;
+    }
+    setAttribute() {}
+    load() {
+      loadCalls += 1;
+      this.paused = true;
+    }
+    addEventListener(type: string, cb: () => void) {
+      const list = this.listeners.get(type) || [];
+      list.push(cb);
+      this.listeners.set(type, list);
+    }
+    play() {
+      playCalls += 1;
+      this.paused = false;
+      for (const cb of this.listeners.get('playing') || []) cb();
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+      for (const cb of this.listeners.get('pause') || []) cb();
+    }
+  }
+
+  const docObj = {
+    hidden: false,
+    addEventListener(type: string, cb: () => void) {
+      if (type === 'visibilitychange') visibilityListeners.push(cb);
+    },
+  };
+
+  (globalThis as {window?: unknown}).window = {
+    AudioContext: MockAudioContext,
+    addEventListener: () => {},
+    setTimeout: globalThis.setTimeout,
+  };
+  (globalThis as {document?: unknown}).document = docObj;
+  (globalThis as {Audio?: unknown}).Audio = MockAudio;
+
+  let engine: AudioEngineImpl | null = null;
+  try {
+    engine = new AudioEngineImpl(MOCK_TRACKS);
+    engine.playTrack('hub');
+    await Promise.resolve();
+    assert.equal(playCalls, 1);
+    assert.equal(loadCalls, 1);
+    assert.equal(engine.getStatus().isPlaying, true);
+    audioInst!.currentTime = 42.5;
+
+    // Entering Guitar: pause ONLY bgmAudio, keep AudioContext running and currentTime/currentTrack intact
+    engine.setTempMusicMuted(true);
+    assert.equal(engine.isTempMusicMuted(), true);
+    assert.equal(audioInst!.paused, true);
+    assert.equal(audioInst!.currentTime, 42.5);
+    assert.equal(suspendCalls, 0);
+    assert.equal(engine.getStatus().isPlaying, false);
+    assert.equal(engine.getStatus().needsPrompt, false);
+    assert.equal(engine.getStatus().currentTrack, 'hub');
+
+    // First tap / unlockAudio or tab visibilitychange MUST NOT restart BGM while temp-muted
+    engine.unlockAudio();
+    docObj.hidden = false;
+    for (const cb of visibilityListeners) cb();
+    assert.equal(playCalls, 1);
+    assert.equal(audioInst!.paused, true);
+
+    // Track switch while muted stores next track without starting playback
+    engine.playTrack('wardrobe');
+    assert.equal(engine.getStatus().currentTrack, 'wardrobe');
+    assert.equal(playCalls, 1);
+    assert.equal(audioInst!.paused, true);
+
+    // Restore back to hub before unmuting to also verify seamless resume without reload
+    engine.playTrack('hub');
+    assert.equal(playCalls, 1);
+
+    // Leaving Guitar: unmuting resumes BGM cleanly from preserved position without reloading
+    engine.setTempMusicMuted(false);
+    await Promise.resolve();
+    assert.equal(engine.isTempMusicMuted(), false);
+    assert.equal(playCalls, 2);
+    assert.equal(loadCalls, 1);
+    assert.equal(audioInst!.currentTime, 42.5);
+    assert.equal(engine.getStatus().isPlaying, true);
+    assert.equal(engine.getStatus().currentTrack, 'hub');
+
+    // Verify switching track while muted then unmuting loads & plays the new track
+    engine.setTempMusicMuted(true);
+    engine.playTrack('word-tower');
+    assert.equal(playCalls, 2);
+    engine.setTempMusicMuted(false);
+    await Promise.resolve();
+    assert.equal(playCalls, 3);
+    assert.equal(loadCalls, 2);
+    assert.equal(engine.getStatus().currentTrack, 'word-tower');
+    assert.equal(engine.getStatus().isPlaying, true);
+  } finally {
+    engine?.dispose();
+    (globalThis as {window?: unknown}).window = prevWindow;
+    (globalThis as {document?: unknown}).document = prevDocument;
+    (globalThis as {Audio?: unknown}).Audio = prevAudio;
+  }
+});
+

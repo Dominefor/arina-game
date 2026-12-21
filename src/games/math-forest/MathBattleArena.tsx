@@ -8,7 +8,6 @@ import {
   PackageOpen,
   RotateCcw,
   Shield,
-  Sparkles,
   Swords,
   X,
   Zap,
@@ -20,18 +19,22 @@ import {
 } from '../../audio/AudioEngine';
 import {getCampfirePerks} from '../../data/campfireProgress';
 import {getItemById} from '../../data/wardrobeCatalog';
+import {getLocalDateKey} from '../../quests/questGenerator';
 import type {ExpeditionConfig, MathOperation, PlayerState} from '../../types/game';
-import {ArinaAvatar, PetSprite} from '../../components/avatar/ArinaAvatar';
+import {ArinaAvatar} from '../../components/avatar/ArinaAvatar';
 import {MonsterSprite} from '../../components/monsters/MonsterSprite';
 import {BG_BOSS_DEFENSE} from '../../assets/backgrounds';
 import {BiomeBackground} from './BiomeBackground';
-import {CampfireDefenseScene} from './CampfireDefenseScene';
+import {BossDefenseOnboarding} from './BossDefenseOnboarding';
+import {BossDossierModal} from './BossDossierModal';
+import {BossDistanceBar, CampfireDefenseScene} from './CampfireDefenseScene';
+import {DivisionBasketsHint, MultiplicationGridHint} from './DivisionBasketsHint';
+import {FloatingFirefly} from './FloatingFirefly';
 import {
+  BOSS_ZONE_START,
   type BossDefenseZone,
   type EnemyEnterAnimKind,
   type EnemyExitAnimKind,
-  PET_SHORT_BADGE,
-  WEAPON_SHORT_BADGE,
   advanceBossDefenseZone,
   applyCarryoverToNextMonster,
   calculatePlayerAttack,
@@ -44,12 +47,12 @@ import {
   getPetShortLabel,
   getWeaponShortLabel,
 } from './combatLogic';
-import {getBiomeForWave, pickMonstersForRun} from './content/biomesAndMonsters';
+import {getBiomeForExpedition, pickMonstersForRun} from './content/biomesAndMonsters';
 import {getMilestoneForNight} from './content/bossChronicles';
 import {
   type MathProblem,
   type SmartMixContext,
-  generateProblem,
+  generateUniqueProblem,
   scheduleRevanche,
 } from './mathEngine';
 import {getUnlockState} from './progression';
@@ -82,6 +85,7 @@ interface MathBattleArenaProps {
   config: ExpeditionConfig;
   onFinish: (summary: BattleResultSummary) => void;
   onExitEarly: () => void;
+  onMarkBossIntroSeen?: () => void;
 }
 
 type HitFxKind = 'slash' | 'crit' | 'super' | 'block';
@@ -142,6 +146,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   config,
   onFinish,
   onExitEarly,
+  onMarkBossIntroSeen,
 }) => {
   const totalStages = config.waveCount;
   const petId = state.avatar.pet;
@@ -177,6 +182,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       isCustom,
       isStrictWarmup,
       maxTable: unlock.maxTable,
+      srsFacts: state.srsFacts,
+      todayKey: getLocalDateKey(),
     };
   }, [config.presetId, config.title, state]);
 
@@ -198,7 +205,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     return undefined;
   }, [state.nightsSurvived, runBoss?.id]);
 
-  // Pre-build initial buffer of problems (weighting Trickster first monster if needed)
+  // Pre-build initial buffer of unique problems (no consecutive duplicates!)
   const initialQueue = useMemo(() => {
     const q: MathProblem[] = [];
     for (let i = 0; i < totalStages + 6; i++) {
@@ -206,7 +213,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       const statusGrp = m ? getMonsterStatusMeta(m.trait).id : 'prize';
       const ctx: SmartMixContext =
         statusGrp === 'trickster' ? {...mixContext, preferAttentionChance: 0.65} : mixContext;
-      q.push(generateProblem(config, state.factStats, state.contentPacks, Math.random, ctx));
+      const avoid = q.slice(-3).map((item) => item.prompt);
+      q.push(generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx));
     }
     return q;
   }, [config, state.factStats, state.contentPacks, totalStages, mixContext, monsters]);
@@ -227,11 +235,17 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [statusTooltipOpen, setStatusTooltipOpen] = useState(false);
 
   const [bossEnragedAnnounced, setBossEnragedAnnounced] = useState(false);
-  const [bossZone, setBossZone] = useState<BossDefenseZone>(1);
+  const [rageFlashActive, setRageFlashActive] = useState(false);
+  const [rageShieldFlashKey, setRageShieldFlashKey] = useState(0);
+  const [bossZone, setBossZone] = useState<BossDefenseZone>(BOSS_ZONE_START);
   const [secondWindUsed, setSecondWindUsed] = useState(false);
   const [secondWindActive, setSecondWindActive] = useState(false);
   const [bossAlarmActive, setBossAlarmActive] = useState(false);
   const [bossDawnActive, setBossDawnActive] = useState(false);
+  const [bossIntroOpen, setBossIntroOpen] = useState(false);
+  const [bossDossierOpen, setBossDossierOpen] = useState(false);
+  const [bossEntrancePendingDossier, setBossEntrancePendingDossier] = useState(false);
+  const bossIntroSeenRef = useRef(Boolean(state.bossDefenseIntroSeen));
 
   const [playerHp, setPlayerHp] = useState(MAX_PLAYER_HP);
   const [shieldCount, setShieldCount] = useState(petEffect === 'shield' ? 1 : 0);
@@ -281,8 +295,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const actionLockRef = useRef(false);
   const timeoutsRef = useRef<number[]>([]);
 
-  // Golden firefly mechanic
-  const [firefly, setFirefly] = useState<{id: number; x: number; y: number} | null>(null);
+  // Golden firefly mechanic (smoothly animated in FloatingFirefly)
+  const [fireflyId, setFireflyId] = useState<number | null>(null);
 
   // Phase: 'combat' | 'chest' | 'done'
   const [phase, setPhase] = useState<'combat' | 'chest' | 'done'>('combat');
@@ -319,7 +333,20 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const statusMeta = getMonsterStatusMeta(currentMonster.trait);
   const enrageRatio = currentMonster.trait === 'enrage_fast' ? 0.6 : 0.5;
   const isBossEnraged = isBossStage && monsterHp <= Math.floor(monsterMaxHp * enrageRatio);
-  const biome = getBiomeForWave(stageIdx, totalStages);
+  const randomBiomeSeed = useMemo(() => Math.floor(Math.random() * 1000), []);
+  const biome = useMemo(
+    () =>
+      getBiomeForExpedition(
+        config.presetId,
+        randomBiomeSeed,
+        !config.presetId ||
+          config.presetId === 'random' ||
+          config.title === 'Случайное приключение' ||
+          config.title === 'Случайный поход' ||
+          config.title === 'Свой заход'
+      ),
+    [config.presetId, config.title, randomBiomeSeed]
+  );
 
   // Switch music when reaching final boss
   useEffect(() => {
@@ -330,23 +357,27 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
   // Spawn Golden Firefly periodically (firefly pets & lantern weapon double frequency)
   useEffect(() => {
-    if (phase !== 'combat' || hintModal || helpOpen || isTransitioning || turnCounter === 0) {
+    if (
+      phase !== 'combat' ||
+      hintModal ||
+      helpOpen ||
+      bossIntroOpen ||
+      bossDossierOpen ||
+      isTransitioning ||
+      turnCounter === 0
+    ) {
       return;
     }
     const intervalTurns = petEffect === 'firefly' || weaponEffect === 'lantern' ? 2 : 4;
     if (turnCounter % intervalTurns === 0) {
       const id = Date.now();
-      setFirefly({
-        id,
-        x: 24 + Math.random() * 52,
-        y: 22 + Math.random() * 34,
-      });
+      setFireflyId(id);
       const timer = window.setTimeout(() => {
-        setFirefly((cur) => (cur?.id === id ? null : cur));
-      }, 4500);
+        setFireflyId((cur) => (cur === id ? null : cur));
+      }, 4800);
       return () => window.clearTimeout(timer);
     }
-  }, [turnCounter, phase, hintModal, helpOpen, isTransitioning, petEffect, weaponEffect]);
+  }, [turnCounter, phase, hintModal, helpOpen, bossIntroOpen, bossDossierOpen, isTransitioning, petEffect, weaponEffect]);
 
   // Extreme mode 12s timer
   useEffect(() => {
@@ -355,6 +386,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       config.tempo !== 'extreme' ||
       hintModal ||
       helpOpen ||
+      bossIntroOpen ||
+      bossDossierOpen ||
       isTransitioning ||
       bossAlarmActive ||
       !currentProblem
@@ -374,7 +407,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }, 1000);
     return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProblem?.id, phase, hintModal, helpOpen, isTransitioning, bossAlarmActive]);
+  }, [currentProblem?.id, phase, hintModal, helpOpen, bossIntroOpen, bossDossierOpen, isTransitioning, bossAlarmActive]);
 
   const showPopup = (text: string, color = '#fde047') => {
     const id = Date.now() + Math.random();
@@ -394,15 +427,25 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
   const ensureQueueBuffer = (
     arr: MathProblem[],
-    targetStatusGroup?: ReturnType<typeof getMonsterStatusMeta>['id']
+    targetStatusGroup?: ReturnType<typeof getMonsterStatusMeta>['id'],
+    lastShownPrompt?: string
   ): MathProblem[] => {
     const next = [...arr];
     const ctx: SmartMixContext =
       targetStatusGroup === 'trickster'
         ? {...mixContext, preferAttentionChance: 0.65}
         : mixContext;
-    while (next.length < 4) {
-      next.push(generateProblem(config, state.factStats, state.contentPacks, Math.random, ctx));
+    while (next.length < 5) {
+      const avoid = [
+        ...(lastShownPrompt ? [lastShownPrompt] : []),
+        ...next.slice(-3).map((p) => p.prompt),
+      ];
+      next.push(generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx));
+    }
+    // Never let the immediately upcoming prompt match the one just answered
+    if (lastShownPrompt && next[0] && !next[0].isRevanche && next[0].prompt === lastShownPrompt) {
+      const avoid = [lastShownPrompt, ...next.slice(1, 4).map((p) => p.prompt)];
+      next[0] = generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx);
     }
     // If transitioning onto a Trickster enemy, ensure the active prompt reflects trickster style when possible
     if (
@@ -411,10 +454,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       !next[0].isRevanche &&
       next[0].format === 'classic'
     ) {
-      next[0] = generateProblem(
+      const avoid = [
+        ...(lastShownPrompt ? [lastShownPrompt] : []),
+        ...next.slice(1, 4).map((p) => p.prompt),
+      ];
+      next[0] = generateUniqueProblem(
         config,
         state.factStats,
         state.contentPacks,
+        avoid,
         Math.random,
         {...mixContext, preferAttentionChance: 0.75}
       );
@@ -495,12 +543,26 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     if (isBossStage && !opts.isSuper) earnedHere += 1;
 
     let swiftCritBonus = false;
+    let rageVictoryBonus = false;
+    let farDefenseBonus = false;
+    const nextZoneForAttack = isBossStage
+      ? advanceBossDefenseZone(bossZone, opts.isSuper ? 'super' : 'hit')
+      : bossZone;
+
     if (defeated) {
       if (isBossStage) {
         const bonusFromPet = petEffect === 'combo' || petEffect === 'diamonds' ? 2 : 0;
         earnedHere += (config.bossDoubleReward ? 18 : 10) + bonusFromPet;
+        if (isBossEnraged || bossEnragedAnnounced) {
+          earnedHere += 2;
+          rageVictoryBonus = true;
+        }
+        if (nextZoneForAttack === 4) {
+          earnedHere += 2;
+          farDefenseBonus = true;
+        }
       } else {
-        earnedHere += config.bossDoubleReward ? 2 : 1;
+        earnedHere += config.bossDoubleReward ? 5 : 3;
       }
       if (statusMeta.id === 'prize') {
         earnedHere *= 2;
@@ -524,10 +586,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       if (opts.isSuper) {
         setCampfireWaveKey((k) => k + 1);
       }
-      setBossZone((z) => advanceBossDefenseZone(z, opts.isSuper ? 'super' : 'hit'));
+      setBossZone(nextZoneForAttack);
     }
 
     const gemTag = earnedHere > 0 ? ` · +${earnedHere} 💎` : '';
+    const extraBossTags = [
+      rageVictoryBonus ? 'ЯРОСТЬ +2 💎' : '',
+      farDefenseBonus ? 'В ЧАЩЕ +2 💎' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     if (opts.isSuper) {
       const prefix = isBossStage
         ? 'ВСПЫШКА КОСТРА! +1 🛡️'
@@ -537,6 +605,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         ? 'ПРОБИТИЕ! +1 🛡️'
         : 'СУПЕР-УДАР! +1 🛡️';
       showPopup(`${prefix} -${calc.damage}${gemTag}`, '#f472b6');
+    } else if (defeated && extraBossTags) {
+      showPopup(`ПОБЕДА! ${extraBossTags}${gemTag}`, '#fde047');
     } else if (swiftCritBonus) {
       showPopup(`ШУСТРЫЙ КРИТ +2 💎! -${calc.damage}`, '#38bdf8');
     } else if (calc.armorPierced) {
@@ -566,6 +636,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       nextEnemyHp <= Math.floor(monsterMaxHp * enrageRatio)
     ) {
       setBossEnragedAnnounced(true);
+      setRageFlashActive(true);
+      scheduleTimeout(() => setRageFlashActive(false), 2400);
       if (currentMonster.trait === 'shield_phase') {
         setEnemyArmorPips(1);
         setMonsterShielded(true);
@@ -576,6 +648,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       }, 180);
     }
 
+    const answeredPrompt = currentProblem?.prompt;
     // Wait short recoil (240ms) then handle either continue or wave transition
     scheduleTimeout(() => {
       setPlayerAnim('idle');
@@ -585,7 +658,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       if (!defeated) {
         if (opts.consumeQuestion) {
-          setQueue((prev) => ensureQueueBuffer(prev.slice(1), statusMeta.id));
+          setQueue((prev) => ensureQueueBuffer(prev.slice(1), statusMeta.id, answeredPrompt));
           questionStartRef.current = Date.now();
         }
         actionLockRef.current = false;
@@ -624,7 +697,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         setArinaHopping(true);
         setWaveBanner({
           title: nextMonster.isBoss
-            ? 'ТРЕВОГА У КОСТРА! 🔥'
+            ? '⚠️ БОСС ПОЯВИЛСЯ!'
             : `Этап ${nextStage + 1} / ${totalStages}`,
           carryover: carryover > 0 ? carryover : undefined,
         });
@@ -634,7 +707,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           audioEngine.playSfx('bossAlarm');
         }
 
-        const transitionMs = nextMonster.isBoss ? 980 : 380;
+        const transitionMs = nextMonster.isBoss ? 1200 : 380;
         scheduleTimeout(() => {
           setArinaHopping(false);
           setEnemyExitKind(null);
@@ -644,19 +717,20 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           setEnemyArmorPips(getInitialArmorPips(nextStatusMeta.id));
           setShadowVeilActive(getInitialShadowVeil(nextStatusMeta.id));
           setBossEnragedAnnounced(false);
+          setRageFlashActive(false);
           setBossAlarmActive(false);
           setWaveBanner(null);
           setEnemyEnterKind(getEnemyEnterAnimKind(nextMonster.kind));
 
           if (opts.consumeQuestion) {
-            setQueue((prev) => ensureQueueBuffer(prev.slice(1), nextStatusMeta.id));
+            setQueue((prev) => ensureQueueBuffer(prev.slice(1), nextStatusMeta.id, answeredPrompt));
           } else {
-            setQueue((prev) => ensureQueueBuffer(prev, nextStatusMeta.id));
+            setQueue((prev) => ensureQueueBuffer(prev, nextStatusMeta.id, answeredPrompt));
           }
           questionStartRef.current = Date.now();
 
           if (nextMonster.isBoss) {
-            setBossZone(1);
+            setBossZone(BOSS_ZONE_START);
             setSecondWindUsed(false);
             setSecondWindActive(false);
             const bossShieldGain =
@@ -664,19 +738,17 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             if (bossShieldGain > 0) {
               setShieldCount((s) => s + bossShieldGain);
             }
-            scheduleTimeout(() => {
-              audioEngine.playSfx('bossRoar');
-              if (milestoneInfo) {
-                showPopup(`«${milestoneInfo.preBattleQuote}»`, '#fde047');
-              } else if (petEffect === 'dragon') {
-                setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
-                showPopup(`${petShortNoun} лечит: +1 ❤️!`, '#34d399');
-              } else if (bossShieldGain > 0) {
-                showPopup(`+${bossShieldGain} 🛡️ защита у Костра!`, '#fde047');
-              } else {
-                showPopup(`ЗАЩИТИ КОСТЁР!`, '#fb7185');
-              }
-            }, 160);
+            audioEngine.playSfx('bossRoar');
+            if (petEffect === 'dragon') {
+              setPlayerHp((hp) => Math.min(MAX_PLAYER_HP, hp + 1));
+            }
+            // First time ever meeting a boss: show short onboarding, then Dossier. Otherwise open Dossier directly.
+            if (!bossIntroSeenRef.current) {
+              setBossEntrancePendingDossier(true);
+              setBossIntroOpen(true);
+            } else {
+              setBossDossierOpen(true);
+            }
           } else {
             setTauntBubble(nextMonster.taunt);
           }
@@ -697,6 +769,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       phase !== 'combat' ||
       hintModal ||
       helpOpen ||
+      bossIntroOpen ||
+      bossDossierOpen ||
       isTransitioning ||
       bossAlarmActive ||
       superCharge < superMax ||
@@ -722,6 +796,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       phase !== 'combat' ||
       hintModal ||
       helpOpen ||
+      bossIntroOpen ||
+      bossDossierOpen ||
       isTransitioning ||
       bossAlarmActive ||
       actionLockRef.current
@@ -787,6 +863,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       if (isBossStage) {
         setDomeFlickerKey((k) => k + 1);
         setBossZone((z) => advanceBossDefenseZone(z, 'miss'));
+        if (isBossEnraged) {
+          setRageShieldFlashKey((k) => k + 1);
+        }
       }
 
       let nextHp = playerHp;
@@ -832,8 +911,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const handleCloseHintAndContinue = () => {
     if (!hintModal) return;
     audioEngine.playSfx('tap');
-    const rest = queue.slice(1);
-    const updated = ensureQueueBuffer(scheduleRevanche(rest, hintModal), statusMeta.id);
+    const restBuffered = ensureQueueBuffer(queue.slice(1), statusMeta.id, hintModal.prompt);
+    const updated = scheduleRevanche(restBuffered, hintModal);
     setHintModal(null);
     setTypedInput('');
     setMonsterShielded(false);
@@ -842,9 +921,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   };
 
   const handleCatchFirefly = () => {
-    if (!firefly) return;
+    if (fireflyId === null) return;
     audioEngine.playSfx('diamond');
-    setFirefly(null);
+    setFireflyId(null);
     setDiamondsEarned((d) => d + 2);
     setShieldCount((s) => s + 1);
     setFirefliesCaught((c) => c + 1);
@@ -916,7 +995,6 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   }
 
   const enemyHpPct = Math.max(0, Math.min(100, Math.round((monsterHp / monsterMaxHp) * 100)));
-  const stagesLeftToBoss = Math.max(0, totalStages - 1 - stageIdx);
 
   const statusPill = (
     <button
@@ -926,27 +1004,38 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         audioEngine.playSfx('tap');
         setStatusTooltipOpen((o) => !o);
       }}
-      className={`game-btn inline-flex items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[9.5px] font-black shadow-sm ${statusMeta.badgeClass}`}
+      title={statusMeta.label}
+      aria-label={`Статус врага: ${statusMeta.label}`}
+      className={`game-btn inline-flex h-6 min-w-6 items-center justify-center rounded-lg border px-1 text-xs font-black shadow-sm ${statusMeta.badgeClass}`}
     >
       <span>{statusMeta.icon}</span>
-      <span>{statusMeta.shortBadge}</span>
-      <span className="opacity-70 text-[8.5px]">ⓘ</span>
     </button>
   );
 
   return (
     <div
       data-testid="battle-arena-root"
-      className="h-[100dvh] flex flex-col justify-between overflow-hidden pt-safe pb-safe w-full max-w-3xl mx-auto px-2.5 sm:px-4 gap-1.5 sm:gap-2"
+      className="h-[100dvh] flex flex-col justify-start overflow-hidden pt-safe pb-safe w-full max-w-3xl mx-auto px-2.5 sm:px-4 gap-2 sm:gap-2.5"
     >
       {/* Top Arena Scene */}
       <div
-        className={`relative shrink-0 overflow-hidden rounded-3xl border ${
+        className={`relative ${
+          useKeypad ? 'flex-1 min-h-[148px] sm:min-h-[186px]' : 'flex-1 min-h-[178px]'
+        } flex flex-col justify-between overflow-hidden rounded-3xl border ${
           isBossStage
             ? 'border-rose-400/55 shadow-[0_0_26px_rgba(244,63,94,0.28)]'
             : 'border-white/15 shadow-xl'
-        } p-2.5 sm:p-3 transition-transform ${playerAnim === 'hurt' ? 'animate-hit-shake' : ''}`}
+        } p-2 sm:p-3 transition-transform ${
+          playerAnim === 'hurt' || bossAlarmActive ? 'animate-hit-shake' : ''
+        }`}
       >
+        {/* Dramatic Dark Vignette Flash during cinematic boss entrance (~1.2s) */}
+        {bossAlarmActive && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-30 rounded-3xl bg-[radial-gradient(circle_at_center,transparent_28%,rgba(127,29,29,0.72)_78%,rgba(10,5,20,0.92)_100%)] animate-pulse"
+          />
+        )}
         {isBossStage && BG_BOSS_DEFENSE ? (
           <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
             <img
@@ -962,15 +1051,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           )
         )}
 
-        {/* Frost / Prize / Boss Alarm Subtle Overlays */}
+        {/* Boss Alarm Subtle Overlay */}
         {bossAlarmActive && (
           <div className="pointer-events-none absolute inset-0 z-30 bg-rose-600/35 animate-boss-alarm-flash" />
         )}
 
-        <div className="relative z-10">
-          {/* Top Combat HUD Bar */}
-          <div className="flex items-center justify-between gap-1.5 text-xs mb-1.5">
-            <div className="flex items-center gap-1 shrink-0 rounded-xl bg-black/45 px-2 py-1">
+        <div className="relative z-10 flex-1 flex flex-col justify-between">
+          {/* Thin Translucent Top HUD Bar */}
+          <div className="flex items-center justify-between gap-1.5 text-xs">
+            <div className="flex items-center gap-1 shrink-0 rounded-xl bg-black/45 px-2 py-1 backdrop-blur-[2px]">
               <div
                 className="flex items-center gap-0.5"
                 data-testid="player-hearts"
@@ -993,30 +1082,18 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               )}
             </div>
 
-            <div className="min-w-0 flex-1 text-center font-bold text-white truncate px-0.5 text-[11px] sm:text-xs">
-              <span className="hidden sm:inline text-indigo-100">{biome.name} · </span>
+            <div className="min-w-0 flex-1 text-center font-black text-white truncate px-1 text-xs">
               {isBossStage ? (
-                <>
-                  <span className="sm:hidden font-black text-amber-300">КОСТЁР! 🔥</span>
-                  <span className="hidden sm:inline font-black text-amber-300">
-                    ОБОРОНА КОСТРА! 🔥
-                  </span>
-                </>
+                <span className="text-amber-300">Босс!</span>
               ) : (
-                <span>
-                  Этап{' '}
-                  <span className="tabular-nums font-black text-amber-300">
-                    {stageIdx + 1}/{totalStages}
-                  </span>
-                  <span className="hidden sm:inline text-[11px] text-indigo-200 ml-1">
-                    (до босса: {stagesLeftToBoss})
-                  </span>
+                <span className="tabular-nums text-white/95">
+                  Враг {stageIdx + 1}/{totalStages}
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <span className="inline-flex items-center gap-0.5 rounded-xl bg-black/45 px-1.5 sm:px-2 py-1 font-black text-amber-300 tabular-nums text-[11px]">
+              <span className="inline-flex items-center gap-0.5 rounded-xl bg-black/45 px-2 py-1 font-black text-amber-300 tabular-nums text-[11px] backdrop-blur-[2px]">
                 <Gem className="w-3.5 h-3.5" />+{diamondsEarned}
               </span>
               <button
@@ -1027,7 +1104,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   setHelpOpen(true);
                 }}
                 aria-label="Как играть в бою"
-                className="game-btn flex h-7 w-7 items-center justify-center rounded-xl bg-black/50 text-indigo-100 hover:bg-black/70"
+                className="game-btn flex h-7 w-7 items-center justify-center rounded-xl bg-black/45 text-indigo-100 hover:bg-black/70 backdrop-blur-[2px]"
               >
                 <HelpCircle className="w-4 h-4" />
               </button>
@@ -1037,36 +1114,12 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   audioEngine.playSfx('tap');
                   onExitEarly();
                 }}
-                className="game-btn rounded-xl bg-black/50 px-2 sm:px-2.5 py-1 text-[11px] font-bold text-white hover:bg-black/70"
+                aria-label="Выйти из боя"
+                className="game-btn flex h-7 w-7 items-center justify-center rounded-xl bg-black/45 text-white hover:bg-black/70 backdrop-blur-[2px]"
               >
-                Выйти
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
-
-          {/* Equipment Mini-Pills Row (no adjectives!) */}
-          <div className="flex flex-wrap items-center gap-1 mb-1">
-            {activePet && (
-              <div
-                data-testid="battle-pet-badge"
-                className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-white/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 whitespace-nowrap"
-              >
-                <PetSprite petId={activePet.id} className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {petShortNoun} · {PET_SHORT_BADGE[petEffect]}
-                </span>
-              </div>
-            )}
-            {activeWeapon && (
-              <div
-                data-testid="battle-weapon-badge"
-                className="inline-flex items-center gap-1 rounded-full bg-black/55 border border-sky-400/25 px-2 py-0.5 text-[10px] font-extrabold text-sky-200 whitespace-nowrap"
-              >
-                <span>
-                  ⚔️ {weaponShortNoun} · {WEAPON_SHORT_BADGE[weaponEffect]}
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Clickable Status Tooltip when open */}
@@ -1101,6 +1154,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               bossMaxHp={monsterMaxHp}
               bossZone={bossZone}
               bossEnraged={isBossEnraged}
+              rageFlashActive={rageFlashActive}
+              rageShieldFlashKey={rageShieldFlashKey}
               bossArmorPips={enemyArmorPips}
               bossShadowVeil={shadowVeilActive}
               monsterShielded={monsterShielded}
@@ -1120,8 +1175,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             />
           ) : (
             <div
-              className={`relative flex items-end justify-between px-1 sm:px-6 pt-1 pb-0.5 ${
-                useKeypad ? 'min-h-[126px] sm:min-h-[164px]' : 'min-h-[144px] sm:min-h-[176px]'
+              className={`relative flex flex-1 items-end justify-between px-1 sm:px-6 pt-1 pb-0.5 ${
+                useKeypad ? 'min-h-[120px] sm:min-h-[156px]' : 'min-h-[146px] sm:min-h-[186px]'
               }`}
             >
               {/* Arina + Hopping Step animation */}
@@ -1223,26 +1278,18 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   </div>
                 )}
 
-                <div className="mb-0.5 flex flex-col items-center gap-0.5">
-                  <div className="flex items-center gap-1 rounded-lg bg-black/55 px-2 py-0.5 text-[10.5px] font-extrabold text-white shadow">
-                    <span className="truncate max-w-[140px] sm:max-w-[190px]">
-                      {currentMonster.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {statusPill}
-                    {enemyArmorPips > 0 && (
-                      <span
-                        data-testid="enemy-armor-pip"
-                        className="inline-flex items-center gap-0.5 rounded-lg border border-slate-200/60 bg-slate-700/90 px-1.5 py-0.5 text-[9.5px] font-black text-white shadow"
-                      >
-                        🛡️ ×{enemyArmorPips}
+                <div className="mb-1 flex flex-col items-center gap-1">
+                  <div className="flex items-center gap-1.5">
+                    <div className="rounded-lg bg-black/55 px-2 py-0.5 text-[10.5px] font-extrabold text-white shadow">
+                      <span className="leading-tight text-center max-w-[175px] sm:max-w-[215px] block">
+                        {currentMonster.name}
                       </span>
-                    )}
+                    </div>
+                    {statusPill}
                   </div>
 
-                  {/* Enemy HP Bar */}
-                  <div className="w-28 sm:w-32 rounded-lg bg-black/65 border border-white/15 p-0.5">
+                  {/* Clean Enemy HP Bar */}
+                  <div className="w-28 sm:w-34 rounded-lg bg-black/65 border border-white/15 p-0.5">
                     <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
                       <div
                         className="h-full transition-all duration-300 bg-gradient-to-r from-emerald-400 to-teal-300"
@@ -1329,31 +1376,27 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             </div>
           )}
 
-          {/* Golden Firefly */}
-          {firefly && (
-            <button
-              type="button"
-              onClick={handleCatchFirefly}
-              aria-label="Поймать золотого светлячка"
-              style={{left: `${firefly.x}%`, top: `${firefly.y}%`}}
-              className="game-btn absolute z-30 -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 rounded-full bg-amber-300/95 px-2.5 py-1 text-[10.5px] font-black text-slate-950 shadow-[0_0_20px_#fde047] animate-bounce"
-            >
-              <Sparkles className="w-3 h-3" />
-              Лови!
-            </button>
+          {/* Smoothly Flying Golden Firefly */}
+          {fireflyId !== null && (
+            <FloatingFirefly id={fireflyId} onCatch={handleCatchFirefly} />
           )}
 
-          {/* Combo & Super-Strike Bar */}
-          <div className="mt-1.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[11px] rounded-xl bg-black/45 px-2.5 py-1">
-              <span className="inline-flex items-center gap-1 font-extrabold text-amber-300 tabular-nums">
-                <Flame className="w-3.5 h-3.5" />
-                Комбо: {streak}
-              </span>
+          {/* Compact Bottom Bar: Streak Flame near Arina (when >=2) + Synchronized Super-Strike */}
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {streak >= 2 && (
+                <span
+                  data-testid="battle-streak-badge"
+                  className="inline-flex items-center gap-0.5 rounded-xl bg-black/45 px-2 py-1 text-[11px] font-black text-amber-300 tabular-nums backdrop-blur-[2px]"
+                >
+                  <Flame className="w-3.5 h-3.5 fill-amber-400/30" />
+                  ×{streak}
+                </span>
+              )}
               {config.tempo === 'extreme' && (
                 <span
-                  className={`font-mono-nums font-black px-1.5 py-0.5 rounded-lg ${
-                    timeLeft <= 4 ? 'bg-rose-500 text-white' : 'bg-black/40 text-sky-200'
+                  className={`font-mono-nums text-[11px] font-black px-2 py-1 rounded-xl ${
+                    timeLeft <= 4 ? 'bg-rose-500 text-white' : 'bg-black/45 text-sky-200'
                   }`}
                 >
                   {timeLeft}с
@@ -1366,18 +1409,18 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               data-testid="super-strike-btn"
               disabled={superCharge < superMax || isTransitioning || bossAlarmActive}
               onClick={handleSuperStrike}
-              className={`game-btn flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-black transition ${
+              className={`game-btn inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-black transition tabular-nums ${
                 superCharge >= superMax
                   ? 'bg-gradient-to-r from-amber-400 to-pink-500 text-slate-950 shadow-[0_0_18px_rgba(244,114,182,0.8)] animate-pulse active:scale-95'
-                  : 'bg-black/45 text-indigo-200/85 border border-white/10 cursor-not-allowed'
+                  : 'bg-black/45 text-indigo-100/90 border border-white/10 cursor-not-allowed backdrop-blur-[2px]'
               }`}
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               {superCharge >= superMax
                 ? isBossStage
                   ? 'ВСПЫШКА КОСТРА!'
-                  : 'СУПЕР-УДАР ГОТОВ!'
-                : `Супер-удар (${superCharge}/${superMax})`}
+                  : 'СУПЕР-УДАР!'
+                : `${superCharge}/${superMax}`}
             </button>
           </div>
         </div>
@@ -1442,7 +1485,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       {/* Answer Input Area: Crystals OR On-Screen Keypad */}
       {currentProblem && !useKeypad && (
-        <div className="grid grid-cols-2 gap-2 flex-1 content-end pb-1">
+        <div className={`grid grid-cols-2 gap-2 shrink-0 ${isBossStage ? '' : 'pb-1'}`}>
           {currentProblem.choices.map((choice, idx) => {
             const gemColors = [
               'from-emerald-500/30 to-emerald-700/40 border-emerald-400/50 hover:border-emerald-300',
@@ -1457,9 +1500,11 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 disabled={isTransitioning || bossAlarmActive}
                 data-testid={`choice-btn-${idx}`}
                 onClick={() => handleAnswer(choice)}
-                className={`game-btn min-h-[56px] sm:min-h-[64px] rounded-2xl border-2 bg-gradient-to-b ${
+                className={`game-btn ${
+                  isBossStage ? 'min-h-[54px] sm:min-h-[64px]' : 'min-h-[62px] sm:min-h-[68px]'
+                } rounded-2xl border-2 bg-gradient-to-b ${
                   gemColors[idx % gemColors.length]
-                } px-3 py-2.5 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums disabled:opacity-60`}
+                } px-3 py-2 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums disabled:opacity-60`}
               >
                 {choice}
               </button>
@@ -1469,10 +1514,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       )}
 
       {currentProblem && useKeypad && (
-        <div className="shrink-0 rounded-2xl border border-indigo-400/25 bg-[#161336] p-2 space-y-1.5">
-          <div className="flex items-center justify-between rounded-xl bg-[#0e0c24] px-3 py-1.5 border border-indigo-400/20">
+        <div className="shrink-0 rounded-2xl border border-indigo-400/25 bg-[#161336] p-1.5 sm:p-2 space-y-1.5">
+          <div className="flex items-center justify-between rounded-xl bg-[#0e0c24] px-3 py-1 border border-indigo-400/20">
             <span className="text-[11px] font-bold text-indigo-300">Твой ответ:</span>
-            <span className="font-mono-nums text-xl font-black text-amber-300 min-h-[26px]">
+            <span className="font-mono-nums text-lg sm:text-xl font-black text-amber-300 min-h-[24px]">
               {typedInput || '?'}
             </span>
           </div>
@@ -1485,7 +1530,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                   audioEngine.playSfx('tap');
                   setTypedInput((p) => (p.length < 5 ? p + digit : p));
                 }}
-                className="game-btn h-10 sm:h-11 rounded-xl bg-indigo-900/90 text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
+                className="game-btn h-9 sm:h-11 rounded-xl bg-indigo-900/90 text-base sm:text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
               >
                 {digit}
               </button>
@@ -1497,7 +1542,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 setTypedInput((p) => p.slice(0, -1));
               }}
               aria-label="Удалить цифру"
-              className="game-btn h-10 sm:h-11 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center active:scale-95 transition"
+              className="game-btn h-9 sm:h-11 rounded-xl bg-slate-800 text-slate-200 flex items-center justify-center active:scale-95 transition"
             >
               <Delete className="w-4 h-4" />
             </button>
@@ -1507,7 +1552,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 audioEngine.playSfx('tap');
                 setTypedInput((p) => (p.length < 5 ? p + '0' : p));
               }}
-              className="game-btn h-10 sm:h-11 rounded-xl bg-indigo-900/90 text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
+              className="game-btn h-9 sm:h-11 rounded-xl bg-indigo-900/90 text-base sm:text-lg font-black text-white hover:bg-indigo-800 active:scale-95 transition font-mono-nums"
             >
               0
             </button>
@@ -1515,12 +1560,23 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               type="button"
               disabled={!typedInput || isTransitioning || bossAlarmActive}
               onClick={() => handleAnswer(typedInput)}
-              className="game-btn h-10 sm:h-11 rounded-xl bg-emerald-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition"
+              className="game-btn h-9 sm:h-11 rounded-xl bg-emerald-400 text-slate-950 font-black text-sm disabled:opacity-40 active:scale-95 transition"
             >
               Готово!
             </button>
           </div>
         </div>
+      )}
+
+      {/* Slim 5-step Boss Distance Bar pinned to the very bottom of the battle screen */}
+      {isBossStage && (
+        <BossDistanceBar
+          bossZone={bossZone}
+          onOpenBossHelp={() => {
+            audioEngine.playSfx('tap');
+            setBossIntroOpen(true);
+          }}
+        />
       )}
 
       {/* Battle Help Modal */}
@@ -1554,14 +1610,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 <div className="mt-0.5 italic opacity-90">«{currentMonster.taunt}»</div>
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-emerald-300">Сила ударов и перенос:</strong> Обычный удар{' '}
-                <strong>30 HP</strong>, быстрый Крит — <strong>45 HP</strong>. Лишний урон сверх HP
-                врага (до 30 HP) переходит в следующий этап!
+                <strong className="text-emerald-300">Ход похода и удары:</strong> В походе 2–4 крепких
+                монстра (<strong>95–140 HP</strong>, 3–4 удара, <strong>+3 💎</strong> за победу)
+                и финальный Босс у Костра (<strong>150–230 HP</strong>). Обычный удар{' '}
+                <strong>30 HP</strong>, быстрый Крит — <strong>45 HP</strong>, а лишний урон (до
+                30 HP) переносится дальше!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
                 <strong className="text-pink-300">Супер-удар ({superMax}/{superMax}):</strong>{' '}
-                Наносит <strong>60 HP</strong> (или <strong>75 HP</strong> по Боссу), пробивает любую
-                броню и сразу дарит <strong>+1 🛡️ щит</strong>!
+                Наносит <strong>60 HP</strong> (или <strong>75 HP</strong> по Боссу), пробивает
+                любую броню и сразу дарит <strong>+1 🛡️ щит</strong>!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
                 <strong className="text-orange-300">Оборона Костра (Босс):</strong> Каждый верный
@@ -1605,32 +1663,33 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             <h3 className="mt-1 font-display text-xl font-black text-white">
               {hintModal.hintTitle}
             </h3>
-            <p className="mt-2 rounded-2xl bg-indigo-950/90 p-3 text-sm font-bold text-amber-200 leading-relaxed">
-              {hintModal.hintExplanation}
-            </p>
-
-            {/* Visual Crystal Grid for Multiplication/Division */}
-            {hintModal.visualGrid &&
-              hintModal.visualGrid.rows <= 9 &&
-              hintModal.visualGrid.cols <= 9 && (
-                <div className="mt-3 flex flex-col items-center gap-1 bg-indigo-950/60 rounded-2xl p-3">
-                  {Array.from({length: hintModal.visualGrid.rows}).map((_, r) => (
-                    <div key={r} className="flex gap-1">
-                      {Array.from({length: hintModal.visualGrid!.cols}).map((__, c) => (
-                        <span
-                          key={c}
-                          className={`h-3 w-3 rounded-sm ${
-                            c < 5 ? 'bg-emerald-400' : 'bg-amber-300'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  ))}
-                  <div className="mt-1 text-[11px] text-indigo-200">
-                    {hintModal.visualGrid.rows} рядов × {hintModal.visualGrid.cols} кристаллов
-                  </div>
+            {hintModal.divisionVisual ? (
+              <>
+                <div className="mt-2 rounded-2xl bg-indigo-950/90 px-3 py-2 font-mono-nums text-base font-black text-amber-200">
+                  {hintModal.divisionVisual.dividend} ÷ {hintModal.divisionVisual.divisor} ={' '}
+                  <span className="text-emerald-300">{hintModal.divisionVisual.quotient}</span>
                 </div>
-              )}
+                <DivisionBasketsHint
+                  dividend={hintModal.divisionVisual.dividend}
+                  divisor={hintModal.divisionVisual.divisor}
+                  quotient={hintModal.divisionVisual.quotient}
+                />
+              </>
+            ) : (
+              <>
+                <p className="mt-2 rounded-2xl bg-indigo-950/90 p-3 text-sm font-bold text-amber-200 leading-relaxed">
+                  {hintModal.hintExplanation}
+                </p>
+                {hintModal.visualGrid &&
+                  hintModal.visualGrid.rows <= 9 &&
+                  hintModal.visualGrid.cols <= 9 && (
+                    <MultiplicationGridHint
+                      rows={hintModal.visualGrid.rows}
+                      cols={hintModal.visualGrid.cols}
+                    />
+                  )}
+              </>
+            )}
 
             <div className="mt-3 text-xs text-indigo-200">
               Этот пример вернётся через пару ходов как <strong className="text-amber-300">РЕВАНШ!</strong>
@@ -1645,6 +1704,44 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Boss Defense Onboarding (first boss encounter or via ? button) */}
+      {bossIntroOpen && (
+        <BossDefenseOnboarding
+          onClose={() => {
+            setBossIntroOpen(false);
+            if (!bossIntroSeenRef.current) {
+              bossIntroSeenRef.current = true;
+              onMarkBossIntroSeen?.();
+            }
+            if (bossEntrancePendingDossier) {
+              setBossEntrancePendingDossier(false);
+              setBossDossierOpen(true);
+            } else {
+              questionStartRef.current = Date.now();
+            }
+          }}
+        />
+      )}
+
+      {/* Manual-Dismiss Boss Dossier Card shown after cinematic boss entrance */}
+      {bossDossierOpen && isBossStage && (
+        <BossDossierModal
+          boss={currentMonster}
+          hp={monsterHp}
+          maxHp={monsterMaxHp}
+          ctaLabel="⚔️ В бой!"
+          onConfirm={() => {
+            setBossDossierOpen(false);
+            questionStartRef.current = Date.now();
+            if (milestoneInfo) {
+              showPopup(`«${milestoneInfo.preBattleQuote}»`, '#fde047');
+            } else {
+              showPopup('ЗАЩИТИ КОСТЁР!', '#fb7185');
+            }
+          }}
+        />
       )}
     </div>
   );

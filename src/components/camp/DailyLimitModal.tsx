@@ -1,9 +1,10 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useState} from 'react';
 import {Clock, Gem, Lock, Settings, Sparkles} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {formatMinutesRu, getDailyLimitStatus, normalizeDailyUsage} from '../../data/dailyLimits';
 import {getLocalDateKey} from '../../quests/questGenerator';
 import type {PlayerState} from '../../types/game';
+import {ParentPasswordModal} from '../parent/ParentPasswordModal';
 
 interface DailyLimitModalProps {
   state: PlayerState;
@@ -22,54 +23,6 @@ export const DailyLimitModal: React.FC<DailyLimitModalProps> = ({
 
   const [gateOpen, setGateOpen] = useState(false);
   const [parentUnlocked, setParentUnlocked] = useState(false);
-  const [answerInput, setAnswerInput] = useState('');
-  const [gateError, setGateError] = useState(false);
-  const [holdProgress, setHoldProgress] = useState(0);
-  const holdTimerRef = useRef<number | null>(null);
-  const holdStartRef = useRef<number>(0);
-
-  useEffect(() => {
-    return () => {
-      if (holdTimerRef.current !== null) {
-        window.clearInterval(holdTimerRef.current);
-      }
-    };
-  }, []);
-
-  const stopHold = () => {
-    if (holdTimerRef.current !== null) {
-      window.clearInterval(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    setHoldProgress(0);
-  };
-
-  const startHold = () => {
-    stopHold();
-    holdStartRef.current = performance.now();
-    holdTimerRef.current = window.setInterval(() => {
-      const elapsed = performance.now() - holdStartRef.current;
-      const pct = Math.min(100, (elapsed / 1500) * 100);
-      setHoldProgress(pct);
-      if (elapsed >= 1500) {
-        stopHold();
-        audioEngine.playSfx('equipItem');
-        setParentUnlocked(true);
-      }
-    }, 50);
-  };
-
-  const handleCheckMathGate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (Number(answerInput.trim()) === 84) {
-      audioEngine.playSfx('equipItem');
-      setGateError(false);
-      setParentUnlocked(true);
-    } else {
-      audioEngine.playSfx('miss');
-      setGateError(true);
-    }
-  };
 
   return (
     <div
@@ -135,8 +88,8 @@ export const DailyLimitModal: React.FC<DailyLimitModalProps> = ({
           </div>
         </div>
 
-        {/* Parent Gate */}
-        {!gateOpen && !parentUnlocked && (
+        {/* Unified Parent Password Gate */}
+        {!parentUnlocked && (
           <button
             type="button"
             data-testid="daily-limit-parent-gate-btn"
@@ -149,55 +102,6 @@ export const DailyLimitModal: React.FC<DailyLimitModalProps> = ({
             <Lock className="w-4 h-4 text-amber-300" />
             Папе: добавить время (+15 / +30 мин)
           </button>
-        )}
-
-        {gateOpen && !parentUnlocked && (
-          <div className="rounded-2xl border border-indigo-400/30 bg-indigo-950/90 p-3.5 text-left space-y-3">
-            <div className="text-xs font-black text-amber-200 text-center">
-              Вход для родителей
-            </div>
-            <button
-              type="button"
-              onPointerDown={startHold}
-              onPointerUp={stopHold}
-              onPointerLeave={stopHold}
-              onPointerCancel={stopHold}
-              className="relative overflow-hidden w-full rounded-xl bg-violet-700/85 py-2.5 text-xs font-black text-white select-none"
-            >
-              <span
-                className="absolute inset-y-0 left-0 bg-amber-400/40 transition-all"
-                style={{width: `${holdProgress}%`}}
-              />
-              <span className="relative">Удерживай 1.5 сек, чтобы открыть</span>
-            </button>
-            <form onSubmit={handleCheckMathGate} className="flex items-center gap-2">
-              <label className="text-xs font-bold text-indigo-200 whitespace-nowrap">
-                14 × 6 =
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                value={answerInput}
-                onChange={(e) => {
-                  setAnswerInput(e.target.value);
-                  setGateError(false);
-                }}
-                placeholder="?"
-                className="w-full rounded-xl border border-white/15 bg-black/30 px-3 py-1.5 text-sm font-black text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
-              />
-              <button
-                type="submit"
-                className="game-btn rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950"
-              >
-                OK
-              </button>
-            </form>
-            {gateError && (
-              <div className="text-[11px] font-bold text-rose-300 text-center">
-                Неверно — попробуй ещё раз!
-              </div>
-            )}
-          </div>
         )}
 
         {parentUnlocked && (
@@ -243,6 +147,17 @@ export const DailyLimitModal: React.FC<DailyLimitModalProps> = ({
           </div>
         )}
       </div>
+
+      <ParentPasswordModal
+        isOpen={gateOpen && !parentUnlocked}
+        state={state}
+        subtitle="Введите пароль, чтобы добавить время на сегодня"
+        onSuccess={() => {
+          setGateOpen(false);
+          setParentUnlocked(true);
+        }}
+        onCancel={() => setGateOpen(false)}
+      />
     </div>
   );
 };

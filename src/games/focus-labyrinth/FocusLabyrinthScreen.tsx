@@ -13,6 +13,7 @@ import {
 import {audioEngine} from '../../audio/AudioEngine';
 import {ArinaAvatar, PetSprite} from '../../components/avatar/ArinaAvatar';
 import {getLocalDateKey} from '../../quests/questGenerator';
+import {recordWeeklyActivity} from '../math-forest/srsLogic';
 import type {FocusRuleKind, FocusTubeId, PlayerState} from '../../types/game';
 import {FocusOnboarding} from './FocusOnboarding';
 import {
@@ -23,6 +24,7 @@ import {
   generateGateChallenge,
   generateRunPlan,
   getBiomeForStage,
+  getGateSignature,
   getSpeedMultiplierForCombo,
   getTubeDef,
   getUnlockedRulesForStage,
@@ -57,7 +59,7 @@ interface FocusLabyrinthScreenProps {
 }
 
 const GATE_TIMER_SECONDS = 10;
-const CORRECT_ADVANCE_MS = 560;
+const CORRECT_ADVANCE_MS = 520;
 const MISS_AUTO_ADVANCE_MS = 1700;
 
 const RARITY_BADGE_CLASSES: Record<FocusTubeDef['rarity'], string> = {
@@ -373,11 +375,16 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
   }, [mode, flState.noTimer, memoryVisible, feedback, currentGate, gateIdx]);
 
   const recordGateStat = (ruleKind: FocusRuleKind, isCorrect: boolean) => {
+    const todayKey = getLocalDateKey();
     onUpdateState((prev) => {
-      const cur = normalizeFocusLabyrinthState(prev.focusLabyrinth, getLocalDateKey());
+      const cur = normalizeFocusLabyrinthState(prev.focusLabyrinth, todayKey);
       const prevStat = cur.ruleStats[ruleKind] ?? {attempts: 0, correct: 0};
       return {
         ...prev,
+        weeklyLog: recordWeeklyActivity(prev.weeklyLog, todayKey, {
+          focusSolved: 1,
+          focusCorrect: isCorrect ? 1 : 0,
+        }),
         focusLabyrinth: {
           ...cur,
           ruleStats: {
@@ -414,12 +421,15 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
       if (!currentGate.isRevanche) {
         setRunGates((prev) => {
           const insertAt = Math.min(prev.length, gateIdx + 2);
+          const avoidSigs = prev.slice(Math.max(0, insertAt - 2), insertAt + 1).map(getGateSignature);
+          avoidSigs.push(getGateSignature(currentGate));
           const revGate = generateGateChallenge(
             currentGate.ruleKind,
             prev.length + 1,
             selectedStage,
             Math.random,
-            true
+            true,
+            avoidSigs
           );
           const next = [...prev];
           next.splice(insertAt, 0, revGate);
@@ -459,7 +469,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
 
     const total = currentGate.choices.length;
     setLaneOffset(getLaneShiftPx(choiceIndex, total));
-    setLaneTilt(choiceIndex === 0 ? -12 : choiceIndex === total - 1 ? 12 : 0);
+    setLaneTilt(choiceIndex === 0 ? -14 : choiceIndex === total - 1 ? 14 : 0);
 
     if (!choice.isCorrect) {
       handleSoftMistake(choiceIndex, currentGate.wrongExplanation, false);
@@ -567,7 +577,11 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
     lockedRef.current = false;
     timeoutHandledGateRef.current = -1;
     const plan = generateRunPlan(stageToPlay, Boolean(flState.unlockAllRules));
-    const gates = plan.map((rule, i) => generateGateChallenge(rule, i, stageToPlay));
+    const gates: FocusGateChallenge[] = [];
+    for (let i = 0; i < plan.length; i++) {
+      const avoidSigs = gates.slice(-3).map(getGateSignature);
+      gates.push(generateGateChallenge(plan[i], i, stageToPlay, Math.random, false, avoidSigs));
+    }
     setSelectedStage(stageToPlay);
     setRunGates(gates);
     setGateIdx(0);
@@ -756,20 +770,22 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
           </button>
           <div className="text-center min-w-0">
             <h1 className="font-display text-lg font-black text-white leading-tight truncate">
-              Лабиринт Внимания
+              Парк Приключений
             </h1>
             <div className="text-[11px] font-bold text-sky-200">{biomeLabel}</div>
           </div>
           <button
             type="button"
+            data-testid="focus-story-btn"
             onClick={() => {
               audioEngine.playSfx('pageFlip');
               setShowOnboarding(true);
             }}
-            aria-label="Правила игры"
-            className="game-btn flex h-10 w-10 items-center justify-center rounded-2xl bg-white/10 border border-white/15 text-amber-200"
+            aria-label="История Аквапарка и правила"
+            className="game-btn inline-flex h-10 items-center justify-center gap-1 rounded-2xl bg-white/12 border border-amber-200/35 px-2.5 text-[11px] font-black text-amber-200"
           >
-            <HelpCircle className="w-5 h-5" />
+            <HelpCircle className="w-4 h-4 shrink-0" />
+            <span>История</span>
           </button>
         </div>
 
@@ -1074,9 +1090,9 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
   const pctTimer = (timeLeft / GATE_TIMER_SECONDS) * 100;
   const laneCount = currentGate.choices.length as 2 | 3;
   const p2 = approachT * approachT;
-  const gateTopPercent = 5 + p2 * 34;
-  const gateScale = 0.28 + p2 * 0.78;
-  const gateOpacity = 0.35 + Math.min(1, approachT * 1.65) * 0.65;
+  const gateTopPercent = 21 + p2 * 24;
+  const gateScale = 0.74 + p2 * 0.32;
+  const gateOpacity = 0.96 + Math.min(1, approachT * 2.5) * 0.04;
 
   return (
     <div
@@ -1171,6 +1187,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
           laneCount={laneCount}
           showTrack
           paused={memoryVisible}
+          dashActive={feedback?.kind === 'ok'}
         />
 
         {/* Memory beacon flash overlay */}
@@ -1214,7 +1231,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
         {/* Approaching Physical Gate Arches on 2-3 Lanes (60fps t² horizon-to-Arina perspective) */}
         {!memoryVisible && (
           <div
-            className="absolute inset-x-2 z-10 origin-top"
+            className="absolute inset-x-[5%] z-10 origin-top"
             style={{
               top: `${gateTopPercent.toFixed(2)}%`,
               transform: `scale(${gateScale.toFixed(3)})`,
@@ -1223,23 +1240,27 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
           >
             <div
               className={`grid gap-2 ${
-                laneCount === 2 ? 'grid-cols-2 px-4' : 'grid-cols-3'
+                laneCount === 2 ? 'grid-cols-2 px-3' : 'grid-cols-3'
               }`}
             >
               {currentGate.choices.map((choice, idx) => {
                 const isChosen = feedback?.chosenIndex === idx;
                 const isBursting = isChosen && feedback?.kind === 'ok';
                 const fadeOutUnchosen = feedback?.kind === 'ok' && !isChosen;
+                const hasColoredFeedback =
+                  (isChosen && (feedback?.kind === 'ok' || feedback?.kind === 'miss')) ||
+                  (feedback?.kind === 'miss' && choice.isCorrect);
+
                 const archFrameClass =
                   isChosen && feedback?.kind === 'ok'
-                    ? 'border-emerald-200 bg-emerald-500/72 shadow-[0_0_24px_rgba(52,211,153,0.85)] animate-focus-gate-fly-past z-20'
+                    ? 'border-emerald-200 bg-emerald-500/92 shadow-[0_0_26px_rgba(52,211,153,0.9)] animate-focus-gate-fly-past z-20'
                     : isChosen && feedback?.kind === 'miss'
-                      ? 'border-rose-200 bg-rose-500/80'
+                      ? 'border-rose-200 bg-rose-600/94'
                       : feedback?.kind === 'miss' && choice.isCorrect
-                        ? 'border-emerald-300 bg-emerald-600/80 ring-4 ring-emerald-300/60'
+                        ? 'border-emerald-200 bg-emerald-500/94 ring-4 ring-emerald-300/75'
                         : activeBiome === 'aqua'
-                          ? 'border-cyan-200/85 bg-cyan-950/32 hover:bg-cyan-900/45 shadow-[0_0_16px_rgba(34,211,238,0.42)]'
-                          : 'border-amber-200/75 bg-amber-950/36 hover:bg-amber-900/48 shadow-[0_4px_14px_rgba(0,0,0,0.35)]';
+                          ? 'border-cyan-400 bg-[#f4fcff]/96 hover:bg-white shadow-[0_0_22px_rgba(34,211,238,0.6),0_8px_18px_rgba(6,24,48,0.45),inset_0_2px_0_rgba(255,255,255,0.95)]'
+                          : 'border-amber-400 bg-[#fffdf4]/96 hover:bg-white ring-2 ring-emerald-400/55 shadow-[0_8px_18px_rgba(18,8,2,0.5),inset_0_2px_0_rgba(255,255,255,0.95)]';
 
                 return (
                   <button
@@ -1248,7 +1269,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
                     data-testid={`focus-gate-arch-${idx}`}
                     disabled={feedback !== null}
                     onClick={() => handleChooseGate(idx)}
-                    className={`game-btn relative flex min-h-[76px] flex-col items-center justify-center rounded-t-[28px] rounded-b-xl border-[2.5px] px-1.5 py-2 backdrop-blur-[3px] transition-opacity duration-200 ${
+                    className={`game-btn relative flex min-h-[82px] flex-col items-center justify-center rounded-t-[28px] rounded-b-xl border-[3.5px] px-2 py-2 transition-opacity duration-200 ${
                       fadeOutUnchosen ? 'opacity-25 scale-90' : ''
                     } ${archFrameClass}`}
                   >
@@ -1257,35 +1278,46 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
                         {/* Thin hemp suspension ropes above hanging wooden sign */}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute -top-5 left-4 h-5 w-[2px] bg-gradient-to-b from-amber-100/20 to-amber-200/85"
+                          className="pointer-events-none absolute -top-5 left-4 h-5 w-[2.5px] bg-gradient-to-b from-amber-100/45 to-amber-300"
                         />
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute -top-5 right-4 h-5 w-[2px] bg-gradient-to-b from-amber-100/20 to-amber-200/85"
+                          className="pointer-events-none absolute -top-5 right-4 h-5 w-[2.5px] bg-gradient-to-b from-amber-100/45 to-amber-300"
                         />
                       </>
                     ) : (
                       /* Glowing icy-turquoise top arc crest */
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 h-2 w-10 rounded-full border border-cyan-100/75 bg-cyan-300/85 shadow-[0_0_10px_rgba(103,232,249,0.85)]"
+                        className="pointer-events-none absolute -top-1.5 left-1/2 -translate-x-1/2 h-2.5 w-12 rounded-full border border-white bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.95)]"
                       />
                     )}
                     {choice.shapeKind && choice.colorHex ? (
-                      <FocusShapeGlyph shape={choice.shapeKind} color={choice.colorHex} size={36} />
+                      <FocusShapeGlyph shape={choice.shapeKind} color={choice.colorHex} size={42} />
                     ) : choice.isStroopWord ? (
                       <span
-                        className="rounded-lg bg-white/92 px-1.5 py-0.5 font-display text-[13px] font-black leading-tight shadow"
-                        style={{color: choice.wordColorHex}}
+                        className={`font-display text-[15px] font-black leading-tight tracking-wide px-2 py-1 rounded-xl ${
+                          hasColoredFeedback ? 'bg-white/95 shadow-sm' : ''
+                        }`}
+                        style={{
+                          color: choice.wordColorHex,
+                          textShadow: hasColoredFeedback ? 'none' : '0 1px 0 rgba(255,255,255,0.95)',
+                        }}
                       >
                         {choice.label}
                       </span>
                     ) : choice.memoryIcons ? (
-                      <span className="text-lg leading-tight tracking-tight">
+                      <span className="text-2xl leading-tight tracking-tight">
                         {choice.memoryIcons.join(' ')}
                       </span>
                     ) : (
-                      <span className="font-display text-base font-black text-white leading-tight text-center drop-shadow">
+                      <span
+                        className={`font-display text-[17px] font-black leading-tight text-center ${
+                          hasColoredFeedback
+                            ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]'
+                            : 'text-slate-900'
+                        }`}
+                      >
                         {choice.label}
                       </span>
                     )}
@@ -1335,12 +1367,12 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
         {/* Riding Arina (dead-center static anchor, inner animated lean/shift) */}
         <div className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 z-20">
           <div
-            className={`transition-transform duration-300 ease-out ${
+            className={`transition-transform duration-200 ease-out ${
               rideAnim === 'wobble' ? 'animate-focus-soft-bounce' : ''
             }`}
             style={{
               transform: `translateX(${laneOffset}px) rotate(${laneTilt}deg) ${
-                rideAnim === 'ok' ? 'scale(1.08) translateY(-12px)' : ''
+                rideAnim === 'ok' ? 'scale(1.1) translateY(-14px)' : ''
               }`,
             }}
           >

@@ -196,6 +196,7 @@ const RAW_WARDROBE_CATALOG: CatalogItem[] = [
   {id: 'head_halo', category: 'headAccessory', variant: 'halo', name: 'Сияющий нимб', description: 'Светящееся золотое колечко', price: 220, rarity: 'legendary', previewColors: ['#fef08a', '#fbbf24']},
   {id: 'head_snow_crown', category: 'headAccessory', variant: 'snow_crown', name: 'Снежная диадема', description: 'Ледяная корона с сапфирами', price: 235, rarity: 'legendary', previewColors: ['#bae6fd', '#0284c7']},
   {id: 'head_crystal_crown', category: 'headAccessory', variant: 'crystal_crown', name: 'Корона кристаллов', description: 'Сияющая диадема владычицы леса', price: 260, rarity: 'legendary', previewColors: ['#34d399', '#fde047']},
+  {id: 'head_new_year_crown', category: 'headAccessory', variant: 'new_year_crown', name: 'Новогодний ободок со снежинками', description: 'Сияющие снежинки и праздничные мини-огоньки — подарок Нового года!', price: 0, rarity: 'legendary', defaultOwned: false, seasonalExclusive: true, previewColors: ['#e0f2fe', '#fde047']},
 
   // ======================== 8. WEAPONS / TOOLS (20) ========================
   {id: 'weapon_wand', category: 'weapon', variant: 'wand', name: 'Волшебная палочка', description: 'Выпускает звёздные лучи знаний', weaponEffect: 'wand', weaponBonus: WEAPON_BONUS_LABELS.wand, price: 0, rarity: 'common', defaultOwned: true, previewColors: ['#f472b6', '#fde047']},

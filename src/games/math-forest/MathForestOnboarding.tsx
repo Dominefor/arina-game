@@ -66,10 +66,10 @@ const AMBIENT_SPARKS = [
 ];
 
 const ENEMY_TRAITS = [
-  {emoji: '🛡️', label: 'Броня', hint: 'Кирка бьёт сильнее', cls: 'border-slate-300/35 bg-slate-800/70 text-slate-100'},
-  {emoji: '⚡', label: 'Шустрый', hint: 'Любит быстрые криты', cls: 'border-amber-300/40 bg-amber-950/55 text-amber-100'},
-  {emoji: '🎭', label: 'Хитрюга', hint: 'Прячет знаки и ловушки', cls: 'border-fuchsia-300/40 bg-fuchsia-950/55 text-fuchsia-100'},
-  {emoji: '❄️', label: 'Ледяной', hint: 'Тает от точной серии', cls: 'border-sky-300/40 bg-sky-950/55 text-sky-100'},
+  {emoji: '🛡️', label: 'Броня', hint: 'Панцирь гасит 1-й удар. Кирка или Супер пробивают сразу!', cls: 'border-slate-300/35 bg-slate-800/70 text-slate-100'},
+  {emoji: '⚡', label: 'Шустрый', hint: 'Быстрее окно крита, но за крит даёт +2 💎!', cls: 'border-amber-300/40 bg-amber-950/55 text-amber-100'},
+  {emoji: '🎭', label: 'Хитрюга', hint: 'Чаще прячет знаки и задачи на внимательность!', cls: 'border-fuchsia-300/40 bg-fuchsia-950/55 text-fuchsia-100'},
+  {emoji: '❄️', label: 'Ледяной', hint: 'Получает +25% урона от Супер-Удара!', cls: 'border-sky-300/40 bg-sky-950/55 text-sky-100'},
   {emoji: '✨', label: 'Призовой', hint: 'Дарит больше алмазов', cls: 'border-emerald-300/45 bg-emerald-950/55 text-emerald-100'},
 ];
 
@@ -168,17 +168,17 @@ const SceneCrystalLadder: React.FC = () => (
 );
 
 const SceneStatusesAndSuper: React.FC = () => (
-  <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-[#1f1647] via-[#1b224c] to-[#112f36] p-3">
+  <div className="flex h-full w-full flex-col justify-between gap-1.5 bg-gradient-to-b from-[#1f1647] via-[#1b224c] to-[#112f36] p-2.5 overflow-y-auto no-scrollbar">
     <div className="grid grid-cols-2 gap-1.5">
       {ENEMY_TRAITS.slice(0, 4).map((t) => (
         <div
           key={t.label}
-          className={`flex items-center gap-2 rounded-xl border px-2 py-1.5 ${t.cls}`}
+          className={`flex items-start gap-1.5 rounded-xl border px-2 py-1.5 ${t.cls}`}
         >
-          <span className="text-lg leading-none shrink-0">{t.emoji}</span>
-          <div className="min-w-0 leading-tight">
-            <div className="text-[11px] font-black truncate">{t.label}</div>
-            <div className="text-[9.5px] opacity-85 truncate">{t.hint}</div>
+          <span className="text-base leading-none shrink-0 mt-0.5">{t.emoji}</span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-black leading-tight">{t.label}</div>
+            <div className="mt-0.5 text-[10px] sm:text-[11px] opacity-90 leading-snug">{t.hint}</div>
           </div>
         </div>
       ))}
@@ -358,7 +358,7 @@ export const MathForestOnboarding: React.FC<MathForestOnboardingProps> = ({
 
       {/* Main Stage */}
       <div className="relative z-10 mx-auto my-1.5 flex w-full max-w-md flex-1 min-h-0 flex-col gap-2.5">
-        <div className="relative h-[29.5dvh] min-h-[168px] max-h-[250px] w-full shrink-0 overflow-hidden rounded-[24px] border-2 border-emerald-300/45 bg-[#0d1c2e] shadow-[0_12px_32px_rgba(0,0,0,0.48)]">
+        <div className={`relative w-full shrink-0 overflow-hidden rounded-[24px] border-2 border-emerald-300/45 bg-[#0d1c2e] shadow-[0_12px_32px_rgba(0,0,0,0.48)] ${step === 2 ? 'min-h-[218px]' : 'h-[29.5dvh] min-h-[168px] max-h-[250px]'}`}>
           {step === 0 && <ScenePortalMine />}
           {step === 1 && <SceneCrystalLadder />}
           {step === 2 && <SceneStatusesAndSuper />}

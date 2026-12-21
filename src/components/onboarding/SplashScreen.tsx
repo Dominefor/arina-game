@@ -4,11 +4,14 @@ import {BG_SPLASH} from '../../assets/backgrounds';
 import {audioEngine} from '../../audio/AudioEngine';
 import type {AvatarConfig} from '../../types/game';
 import {ArinaAvatar} from '../avatar/ArinaAvatar';
+import {SnowfallOverlay, WarmGarland} from '../../theme/SeasonalDecor';
+import type {ActiveSeasonalTheme} from '../../theme/seasons';
 
 interface SplashScreenProps {
   avatar: AvatarConfig;
   nightsSurvived: number;
   isReturning: boolean;
+  seasonalTheme?: ActiveSeasonalTheme;
   onStartOrContinue: () => void;
   onOpenStory: () => void;
 }
@@ -41,9 +44,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   avatar,
   nightsSurvived,
   isReturning,
+  seasonalTheme = 'default',
   onStartOrContinue,
   onOpenStory,
 }) => {
+  const isNewYear = seasonalTheme === 'new_year';
   const handleMainAction = () => {
     audioEngine.unlockAudio();
     audioEngine.playTrack('hub');
@@ -63,6 +68,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       data-testid="splash-screen"
       className="fixed inset-0 z-50 flex h-[100dvh] flex-col items-center justify-between overflow-hidden bg-gradient-to-b from-[#090820] via-[#171242] to-[#0f2428] px-4 pt-safe pb-nav-safe select-none"
     >
+      {isNewYear && (
+        <>
+          <SnowfallOverlay intensity="cozy" className="absolute inset-0 z-20" />
+          <WarmGarland className="absolute top-0 left-0 right-0 z-20 pt-safe opacity-90" />
+        </>
+      )}
       {/* Layer 1: Illustrated Splash Background with soft readability vignette (fallback: CSS gradient) */}
       {BG_SPLASH && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">

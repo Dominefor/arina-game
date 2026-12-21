@@ -43,9 +43,35 @@ test('saved forest friends roster has 24 unique friends with valid pets and mult
   }
 });
 
-test('computeUnlockedFriends merges legacy saves and unlocks by campfire level and nights', () => {
-  const start = computeUnlockedFriends(1, 1, ['fawn', 'bunny']);
-  assert.ok(start.includes('fawn') && start.includes('bunny'));
+test('computeUnlockedFriends starts at 0, enforces strictly unique milestones, preserves legacy saves, and caps campfire seating at 5', () => {
+  const brandNew = computeUnlockedFriends(1, 1, []);
+  assert.equal(brandNew.length, 0);
+  assert.equal(getCampfireSeatedFriends(brandNew).length, 0);
+
+  // Legacy saves keep their rescued friends
+  const legacyStart = computeUnlockedFriends(1, 1, ['fawn', 'bunny']);
+  assert.ok(legacyStart.includes('fawn') && legacyStart.includes('bunny'));
+
+  // Every friend has a strictly unique unlockLevel or unlockNight
+  const levelTriggers = new Set<number>();
+  const nightTriggers = new Set<number>();
+  for (const f of SAVED_ANIMALS_INFO) {
+    if (f.unlockLevel !== undefined) {
+      assert.ok(!levelTriggers.has(f.unlockLevel), `Duplicate unlockLevel ${f.unlockLevel} on ${f.id}`);
+      levelTriggers.add(f.unlockLevel);
+    }
+    if (f.unlockNight !== undefined) {
+      assert.ok(!nightTriggers.has(f.unlockNight), `Duplicate unlockNight ${f.unlockNight} on ${f.id}`);
+      nightTriggers.add(f.unlockNight);
+    }
+    assert.ok(
+      f.unlockLevel !== undefined || f.unlockNight !== undefined,
+      `Friend ${f.id} must have a milestone trigger`
+    );
+  }
+
+  const night2 = computeUnlockedFriends(1, 2, []);
+  assert.deepEqual(night2, ['fawn']);
 
   const night10 = computeUnlockedFriends(2, 10, ['fawn']);
   assert.ok(night10.includes('owl'));
@@ -57,7 +83,12 @@ test('computeUnlockedFriends merges legacy saves and unlocks by campfire level a
   assert.equal(night99.length, 24);
 
   const seated = getCampfireSeatedFriends(night99);
-  assert.ok(seated.length <= 8 && seated.length >= 2);
+  assert.equal(seated.length, 5);
+  const customSeated = getCampfireSeatedFriends(night99, ['fawn', 'owl', 'dragon']);
+  assert.deepEqual(
+    customSeated.map((s) => s.id),
+    ['fawn', 'owl', 'dragon']
+  );
 });
 
 test('monsters roster has 130 unique regular monsters and 40 unique bosses with valid traits and animations', () => {

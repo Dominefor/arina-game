@@ -140,6 +140,7 @@ export class AudioEngineImpl {
   private bgmAudio: HTMLAudioElement | null = null;
   private isPlayingMusic = false;
   private isHidden = false;
+  private tempMusicMuted = false;
   private initializedListeners = false;
   private noiseBuffer: AudioBuffer | null = null;
   private lastVariantMap: Partial<Record<SfxName, number>> = {};
@@ -175,9 +176,13 @@ export class AudioEngineImpl {
     return {
       unlocked: this.unlocked,
       isPlaying: this.isPlayingMusic,
-      needsPrompt: this.settings.musicEnabled && !this.isPlayingMusic,
+      needsPrompt: this.settings.musicEnabled && !this.isPlayingMusic && !this.tempMusicMuted,
       currentTrack: this.currentTrack,
     };
+  }
+
+  public isTempMusicMuted(): boolean {
+    return this.tempMusicMuted;
   }
 
   public subscribeStatus(cb: (status: AudioPlaybackStatus) => void): () => void {
@@ -292,7 +297,7 @@ export class AudioEngineImpl {
       if (!track || track.urls.length === 0) return;
       this.trackIndices[this.currentTrack] =
         (this.trackIndices[this.currentTrack] + 1) % track.urls.length;
-      if (this.settings.musicEnabled && !this.isHidden) {
+      if (this.settings.musicEnabled && !this.isHidden && !this.tempMusicMuted) {
         this.startTrackInternal(this.currentTrack);
       }
     });
@@ -332,7 +337,7 @@ export class AudioEngineImpl {
       } else {
         this.isHidden = false;
         this.resumeAudioContext();
-        if (this.settings.musicEnabled && this.currentTrack) {
+        if (this.settings.musicEnabled && this.currentTrack && !this.tempMusicMuted) {
           this.attemptPlayBgm();
         }
       }
@@ -387,7 +392,7 @@ export class AudioEngineImpl {
 
   private attemptPlayBgm(): void {
     const audio = this.ensureBgmAudio();
-    if (!audio || !this.settings.musicEnabled || this.isHidden) return;
+    if (!audio || !this.settings.musicEnabled || this.isHidden || this.tempMusicMuted) return;
     if (!this.currentTrack) {
       this.currentTrack = 'hub';
     }
@@ -452,7 +457,7 @@ export class AudioEngineImpl {
       }
     }
 
-    if (this.settings.musicEnabled && !this.isHidden) {
+    if (this.settings.musicEnabled && !this.isHidden && !this.tempMusicMuted) {
       const audio = this.ensureBgmAudio();
       if (audio) {
         if (!audio.src && !this.currentTrack) {
@@ -473,6 +478,29 @@ export class AudioEngineImpl {
     }
   }
 
+  public setTempMusicMuted(muted: boolean): void {
+    this.tempMusicMuted = muted;
+    if (muted) {
+      this.pendingPlayUrl = null;
+      this.isSwitchingTrack = false;
+      if (this.bgmAudio) {
+        try {
+          this.bgmAudio.pause();
+        } catch {
+          // Ignore
+        }
+      }
+      this.isPlayingMusic = false;
+      this.emitStatus();
+      return;
+    }
+
+    if (this.settings.musicEnabled && !this.isHidden && this.currentTrack) {
+      this.attemptPlayBgm();
+    }
+    this.emitStatus();
+  }
+
   public updateSettings(next: AudioSettings): void {
     const musicWasEnabled = this.settings.musicEnabled;
     this.settings = {...next};
@@ -485,7 +513,12 @@ export class AudioEngineImpl {
     if (!next.musicEnabled) {
       this.pausePlayback();
       this.emitStatus();
-    } else if ((!musicWasEnabled || !this.isPlayingMusic) && this.currentTrack && !this.isHidden) {
+    } else if (
+      (!musicWasEnabled || !this.isPlayingMusic) &&
+      this.currentTrack &&
+      !this.isHidden &&
+      !this.tempMusicMuted
+    ) {
       this.attemptPlayBgm();
     } else {
       this.emitStatus();
@@ -495,7 +528,7 @@ export class AudioEngineImpl {
   public playTrack(trackId: TrackId): void {
     const trackChanged = this.currentTrack !== trackId;
     this.currentTrack = trackId;
-    if (!this.settings.musicEnabled || this.isHidden) {
+    if (!this.settings.musicEnabled || this.isHidden || this.tempMusicMuted) {
       this.emitStatus();
       return;
     }

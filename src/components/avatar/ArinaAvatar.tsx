@@ -738,6 +738,44 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <ellipse cx="112" cy="15" rx="4" ry="12" fill={hc2} />
           </g>
         );
+      case 'new_year_crown':
+        return (
+          <g>
+            {/* Silver winter headband arch */}
+            <path
+              d="M58 36 Q90 12 122 36"
+              fill="none"
+              stroke="#e0f2fe"
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M60 35 Q90 14 120 35"
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="1.6"
+              strokeDasharray="3 5"
+            />
+            {/* Three sparkling snowflakes */}
+            {[
+              {x: 90, y: 12, r: 8},
+              {x: 68, y: 24, r: 5.5},
+              {x: 112, y: 24, r: 5.5},
+            ].map((sf, i) => (
+              <g key={i} transform={`translate(${sf.x}, ${sf.y})`}>
+                <line x1={0} y1={-sf.r} x2={0} y2={sf.r} stroke="#f0f9ff" strokeWidth="2.1" strokeLinecap="round" />
+                <line x1={-sf.r * 0.87} y1={-sf.r * 0.5} x2={sf.r * 0.87} y2={sf.r * 0.5} stroke="#bae6fd" strokeWidth="1.9" strokeLinecap="round" />
+                <line x1={-sf.r * 0.87} y1={sf.r * 0.5} x2={sf.r * 0.87} y2={-sf.r * 0.5} stroke="#bae6fd" strokeWidth="1.9" strokeLinecap="round" />
+                <circle cx="0" cy="0" r={i === 0 ? 2.6 : 1.8} fill="#fde047" />
+              </g>
+            ))}
+            {/* Tiny warm festive fairy lights along the band */}
+            <circle cx="79" cy="18" r="2.6" fill="#fde047" className="animate-twinkle" />
+            <circle cx="101" cy="18" r="2.6" fill="#fb7185" className="animate-twinkle" style={{animationDelay: '0.5s'}} />
+            <circle cx="62" cy="31" r="2.1" fill="#34d399" className="animate-twinkle" style={{animationDelay: '0.9s'}} />
+            <circle cx="118" cy="31" r="2.1" fill="#fde047" className="animate-twinkle" style={{animationDelay: '1.2s'}} />
+          </g>
+        );
       case 'crystal_crown':
       case 'snow_crown':
       case 'star_tiara':

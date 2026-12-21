@@ -29,8 +29,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Первый хранитель костра',
     petId: 'pet_fawn',
     rarity: 'common',
-    unlockLevel: 1,
-    unlockDesc: 'С первых минут у костра',
+    unlockNight: 2,
+    unlockDesc: '1-я победа в Шахте (Ночь 2)',
     quotes: [
       'Тепло у костра! Давай ещё одну ночь!',
       'Мои рожки светятся от твоих успехов!',
@@ -63,8 +63,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Попрыгунчик поляны',
     petId: 'pet_bunny',
     rarity: 'common',
-    unlockLevel: 1,
-    unlockDesc: 'Живёт рядом с поляной',
+    unlockNight: 3,
+    unlockDesc: 'Пройти Ночь 3',
     quotes: [
       'Прыг-скок! Пойдём искать светлячков!',
       'У тебя отлично получается считать в уме!',
@@ -97,8 +97,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Пружинка из пещеры',
     petId: 'pet_slime',
     rarity: 'common',
-    unlockNight: 2,
-    unlockDesc: 'Пройти Ночь 2',
+    unlockNight: 5,
+    unlockDesc: 'Пройти Ночь 5',
     quotes: [
       'Бульк! Ошибки — это просто мягкий батут!',
       'Я зелёный и очень дружелюбный!',
@@ -131,7 +131,7 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     petId: 'pet_owl',
     rarity: 'rare',
     unlockLevel: 2,
-    unlockDesc: 'Уровень костра 2 (3 🪵)',
+    unlockDesc: 'Уровень костра 2 (8 🪵)',
     quotes: [
       'Угу-угу! Таблица на 6 и 7 тебе нипочём!',
       'Пора в шахту — там ждёт новый босс!',
@@ -164,8 +164,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Певец росы',
     petId: 'pet_frog',
     rarity: 'common',
-    unlockLevel: 2,
-    unlockDesc: 'Уровень костра 2 (3 🪵)',
+    unlockNight: 4,
+    unlockDesc: 'Пройти Ночь 4',
     quotes: [
       'Ква-ква! Даже в дождик можно петь!',
       'Мои лапки ловят удачу и светлячков!',
@@ -197,8 +197,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Мастер угощений',
     petId: 'pet_choc_bunny',
     rarity: 'common',
-    unlockNight: 4,
-    unlockDesc: 'Пройти Ночь 4',
+    unlockNight: 6,
+    unlockDesc: 'Пройти Ночь 6',
     quotes: [
       'Хочешь поделиться хорошим настроением?',
       'Радость умножается, когда её даришь!',
@@ -230,8 +230,8 @@ export const SAVED_ANIMALS_INFO: SavedAnimalInfo[] = [
     title: 'Сборщик сокровищ',
     petId: 'pet_hedgehog',
     rarity: 'common',
-    unlockNight: 6,
-    unlockDesc: 'Пройти Ночь 6',
+    unlockNight: 7,
+    unlockDesc: 'Пройти Ночь 7',
     quotes: [
       'Аккуратность — мой любимый талант!',
       'Каждое яблочко на своём месте!',
@@ -840,13 +840,52 @@ export function computeUnlockedFriends(
   return Array.from(unlocked);
 }
 
-export function getCampfireSeatedFriends(unlockedIds: string[]): SavedAnimalInfo[] {
+export const MAX_CAMPFIRE_SEATED_FRIENDS = 5;
+
+export const CAMPFIRE_SEATING_SLOTS: Array<{x: number; y: number}> = [
+  {x: 17, y: 56}, // левое бревно
+  {x: 83, y: 56}, // правое бревно
+  {x: 33, y: 49}, // слева у костра
+  {x: 67, y: 49}, // справа у костра
+  {x: 66, y: 65}, // передний край справа
+];
+
+export function resolveCampfireFriendIds(
+  unlockedIds: string[],
+  selectedCampfireIds?: string[]
+): string[] {
   const unlockedSet = new Set(unlockedIds);
-  const pinned = SAVED_ANIMALS_INFO.filter((a) => a.seatPos && unlockedSet.has(a.id));
-  if (pinned.length > 0) {
-    return pinned.slice(0, 8);
+  if (unlockedSet.size === 0) return [];
+  if (Array.isArray(selectedCampfireIds)) {
+    const valid: string[] = [];
+    for (const id of selectedCampfireIds) {
+      if (unlockedSet.has(id) && !valid.includes(id)) {
+        valid.push(id);
+        if (valid.length >= MAX_CAMPFIRE_SEATED_FRIENDS) break;
+      }
+    }
+    return valid;
   }
-  return SAVED_ANIMALS_INFO.slice(0, 2);
+  const orderedUnlocked = unlockedIds.filter((id, idx) => unlockedIds.indexOf(id) === idx);
+  return orderedUnlocked.slice(-MAX_CAMPFIRE_SEATED_FRIENDS);
+}
+
+export function getCampfireSeatedFriends(
+  unlockedIds: string[],
+  selectedCampfireIds?: string[]
+): SavedAnimalInfo[] {
+  const byId = new Map(SAVED_ANIMALS_INFO.map((a) => [a.id, a]));
+  const chosenIds = resolveCampfireFriendIds(unlockedIds, selectedCampfireIds);
+  const seated: SavedAnimalInfo[] = [];
+  for (let i = 0; i < chosenIds.length && i < CAMPFIRE_SEATING_SLOTS.length; i++) {
+    const info = byId.get(chosenIds[i]);
+    if (!info) continue;
+    seated.push({
+      ...info,
+      seatPos: CAMPFIRE_SEATING_SLOTS[i],
+    });
+  }
+  return seated;
 }
 
 export function getNextLockedFriend(unlockedIds: string[]): SavedAnimalInfo | null {

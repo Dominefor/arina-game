@@ -4,9 +4,10 @@ import {
   Check,
   Download,
   Eraser,
-  Frame,
+  HelpCircle,
   Lock,
   PaintBucket,
+  RotateCw,
   Sparkles,
   Trash2,
   Undo2,
@@ -18,22 +19,33 @@ import {
   ART_STICKERS,
   GRADIENT_ART_COLORS,
   SOLID_ART_COLORS,
+  STICKER_CATEGORIES,
+  type StickerCategory,
   countFilledRegions,
   getTotalArtSparks,
   isArtColorUnlocked,
   isArtworkComplete,
 } from '../../data/coloringPalette';
 import type {ArtSticker, ArtStickerKind, PlayerState, SavedArtwork} from '../../types/game';
+import {ArtStudioOnboarding} from './ArtStudioOnboarding';
 import {ColoringCanvasSvg} from './ColoringCanvasSvg';
+import {BardGuitarPanel} from '../music/BardGuitarPanel';
+import {GUITAR_MELODIES} from '../../data/guitarMelodies';
+
+export type CreativeStudioTab = 'album' | 'guitar' | 'gallery';
 
 interface ArtStudioScreenProps {
   state: PlayerState;
+  initialTab?: CreativeStudioTab;
+  allowAutoIntro?: boolean;
+  onMarkIntroSeen?: () => void;
   onSaveArtwork: (
     pageId: string,
     updater: SavedArtwork | ((prev: SavedArtwork) => SavedArtwork),
     completionRewardDiamonds?: number
   ) => void;
   onSetFramedPage: (pageId: string) => void;
+  onCompleteMelody?: (melodyId: string) => {awardedDiamonds: number; isFirstCompletion: boolean};
   onBack: () => void;
 }
 
@@ -55,25 +67,34 @@ function emptyArtwork(pageId: string): SavedArtwork {
 
 export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
   state,
+  initialTab = 'album',
+  allowAutoIntro = true,
+  onMarkIntroSeen,
   onSaveArtwork,
   onSetFramedPage,
+  onCompleteMelody,
   onBack,
 }) => {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [mode, setMode] = useState<'fill' | 'sticker'>('fill');
   const [selectedColorId, setSelectedColorId] = useState<string>('c_amber');
   const [selectedStickerKind, setSelectedStickerKind] = useState<ArtStickerKind>('star');
+  const [stickerCategory, setStickerCategory] = useState<StickerCategory>('sky');
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<SavedArtwork[]>([]);
   const [sparkles, setSparkles] = useState<FillSparkle[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [galleryTab, setGalleryTab] = useState<'album' | 'gallery'>('album');
+  const [galleryTab, setGalleryTab] = useState<CreativeStudioTab>(initialTab);
+  const [showIntro, setShowIntro] = useState<boolean>(
+    () => allowAutoIntro && !state.artStudioIntroSeen
+  );
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{id: string; pointerId: number} | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const latestArtMapRef = useRef<Record<string, SavedArtwork>>({});
   const selectedColorRef = useRef<string>('c_amber');
+  const sparkleSeqRef = useRef<number>(0);
 
   const artStudio = state.artStudio ?? {artworks: {}, framedPageId: null, artSparks: 0};
   const totalSparks = getTotalArtSparks(state);
@@ -134,7 +155,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
     if (!activePage) return;
     audioEngine.playSfx('brushFill');
 
-    const spId = Date.now() + Math.random();
+    const spId = ++sparkleSeqRef.current;
     const wrap = svgRef.current?.parentElement?.getBoundingClientRect();
     if (wrap) {
       setSparkles((prev) => [
@@ -165,6 +186,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
       x: pctX,
       y: pctY,
       scale: 1,
+      rotation: 0,
     };
     setSelectedStickerId(newSticker.id);
     commitArtwork(activePage, (prev) => ({
@@ -245,11 +267,41 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
     setSelectedStickerId(null);
   };
 
+  const handleScaleSelectedSticker = (delta: number) => {
+    if (!activePage || !selectedStickerId) return;
+    audioEngine.playSfx('tap');
+    const targetId = selectedStickerId;
+    commitArtwork(activePage, (prev) => ({
+      ...prev,
+      stickers: prev.stickers.map((s) => {
+        if (s.id !== targetId) return s;
+        const base = typeof s.scale === 'number' && Number.isFinite(s.scale) ? s.scale : 1;
+        const nextScale = Math.max(0.55, Math.min(2.6, Math.round((base + delta) * 100) / 100));
+        return {...s, scale: nextScale};
+      }),
+    }));
+  };
+
+  const handleRotateSelectedSticker = (deltaDeg = 30) => {
+    if (!activePage || !selectedStickerId) return;
+    audioEngine.playSfx('tap');
+    const targetId = selectedStickerId;
+    commitArtwork(activePage, (prev) => ({
+      ...prev,
+      stickers: prev.stickers.map((s) => {
+        if (s.id !== targetId) return s;
+        const base = typeof s.rotation === 'number' && Number.isFinite(s.rotation) ? s.rotation : 0;
+        const nextRot = (((Math.round(base + deltaDeg)) % 360) + 360) % 360;
+        return {...s, rotation: nextRot};
+      }),
+    }));
+  };
+
   const handleHangInFrame = () => {
     if (!activePage) return;
     audioEngine.playSfx('victory');
     onSetFramedPage(activePage.id);
-    showToast('Картина повешена в Галерее и Башне Слов! 🖼️', 2800);
+    showToast('Готово! Картина повешена в Галерее и в твоей комнате в Башне Слов ✨', 3400);
   };
 
   const handleExportPng = () => {
@@ -307,6 +359,14 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
     const filledCount = countFilledRegions(regionIds, currentArtwork);
     const totalCount = regionIds.length;
     const isFramed = artStudio.framedPageId === activePage.id;
+    const selectedSticker = selectedStickerId
+      ? currentArtwork.stickers.find((s) => s.id === selectedStickerId) ?? null
+      : null;
+    const selectedStickerScale = selectedSticker
+      ? typeof selectedSticker.scale === 'number' && Number.isFinite(selectedSticker.scale)
+        ? selectedSticker.scale
+        : 1
+      : 1;
 
     return (
       <div
@@ -331,10 +391,10 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
           </button>
 
           <div className="min-w-0 flex-1 text-center">
-            <div className="font-display text-sm font-black text-amber-200 truncate">
+            <div className="font-display text-sm font-black text-amber-200 leading-tight">
               {activePage.title}
             </div>
-            <div className="text-[10px] font-bold text-indigo-200 tabular-nums">
+            <div className="text-[10.5px] font-bold text-indigo-200 tabular-nums">
               Закрашено: {filledCount}/{totalCount}
               {currentArtwork.rewardClaimed ? ' · +35 💎 получено' : ` · +${ART_COMPLETION_REWARD_DIAMONDS} 💎 за готовую`}
             </div>
@@ -381,7 +441,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
           </div>
 
           {toast && (
-            <div className="pointer-events-none fixed top-[calc(max(env(safe-area-inset-top,0px),12px)+56px)] left-1/2 -translate-x-1/2 z-50 rounded-2xl border border-amber-300/60 bg-[#14102f]/95 px-3.5 py-2 text-xs font-black text-amber-200 shadow-2xl whitespace-nowrap">
+            <div className="pointer-events-none fixed top-[calc(max(env(safe-area-inset-top,0px),12px)+56px)] left-1/2 -translate-x-1/2 z-50 w-[min(92vw,360px)] rounded-2xl border border-amber-300/60 bg-[#14102f]/95 px-3.5 py-2 text-center text-xs font-black text-amber-200 shadow-2xl leading-snug">
               {toast}
             </div>
           )}
@@ -442,20 +502,22 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                 type="button"
                 data-testid="art-autoframe-btn"
                 onClick={handleToggleFrame}
-                aria-label="Авто-рамка"
-                className={`game-btn flex h-8 items-center gap-1 rounded-xl border px-2 text-[10px] font-black ${
+                title="Показать/скрыть рамку"
+                aria-label="Показать или скрыть рамку"
+                className={`game-btn flex h-8 items-center gap-1 rounded-xl border px-2 text-[10.5px] font-black transition ${
                   currentArtwork.autoFrame
                     ? 'border-amber-300 bg-amber-400/25 text-amber-200'
                     : 'border-white/10 bg-indigo-950 text-indigo-200'
                 }`}
               >
-                <Frame className="w-3.5 h-3.5" />
+                <span aria-hidden="true" className="text-sm leading-none">🖼️</span>
                 <span className="hidden sm:inline">Рамка</span>
               </button>
               <button
                 type="button"
                 data-testid="art-reset-btn"
                 onClick={handleReset}
+                title="Сбросить рисунок"
                 aria-label="Сбросить рисунок"
                 className="game-btn flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-950 border border-white/10 text-rose-200"
               >
@@ -464,10 +526,10 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
             </div>
           </div>
 
-          {/* Row 2: Color Palette (16 solid + 4 gradients) OR Sticker Picker */}
+          {/* Row 2: Color Palette (16 solid in 2 neat rows + 4 gradients in 2x2 grid) OR Sticker Picker */}
           {mode === 'fill' ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="space-y-2">
+              <div className="grid grid-cols-8 gap-1.5 rounded-2xl border border-white/10 bg-indigo-950/60 p-1.5">
                 {SOLID_ART_COLORS.map((col) => {
                   const selected = selectedColorId === col.id;
                   return (
@@ -475,6 +537,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                       key={col.id}
                       type="button"
                       data-testid={`art-color-${col.id}`}
+                      title={col.name}
                       aria-label={col.name}
                       onClick={() => {
                         audioEngine.playSfx('tap');
@@ -482,71 +545,117 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                         setSelectedColorId(col.id);
                       }}
                       style={{background: col.hex}}
-                      className={`game-btn shrink-0 h-8 w-8 rounded-full border-2 transition ${
+                      className={`game-btn mx-auto h-7 w-7 sm:h-8 sm:w-8 rounded-full border-2 transition ${
                         selected
                           ? 'scale-110 border-white ring-2 ring-amber-300 shadow-lg'
-                          : 'border-black/30'
+                          : 'border-black/30 hover:scale-105'
                       }`}
                     />
                   );
                 })}
               </div>
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="grid grid-cols-4 gap-1 flex-1 min-w-0">
-                  {GRADIENT_ART_COLORS.map((grad) => {
-                    const unlocked = isArtColorUnlocked(grad, state);
-                    const selected = selectedColorId === grad.id;
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {GRADIENT_ART_COLORS.map((grad) => {
+                  const unlocked = isArtColorUnlocked(grad, state);
+                  const selected = selectedColorId === grad.id;
+                  return (
+                    <button
+                      key={grad.id}
+                      type="button"
+                      data-testid={`art-grad-${grad.id}`}
+                      onClick={() => {
+                        if (!unlocked) {
+                          audioEngine.playSfx('miss');
+                          showToast(
+                            `${grad.name}: выполни творческое дело в Живых Квестах или подними Костёр (${grad.unlockHint}).`,
+                            3600
+                          );
+                          return;
+                        }
+                        audioEngine.playSfx('diamond');
+                        selectedColorRef.current = grad.id;
+                        setSelectedColorId(grad.id);
+                      }}
+                      className={`game-btn relative min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center gap-2 text-left transition ${
+                        selected
+                          ? 'border-amber-300 bg-indigo-900 ring-2 ring-amber-300/70 text-white shadow'
+                          : unlocked
+                          ? 'border-white/25 bg-indigo-950/90 text-white hover:border-amber-300/60'
+                          : 'border-indigo-300/20 bg-indigo-950/75 text-indigo-200/85'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{background: grad.hex}}
+                        className={`h-4 w-4 shrink-0 rounded-full border border-white/60 shadow ${
+                          unlocked ? '' : 'opacity-65'
+                        }`}
+                      />
+                      <span className="flex-1 leading-tight">{grad.name}</span>
+                      {!unlocked && <Lock className="w-3 h-3 text-amber-300 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                data-testid="art-hang-frame-btn"
+                onClick={handleHangInFrame}
+                className={`game-btn w-full flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+                  isFramed
+                    ? 'bg-[#10b981] text-slate-950'
+                    : 'bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950'
+                }`}
+              >
+                {isFramed ? <Check className="w-3.5 h-3.5" /> : <span aria-hidden="true">🖼️</span>}
+                <span>{isFramed ? 'В рамке в Галерее' : 'Повесить в рамку'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {/* Category tabs for 20 stickers */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="grid grid-cols-3 gap-1 flex-1 rounded-xl border border-white/10 bg-indigo-950/75 p-0.5">
+                  {STICKER_CATEGORIES.map((cat) => {
+                    const activeCat = stickerCategory === cat.id;
                     return (
                       <button
-                        key={grad.id}
+                        key={cat.id}
                         type="button"
-                        data-testid={`art-grad-${grad.id}`}
+                        data-testid={`art-sticker-cat-${cat.id}`}
                         onClick={() => {
-                          if (!unlocked) {
-                            audioEngine.playSfx('miss');
-                            showToast(`${grad.name}: ${grad.unlockHint}`);
-                            return;
-                          }
-                          audioEngine.playSfx('diamond');
-                          selectedColorRef.current = grad.id;
-                          setSelectedColorId(grad.id);
+                          audioEngine.playSfx('tap');
+                          setStickerCategory(cat.id);
                         }}
-                        style={unlocked ? {background: grad.hex} : undefined}
-                        className={`game-btn relative h-7 px-1 rounded-full border text-[9px] font-black flex items-center justify-center gap-0.5 whitespace-nowrap overflow-hidden ${
-                          selected
-                            ? 'border-white ring-2 ring-amber-300 text-slate-950'
-                            : unlocked
-                            ? 'border-white/40 text-slate-950'
-                            : 'border-indigo-300/25 bg-indigo-950/90 text-indigo-200'
+                        className={`game-btn flex items-center justify-center gap-1 rounded-lg py-1 text-[10.5px] font-black transition ${
+                          activeCat
+                            ? 'bg-pink-500/80 text-white shadow'
+                            : 'text-indigo-200/80 hover:text-white'
                         }`}
                       >
-                        {!unlocked && <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />}
-                        <span className={unlocked ? 'drop-shadow-[0_1px_1px_rgba(255,255,255,0.6)] truncate' : 'truncate'}>
-                          {grad.name.split(' ')[0]}
-                        </span>
+                        <span aria-hidden="true">{cat.emoji}</span>
+                        <span>{cat.label}</span>
                       </button>
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  data-testid="art-hang-frame-btn"
-                  onClick={handleHangInFrame}
-                  className={`game-btn shrink-0 flex items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] font-black whitespace-nowrap ${
-                    isFramed
-                      ? 'bg-emerald-400 text-slate-950'
-                      : 'bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950'
-                  }`}
-                >
-                  {isFramed ? <Check className="w-3 h-3" /> : <Frame className="w-3 h-3" />}
-                  <span>{isFramed ? 'В рамке' : 'В рамку'}</span>
-                </button>
+                {!selectedSticker && (
+                  <button
+                    type="button"
+                    data-testid="art-hang-frame-btn-sticker"
+                    onClick={handleHangInFrame}
+                    className="game-btn shrink-0 flex h-8 items-center gap-1 rounded-xl bg-amber-400 px-2.5 text-[10.5px] font-black text-slate-950 whitespace-nowrap"
+                  >
+                    <span aria-hidden="true">🖼️</span>
+                    <span>В рамку!</span>
+                  </button>
+                )}
               </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {ART_STICKERS.map((st) => {
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {ART_STICKERS.filter((s) => s.category === stickerCategory).map((st) => {
                   const active = selectedStickerKind === st.kind;
                   return (
                     <button
@@ -557,41 +666,76 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                         audioEngine.playSfx('tap');
                         setSelectedStickerKind(st.kind);
                       }}
-                      className={`game-btn shrink-0 flex flex-col items-center justify-center h-11 w-12 rounded-xl border text-lg ${
+                      className={`game-btn flex flex-col items-center justify-center h-12 rounded-xl border px-1 transition ${
                         active
-                          ? 'border-pink-300 bg-pink-500/25 shadow-md'
-                          : 'border-white/10 bg-indigo-950/85'
+                          ? 'border-pink-300 bg-pink-500/28 shadow-md ring-1 ring-pink-300/60'
+                          : 'border-white/10 bg-indigo-950/85 hover:border-white/25'
                       }`}
                     >
-                      <span className="leading-none">{st.emoji}</span>
-                      <span className="text-[8.5px] font-bold text-indigo-100 mt-0.5 leading-none">
+                      <span className="text-lg leading-none">{st.emoji}</span>
+                      <span className="text-[8.5px] font-bold text-indigo-100 mt-0.5 leading-none truncate max-w-full">
                         {st.label}
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {selectedStickerId ? (
-                <button
-                  type="button"
-                  data-testid="art-delete-sticker-btn"
-                  onClick={handleDeleteSelectedSticker}
-                  aria-label="Удалить выбранный стикер"
-                  className="game-btn shrink-0 flex h-11 items-center gap-1 rounded-xl bg-rose-500/25 border border-rose-400/50 px-2.5 text-[10.5px] font-black text-rose-200"
+
+              {selectedSticker && (
+                <div
+                  data-testid="art-sticker-controls"
+                  className="flex items-center justify-between gap-1.5 rounded-2xl border border-amber-300/35 bg-indigo-950/90 px-2 py-1.5"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Убрать</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="art-hang-frame-btn-sticker"
-                  onClick={handleHangInFrame}
-                  className="game-btn shrink-0 flex h-11 items-center gap-1 rounded-xl bg-amber-400 px-2.5 text-[10.5px] font-black text-slate-950 whitespace-nowrap"
-                >
-                  <Frame className="w-3.5 h-3.5" />
-                  <span>В рамку!</span>
-                </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="art-sticker-scale-down"
+                      onClick={() => handleScaleSelectedSticker(-0.15)}
+                      disabled={selectedStickerScale <= 0.55}
+                      aria-label="Уменьшить стикер"
+                      className="game-btn flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-indigo-900 text-lg font-black text-white disabled:opacity-35"
+                    >
+                      −
+                    </button>
+                    <span
+                      data-testid="art-sticker-scale-label"
+                      className="min-w-[44px] text-center text-xs font-black text-amber-200 tabular-nums"
+                    >
+                      {Math.round(selectedStickerScale * 100)}%
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="art-sticker-scale-up"
+                      onClick={() => handleScaleSelectedSticker(0.15)}
+                      disabled={selectedStickerScale >= 2.6}
+                      aria-label="Увеличить стикер"
+                      className="game-btn flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-indigo-900 text-lg font-black text-white disabled:opacity-35"
+                    >
+                      +
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="art-sticker-rotate-btn"
+                      onClick={() => handleRotateSelectedSticker(30)}
+                      title="Повернуть на 30°"
+                      aria-label="Повернуть стикер"
+                      className="game-btn flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/40 bg-amber-400/20 text-amber-200"
+                    >
+                      <RotateCw className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="art-delete-sticker-btn"
+                    onClick={handleDeleteSelectedSticker}
+                    aria-label="Удалить выбранный стикер"
+                    className="game-btn shrink-0 flex h-9 items-center gap-1 rounded-xl bg-rose-500/25 border border-rose-400/50 px-2.5 text-[11px] font-black text-rose-200"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Убрать</span>
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -608,8 +752,8 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
     >
       {/* Header Banner */}
       <div className="rounded-3xl border border-amber-300/35 bg-gradient-to-r from-[#2e1e59] via-[#261a4f] to-[#1e2752] p-4 shadow-xl space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -617,57 +761,102 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                 onBack();
               }}
               aria-label="Назад"
-              className="game-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-950/90 border border-white/10 text-indigo-100"
+              className="game-btn mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-950/90 border border-white/10 text-indigo-100"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl font-black text-amber-200 leading-tight truncate">
-                Уголок Художника
+              <h1 className="font-display text-lg sm:text-xl font-black text-amber-200 leading-tight">
+                Творческая Мастерская
               </h1>
-              <p className="text-[11px] font-bold text-indigo-200 truncate">
-                10 раскрасок · стикеры · +{ART_COMPLETION_REWARD_DIAMONDS} 💎 за первую полную картину
+              <p className="mt-0.5 text-[11px] font-bold text-indigo-200 leading-snug">
+                {COLORING_PAGES.length} раскрасок · {GUITAR_MELODIES.length} мелодий на гитаре · твоя галерея
               </p>
             </div>
           </div>
-          {totalSparks > 0 && (
-            <div className="shrink-0 rounded-xl bg-pink-500/20 border border-pink-300/40 px-2.5 py-1 text-[11px] font-black text-pink-200 tabular-nums">
-              ✨ {totalSparks}
-            </div>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {totalSparks > 0 && (
+              <div className="rounded-xl bg-pink-500/20 border border-pink-300/40 px-2 py-1 text-[11px] font-black text-pink-200 tabular-nums">
+                ✨ {totalSparks}
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="art-intro-open-btn"
+              title="История"
+              aria-label="История Творческой Мастерской"
+              onClick={() => {
+                audioEngine.playSfx('pageFlip');
+                setShowIntro(true);
+              }}
+              className="game-btn flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/35 bg-indigo-950/90 text-amber-200 hover:bg-indigo-900"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Sub-tabs */}
-        <div className="grid grid-cols-2 gap-1.5">
+        {/* 3 Equal Studio Tabs */}
+        <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Разделы Мастерской">
           <button
             type="button"
+            role="tab"
+            aria-selected={galleryTab === 'album'}
             data-testid="art-tab-album"
             onClick={() => {
               audioEngine.playSfx('tap');
               setGalleryTab('album');
             }}
-            className={`game-btn rounded-2xl py-2 text-xs font-black transition ${
+            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
               galleryTab === 'album'
                 ? 'bg-amber-400 text-slate-950 shadow'
                 : 'bg-indigo-950/80 text-indigo-200'
             }`}
           >
-            🎨 Раскраски ({COLORING_PAGES.length})
+            <span>🎨 Рисунки</span>
+            <span className="rounded-lg bg-black/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+              {COLORING_PAGES.length}
+            </span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={galleryTab === 'guitar'}
+            data-testid="art-tab-guitar"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setGalleryTab('guitar');
+            }}
+            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
+              galleryTab === 'guitar'
+                ? 'bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 shadow'
+                : 'bg-indigo-950/80 text-indigo-200'
+            }`}
+          >
+            <span>🎸 Гитара</span>
+            <span className="rounded-lg bg-black/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+              {(state.completedGuitarMelodies ?? []).length}/{GUITAR_MELODIES.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={galleryTab === 'gallery'}
             data-testid="art-tab-gallery"
             onClick={() => {
               audioEngine.playSfx('tap');
               setGalleryTab('gallery');
             }}
-            className={`game-btn rounded-2xl py-2 text-xs font-black transition ${
+            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
               galleryTab === 'gallery'
                 ? 'bg-pink-500 text-white shadow'
                 : 'bg-indigo-950/80 text-indigo-200'
             }`}
           >
-            🖼️ Галерея Арины ({startedPages.length})
+            <span>🖼️ Галерея</span>
+            <span className="rounded-lg bg-black/15 px-1.5 py-0.5 text-[10px] tabular-nums">
+              {startedPages.length}
+            </span>
           </button>
         </div>
       </div>
@@ -715,7 +904,10 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                 }`}
               >
                 <div className="relative w-full aspect-[360/440] bg-[#fffdf7] overflow-hidden">
-                  <div className={unlocked ? 'w-full h-full' : 'w-full h-full grayscale opacity-55'}>
+                  <div
+                    className="w-full h-full"
+                    style={unlocked ? undefined : {filter: 'blur(8px)', opacity: 0.45}}
+                  >
                     <ColoringCanvasSvg
                       page={page}
                       artwork={saved}
@@ -724,9 +916,12 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                     />
                   </div>
                   {!unlocked && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/55 p-2 text-center">
-                      <Lock className="w-6 h-6 text-amber-300 mb-1" />
-                      <span className="text-[10px] font-black text-amber-100 leading-tight">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-indigo-950/55 backdrop-blur-md p-2.5 text-center">
+                      <div className="relative mb-1.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-300/50 bg-indigo-950/80 shadow-lg">
+                        <Lock className="w-5 h-5 text-amber-300" />
+                        <span aria-hidden="true" className="absolute -top-1.5 -right-1.5 text-xs">✨</span>
+                      </div>
+                      <span className="text-[10.5px] font-black text-amber-100 leading-snug">
                         {page.unlockHint}
                       </span>
                     </div>
@@ -743,12 +938,12 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                   )}
                 </div>
 
-                <div className="p-2.5 space-y-1">
-                  <div className="text-xs font-black text-white leading-snug line-clamp-1">
+                <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between">
+                  <div className="text-xs font-black text-white leading-tight line-clamp-2 min-h-[2.4em]">
                     {page.title}
                   </div>
-                  <div className="flex items-center justify-between text-[10px] font-bold text-indigo-200 tabular-nums">
-                    <span className="truncate">{unlocked ? `${filled}/${total} обл.` : page.unlockHint}</span>
+                  <div className="flex items-start justify-between gap-1 text-[10px] font-bold text-indigo-200 tabular-nums leading-snug">
+                    <span>{unlocked ? `${filled}/${total} обл.` : page.unlockHint}</span>
                     {unlocked && !saved?.rewardClaimed && (
                       <span className="text-amber-300 shrink-0">+{ART_COMPLETION_REWARD_DIAMONDS} 💎</span>
                     )}
@@ -758,6 +953,12 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
             );
           })}
         </div>
+      ) : galleryTab === 'guitar' ? (
+        <BardGuitarPanel
+          audioSettings={state.audio}
+          completedMelodyIds={state.completedGuitarMelodies ?? []}
+          onCompleteMelody={onCompleteMelody}
+        />
       ) : (
         <div className="space-y-3">
           {framedPage ? (
@@ -829,8 +1030,8 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                         className="w-full h-full block"
                       />
                     </button>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[10.5px] font-black text-white truncate">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-black text-white leading-tight line-clamp-2 min-h-[2.4em]">
                         {p.title}
                       </span>
                       <button
@@ -838,7 +1039,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                         onClick={() => {
                           audioEngine.playSfx('victory');
                           onSetFramedPage(p.id);
-                          showToast(`«${p.title}» теперь в рамке!`);
+                          showToast('Готово! Картина повешена в Галерее и в твоей комнате в Башне Слов ✨', 3400);
                         }}
                         className={`game-btn shrink-0 rounded-lg px-2 py-1 text-[9.5px] font-black ${
                           framed
@@ -855,6 +1056,19 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {showIntro && (
+        <ArtStudioOnboarding
+          onComplete={() => {
+            setShowIntro(false);
+            onMarkIntroSeen?.();
+          }}
+          onSkip={() => {
+            setShowIntro(false);
+            onMarkIntroSeen?.();
+          }}
+        />
       )}
     </div>
   );

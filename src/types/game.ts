@@ -60,7 +60,10 @@ export interface CatalogItem {
   weaponBonus?: string;
   weaponEffect?: WeaponEffectKind;
   variant?: string;
+  seasonalExclusive?: boolean;
 }
+
+export type SeasonalThemeSetting = 'auto' | 'default' | 'new_year';
 
 export type MathOperation = '+' | '-' | '×' | '÷';
 export type QuestionFormat = 'classic' | 'missing' | 'find-operator' | 'true-false' | 'logic-life';
@@ -76,15 +79,33 @@ export interface ExpeditionConfig {
   formats: QuestionFormat[];
   answerMode: AnswerMode;
   tempo: TempoMode;
-  waveCount: 8 | 12 | 15 | 20;
+  waveCount: 3 | 4 | 5 | 6 | 8 | 12 | 15 | 20;
   contentPackId?: string;
   bossDoubleReward?: boolean;
+  focusFacts?: string[]; // e.g. ['6x7', '7x8', '8x9'] for targeted tricky-fact training
 }
 
 export interface FactStat {
   attempts: number;
   correct: number;
   totalTimeMs: number;
+}
+
+export interface SrsFactEntry {
+  box: number; // 0..3 (3 = Mastered / Побеждён)
+  nextDueDate: string; // YYYY-MM-DD
+  streak: number;
+  wrongCount: number;
+  lastSeenDate: string; // YYYY-MM-DD
+}
+
+export interface WeeklyDayEntry {
+  mathSolved: number;
+  mathCorrect: number;
+  wordSolved: number;
+  wordCorrect: number;
+  focusSolved: number;
+  focusCorrect: number;
 }
 
 export interface OpStat {
@@ -190,19 +211,37 @@ export interface WordTowerState {
 }
 
 export type ArtStickerKind =
+  // Небо и волшебство (8)
   | 'star'
+  | 'crescent'
+  | 'rainbow'
+  | 'cloud'
+  | 'snowflake'
+  | 'lightning'
+  | 'firefly'
+  | 'flame'
+  // Природа и милота (8)
   | 'heart'
   | 'butterfly'
+  | 'flower'
+  | 'daisy'
+  | 'leaf'
+  | 'mushroom'
+  | 'paw'
+  | 'strawberry'
+  // Сокровища и музыка (4)
   | 'note'
+  | 'guitar'
   | 'crystal'
-  | 'firefly';
+  | 'crown';
 
 export interface ArtSticker {
   id: string;
   kind: ArtStickerKind;
   x: number; // 0..100 percent within viewBox
   y: number; // 0..100 percent within viewBox
-  scale: number; // 0.7..1.6
+  scale: number; // 0.55..2.6
+  rotation?: number; // degrees, default 0
 }
 
 export interface SavedArtwork {
@@ -307,6 +346,7 @@ export interface PlayerState {
   diamonds: number;
   wood: number;
   savedAnimals: string[];
+  campfireFriends?: string[];
   encounteredMonsters?: string[];
   ownedItems: string[];
   avatar: AvatarConfig;
@@ -333,6 +373,8 @@ export interface PlayerState {
   push: PushSettings;
   introSeen?: boolean;
   mathForestIntroSeen?: boolean;
+  bossDefenseIntroSeen?: boolean;
+  artStudioIntroSeen?: boolean;
   hubTourDone?: boolean;
   welcomeGiftClaimed?: boolean;
   announcedUnlocks?: string[];
@@ -351,8 +393,24 @@ export interface PlayerState {
   realLifeQuests?: {
     guitarCount?: number;
     artSparks?: number;
+    walkSportCount?: number;
   };
   bossesDefeatedCount?: number;
+  seasonalTheme?: SeasonalThemeSetting;
+  newYearGiftClaimed?: boolean;
+  srsFacts?: Record<string, SrsFactEntry>;
+  weeklyLog?: Record<string, WeeklyDayEntry>;
+  claimedAchievements?: string[];
+  lastPetFeedDate?: string;
+  sniperWinCount?: number;
+  triadCompletedCount?: number;
+  sleepyEveningCount?: number;
+  lastSleepyEveningDate?: string;
+  owlLettersReadCount?: number;
+  completedGuitarMelodies?: string[];
+  parentPassword?: string;
+  parentPasswordHint?: string;
+  parentPasswordNumeric?: boolean;
   stats: {
     totalProblemsSolved: number;
     bestStreak: number;

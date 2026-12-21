@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Flame,
   Gem,
@@ -13,9 +13,14 @@ import {
 } from 'lucide-react';
 import {audioEngine, type AudioPlaybackStatus} from './audio/AudioEngine';
 import {ArinaAvatar} from './components/avatar/ArinaAvatar';
+import {AchievementPostcardModal} from './components/camp/AchievementPostcardModal';
 import {CampfireModal} from './components/camp/CampfireModal';
 import {CollectionModal, type CollectionTab} from './components/camp/CollectionModal';
 import {DailyLimitModal} from './components/camp/DailyLimitModal';
+import {FriendStoryModal} from './components/camp/FriendStoryModal';
+import {FriendUnlockModal} from './components/camp/FriendUnlockModal';
+import {NewYearGiftModal} from './components/camp/NewYearGiftModal';
+import {PetCareModal} from './components/camp/PetCareModal';
 import {CampHub} from './components/hub/CampHub';
 import {HubSpotlightTour} from './components/onboarding/HubSpotlightTour';
 import {SplashScreen} from './components/onboarding/SplashScreen';
@@ -23,13 +28,26 @@ import {StoryOnboarding} from './components/onboarding/StoryOnboarding';
 import {ParentDashboard} from './components/parent/ParentDashboard';
 import {PWAInstallBanner} from './components/pwa/PWAInstallBanner';
 import {QuestsScreen} from './components/quests/QuestsScreen';
-import {ArtStudioScreen} from './components/art/ArtStudioScreen';
+import {ArtStudioScreen, type CreativeStudioTab} from './components/art/ArtStudioScreen';
+import {completeGuitarMelody} from './data/guitarMelodies';
 import {UralGemIcon} from './components/gems/UralGemIcon';
 import {type ChestOpenMode, WardrobeScreen} from './components/wardrobe/WardrobeScreen';
 import {
+  SAVED_ANIMALS_INFO,
+  type SavedAnimalInfo,
   computeCampfireStateFromWood,
   computeUnlockedFriends,
 } from './data/campfireProgress';
+import {
+  MAX_CAMPFIRE_SEATED_FRIENDS,
+  resolveCampfireFriendIds,
+} from './data/savedFriends';
+import {
+  claimAchievementReward,
+  getUnclaimedAchievements,
+  type AchievementDef,
+} from './data/achievements';
+import type {PetTreatReward} from './data/petCare';
 import {
   DAILY_SYNERGY_REWARD,
   addDailyActiveSeconds,
@@ -53,6 +71,12 @@ import {BOSS_WINS_FOR_KEY, CHEST_COST, DAILY_CHEST_LIMIT} from './data/wardrobeC
 import {FocusLabyrinthScreen} from './games/focus-labyrinth/FocusLabyrinthScreen';
 import {ExpeditionSetup} from './games/math-forest/ExpeditionSetup';
 import {type BattleResultSummary, MathBattleArena} from './games/math-forest/MathBattleArena';
+import {
+  normalizeFactKeyPair,
+  normalizeSrsFacts,
+  recordWeeklyActivity,
+  updateSrsFact,
+} from './games/math-forest/srsLogic';
 import {getMilestoneForNight} from './games/math-forest/content/bossChronicles';
 import {getNewlyUnlockedItems, type UnlockDescriptor} from './games/math-forest/progression';
 import {WordTowerScreen} from './games/word-tower/WordTowerScreen';
@@ -64,6 +88,13 @@ import {
   loadPlayerState,
   savePlayerState,
 } from './state/storage';
+import {
+  NEW_YEAR_GIFT_DIAMONDS,
+  NEW_YEAR_GIFT_ITEM_ID,
+  NEW_YEAR_GIFT_WOOD,
+  canShowNewYearGift,
+  resolveSeasonalTheme,
+} from './theme/seasons';
 import type {
   AvatarConfig,
   CatalogItem,
@@ -103,12 +134,26 @@ export default function App() {
     }
     return 'hub';
   });
+  const [artStudioTab] = useState<CreativeStudioTab>(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'album' || tab === 'guitar' || tab === 'gallery') {
+        return tab;
+      }
+    }
+    return 'album';
+  });
 
   const [activeConfig, setActiveConfig] = useState<ExpeditionConfig | null>(null);
   const [battleSummary, setBattleSummary] = useState<BattleResultSummary | null>(null);
   const [campfireModalOpen, setCampfireModalOpen] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
   const [collectionInitialTab, setCollectionInitialTab] = useState<CollectionTab>('animals');
+  const [petCareOpen, setPetCareOpen] = useState(false);
+  const [postcardOpen, setPostcardOpen] = useState(false);
+  const [medalToast, setMedalToast] = useState<AchievementDef | null>(null);
+  const seenUnclaimedMedalsRef = useRef<Set<string> | null>(null);
+  const medalToastTimerRef = useRef<number | null>(null);
   const [bypassIntro] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -122,11 +167,15 @@ export default function App() {
   const [showStory, setShowStory] = useState(false);
   const [storyIsReplay, setStoryIsReplay] = useState(false);
   const [unlockModalQueue, setUnlockModalQueue] = useState<UnlockDescriptor[]>([]);
+  const [friendUnlockQueue, setFriendUnlockQueue] = useState<SavedAnimalInfo[]>([]);
+  const [activeFriendUnlockStory, setActiveFriendUnlockStory] = useState<SavedAnimalInfo | null>(null);
   const [freshChronicleNight, setFreshChronicleNight] = useState<number | null>(null);
   const [freshGemDrop, setFreshGemDrop] = useState<GemDropResult | null>(null);
   const [wordTowerImmersive, setWordTowerImmersive] = useState(false);
   const [focusImmersive, setFocusImmersive] = useState(false);
   const [synergyToast, setSynergyToast] = useState<string | null>(null);
+  const [newYearGiftMode, setNewYearGiftMode] = useState<null | 'claim' | 'preview'>(null);
+  const [parentPreUnlocked, setParentPreUnlocked] = useState(false);
   const [audioStatus, setAudioStatus] = useState<AudioPlaybackStatus>(() =>
     typeof audioEngine?.getStatus === 'function'
       ? audioEngine.getStatus()
@@ -147,6 +196,47 @@ export default function App() {
 
   useEffect(() => {
     savePlayerState(state);
+  }, [state]);
+
+  // Track calm evening visit after 20:00 local time once per calendar day
+  useEffect(() => {
+    const checkSleepyEvening = () => {
+      const now = new Date();
+      if (now.getHours() < 20) return;
+      const todayKey = getLocalDateKey(now);
+      setState((prev) => {
+        if (prev.lastSleepyEveningDate === todayKey) return prev;
+        return {
+          ...prev,
+          sleepyEveningCount: (prev.sleepyEveningCount ?? 0) + 1,
+          lastSleepyEveningDate: todayKey,
+        };
+      });
+    };
+    checkSleepyEvening();
+    const timer = window.setInterval(checkSleepyEvening, 5 * 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Announce newly unlocked unclaimed medals with golden floating toast & fanfare SFX
+  useEffect(() => {
+    const unclaimed = getUnclaimedAchievements(state);
+    if (seenUnclaimedMedalsRef.current === null) {
+      seenUnclaimedMedalsRef.current = new Set(unclaimed.map((a) => a.def.id));
+      return;
+    }
+    const fresh = unclaimed.find((a) => !seenUnclaimedMedalsRef.current!.has(a.def.id));
+    unclaimed.forEach((a) => seenUnclaimedMedalsRef.current!.add(a.def.id));
+    if (fresh) {
+      audioEngine.playSfx('victory');
+      setMedalToast(fresh.def);
+      if (medalToastTimerRef.current !== null) {
+        window.clearTimeout(medalToastTimerRef.current);
+      }
+      medalToastTimerRef.current = window.setTimeout(() => {
+        setMedalToast(null);
+      }, 6500);
+    }
   }, [state]);
 
   useEffect(() => {
@@ -174,6 +264,9 @@ export default function App() {
 
   const navigateTo = (next: ScreenId) => {
     setBattleSummary(null);
+    if (next !== 'parent') {
+      setParentPreUnlocked(false);
+    }
     setScreen(next);
     if (typeof window !== 'undefined') {
       window.scrollTo(0, 0);
@@ -205,6 +298,29 @@ export default function App() {
   };
 
   const handleStokeCampfire = () => {
+    if (state.wood <= 0) return;
+    const prevUnlocked = new Set(
+      computeUnlockedFriends(
+        Math.max(1, state.campfireLevel ?? 1),
+        state.nightsSurvived,
+        state.savedAnimals
+      )
+    );
+    const nextSpentNow = (state.campfireWoodSpent ?? 0) + 1;
+    const {level: nextLevelNow} = computeCampfireStateFromWood(nextSpentNow);
+    const nextUnlockedIds = computeUnlockedFriends(
+      nextLevelNow,
+      state.nightsSurvived,
+      state.savedAnimals
+    );
+    const freshlyUnlocked = SAVED_ANIMALS_INFO.filter(
+      (a) => nextUnlockedIds.includes(a.id) && !prevUnlocked.has(a.id)
+    );
+    if (freshlyUnlocked.length > 0) {
+      audioEngine.playSfx('victory');
+      setFriendUnlockQueue((q) => [...q, ...freshlyUnlocked]);
+    }
+
     setState((prev) => {
       if (prev.wood <= 0) return prev;
       const nextWood = prev.wood - 1;
@@ -225,6 +341,44 @@ export default function App() {
         campfireWarmth: Math.min(100, prev.campfireWarmth + 15),
         savedAnimals: mergedAnimals,
         diamonds: prev.diamonds + 2 + levelBonus,
+      };
+    });
+  };
+
+  const handleToggleCampfireFriend = (friendId: string) => {
+    setState((prev) => {
+      const unlockedIds = computeUnlockedFriends(
+        Math.max(1, prev.campfireLevel ?? 1),
+        prev.nightsSurvived,
+        prev.savedAnimals
+      );
+      if (!unlockedIds.includes(friendId)) return prev;
+      const currentSeated = resolveCampfireFriendIds(unlockedIds, prev.campfireFriends);
+      const nextSeated = currentSeated.includes(friendId)
+        ? currentSeated.filter((id) => id !== friendId)
+        : [...currentSeated, friendId].slice(-MAX_CAMPFIRE_SEATED_FRIENDS);
+      return {
+        ...prev,
+        campfireFriends: nextSeated,
+      };
+    });
+  };
+
+  const handleInviteFriendToCampfire = (friendId: string) => {
+    setState((prev) => {
+      const unlockedIds = computeUnlockedFriends(
+        Math.max(1, prev.campfireLevel ?? 1),
+        prev.nightsSurvived,
+        prev.savedAnimals
+      );
+      if (!unlockedIds.includes(friendId)) return prev;
+      const currentSeated = resolveCampfireFriendIds(unlockedIds, prev.campfireFriends);
+      const nextSeated = currentSeated.includes(friendId)
+        ? currentSeated
+        : [...currentSeated, friendId].slice(-MAX_CAMPFIRE_SEATED_FRIENDS);
+      return {
+        ...prev,
+        campfireFriends: nextSeated,
       };
     });
   };
@@ -360,6 +514,17 @@ export default function App() {
     });
   };
 
+  const handleCompleteGuitarMelody = (melodyId: string) => {
+    const preview = completeGuitarMelody(state, melodyId);
+    if (preview.isFirstCompletion) {
+      setState((prev) => completeGuitarMelody(prev, melodyId).nextState);
+    }
+    return {
+      awardedDiamonds: preview.awardedDiamonds,
+      isFirstCompletion: preview.isFirstCompletion,
+    };
+  };
+
   const handleStartBattle = (config: ExpeditionConfig) => {
     setBattleSummary(null);
     setFreshGemDrop(null);
@@ -409,9 +574,14 @@ export default function App() {
     setState((prev) => {
       const nextFactStats = {...prev.factStats};
       const nextOpStats = {...prev.opStats};
+      const nextSrsFacts = normalizeSrsFacts(prev.srsFacts);
       let nextQuestItems = [...prev.quests.items];
+      let mathSolvedDelta = 0;
+      let mathCorrectDelta = 0;
 
       for (const ev of summary.factEvents) {
+        mathSolvedDelta += 1;
+        if (ev.correct) mathCorrectDelta += 1;
         if (ev.factKey) {
           const cur = nextFactStats[ev.factKey] || {attempts: 0, correct: 0, totalTimeMs: 0};
           nextFactStats[ev.factKey] = {
@@ -419,6 +589,8 @@ export default function App() {
             correct: cur.correct + (ev.correct ? 1 : 0),
             totalTimeMs: cur.totalTimeMs + ev.timeMs,
           };
+          const canonKey = normalizeFactKeyPair(ev.factKey);
+          nextSrsFacts[canonKey] = updateSrsFact(nextSrsFacts[canonKey], ev.correct, todayKeyNowFinish);
         }
         const opCur = nextOpStats[ev.operation] || {attempts: 0, correct: 0};
         nextOpStats[ev.operation] = {
@@ -548,6 +720,13 @@ export default function App() {
         diamonds: prev.diamonds + earnedTotal,
         wood: prev.wood + effectiveSummaryWood + gemBonusWood + synWood,
         dailySynergy: synRes ? synRes.next : prev.dailySynergy,
+        triadCompletedCount:
+          (prev.triadCompletedCount ?? 0) + (synRes?.justCompletedThreeWorlds ? 1 : 0),
+        sniperWinCount:
+          (prev.sniperWinCount ?? 0) +
+          (summary.won && summary.totalAnswered > 0 && summary.correctCount === summary.totalAnswered
+            ? 1
+            : 0),
         dailyUsage: recordDailyRunSummary(
           prev.dailyUsage,
           earnedTotal,
@@ -570,6 +749,11 @@ export default function App() {
         outfitChangedSinceLastBattle: false,
         factStats: nextFactStats,
         opStats: nextOpStats,
+        srsFacts: nextSrsFacts,
+        weeklyLog: recordWeeklyActivity(prev.weeklyLog, todayKeyNowFinish, {
+          mathSolved: mathSolvedDelta,
+          mathCorrect: mathCorrectDelta,
+        }),
         quests: {
           ...prev.quests,
           items: nextQuestItems,
@@ -629,6 +813,25 @@ export default function App() {
         setUnlockModalQueue(predictedNewlyUnlocked);
       }
     }
+
+    const prevFriendSet = new Set(
+      computeUnlockedFriends(
+        Math.max(1, state.campfireLevel ?? 1),
+        state.nightsSurvived,
+        state.savedAnimals
+      )
+    );
+    const nextFriendIds = computeUnlockedFriends(
+      Math.max(1, state.campfireLevel ?? 1),
+      predictedNights,
+      state.savedAnimals
+    );
+    const newlyRescuedFriends = SAVED_ANIMALS_INFO.filter(
+      (f) => nextFriendIds.includes(f.id) && !prevFriendSet.has(f.id)
+    );
+    if (newlyRescuedFriends.length > 0) {
+      setFriendUnlockQueue((q) => [...q, ...newlyRescuedFriends]);
+    }
   };
 
   const handleClaimQuest = (questId: string) => {
@@ -639,6 +842,8 @@ export default function App() {
         ...prev,
         diamonds: prev.diamonds + target.rewardDiamonds,
         wood: prev.wood + target.rewardWood,
+        owlLettersReadCount:
+          (prev.owlLettersReadCount ?? 0) + (target.scope === 'owl' ? 1 : 0),
         quests: {
           ...prev.quests,
           items: prev.quests.items.map((q) =>
@@ -647,6 +852,40 @@ export default function App() {
         },
       };
     });
+  };
+
+  const handleClaimAchievement = (achievementId: string) => {
+    setState((prev) => {
+      const res = claimAchievementReward(prev, achievementId);
+      if (res.claimedDef) {
+        setMedalToast((cur) => (cur?.id === achievementId ? null : cur));
+      }
+      return res.nextState;
+    });
+  };
+
+  const handleFeedPet = (reward: PetTreatReward, dateKey: string) => {
+    setState((prev) => {
+      if (prev.lastPetFeedDate === dateKey) return prev;
+      const curArt = prev.artStudio ?? {artworks: {}, framedPageId: null, artSparks: 0};
+      return {
+        ...prev,
+        lastPetFeedDate: dateKey,
+        diamonds: prev.diamonds + (reward.kind === 'diamonds' ? reward.amount : 0),
+        wood: prev.wood + (reward.kind === 'wood' ? reward.amount : 0),
+        artStudio:
+          reward.kind === 'artSparks'
+            ? {...curArt, artSparks: (curArt.artSparks ?? 0) + reward.amount}
+            : curArt,
+      };
+    });
+  };
+
+  const handleRecordOwlLetterRead = () => {
+    setState((prev) => ({
+      ...prev,
+      owlLettersReadCount: (prev.owlLettersReadCount ?? 0) + 1,
+    }));
   };
 
   const handleClaimLoginDay = (day: number) => {
@@ -757,7 +996,43 @@ export default function App() {
     !campfireModalOpen &&
     !collectionModalOpen &&
     !battleSummary &&
+    !newYearGiftMode &&
     !state.hubTourDone;
+
+  const activeSeasonalTheme = resolveSeasonalTheme(state.seasonalTheme);
+  const showNewYearGift = canShowNewYearGift(state);
+
+  const handleClaimNewYearGift = (equipNow: boolean) => {
+    const mode = newYearGiftMode;
+    setNewYearGiftMode(null);
+    if (mode !== 'claim') return;
+    setState((prev) => {
+      if (prev.newYearGiftClaimed) return prev;
+      const nextOwned = prev.ownedItems.includes(NEW_YEAR_GIFT_ITEM_ID)
+        ? prev.ownedItems
+        : [...prev.ownedItems, NEW_YEAR_GIFT_ITEM_ID];
+      const nextAvatar = equipNow
+        ? {...prev.avatar, headAccessory: NEW_YEAR_GIFT_ITEM_ID}
+        : prev.avatar;
+      const nextOutfitHash = hashOutfit(nextAvatar);
+      const nextState: PlayerState = {
+        ...prev,
+        diamonds: prev.diamonds + NEW_YEAR_GIFT_DIAMONDS,
+        wood: prev.wood + NEW_YEAR_GIFT_WOOD,
+        ownedItems: nextOwned,
+        avatar: nextAvatar,
+        newYearGiftClaimed: true,
+        outfitChangedSinceLastBattle: equipNow
+          ? prev.outfitChangedSinceLastBattle || nextOutfitHash !== prev.lastBattleOutfitHash
+          : prev.outfitChangedSinceLastBattle,
+      };
+      return nextState;
+    });
+    setSynergyToast(
+      `🎄 С Новым годом! +${NEW_YEAR_GIFT_DIAMONDS} 💎, +${NEW_YEAR_GIFT_WOOD} 🪵 и ободок со снежинками!`
+    );
+    window.setTimeout(() => setSynergyToast(null), 5500);
+  };
 
   const triggerSynergyToast = (extraLabel?: string) => {
     audioEngine.playSfx('chestOpen');
@@ -800,7 +1075,7 @@ export default function App() {
     (screen === 'focus-labyrinth' && focusImmersive);
 
   return (
-    <div className="relative flex flex-col min-h-[100dvh] bg-[#13112c] text-slate-50">
+    <div className="relative flex flex-col min-h-[100dvh] overflow-x-hidden bg-[#13112c] text-slate-50">
       {/* Compact Top Game HUD */}
       {!hideGlobalChrome && (
       <header
@@ -896,6 +1171,36 @@ export default function App() {
         </div>
       )}
 
+      {/* Newly unlocked Medal celebration toast */}
+      {medalToast && (
+        <button
+          type="button"
+          data-testid="medal-unlocked-toast"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setMedalToast(null);
+            setCollectionInitialTab('medals');
+            setCollectionModalOpen(true);
+          }}
+          className="game-btn fixed top-20 left-3 right-3 z-[76] mx-auto flex max-w-sm items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-[#3b2566] via-[#2e1e59] to-[#4a2e16] px-4 py-2.5 text-left shadow-2xl"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-2xl leading-none">{medalToast.icon}</span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                🏅 Медаль получена!
+              </div>
+              <div className="text-xs font-black text-white truncate">
+                {medalToast.title}
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-xl bg-amber-400 px-2.5 py-1 text-[10.5px] font-black text-slate-950">
+            +{medalToast.rewardDiamonds} 💎
+          </span>
+        </button>
+      )}
+
       {audioStatus.needsPrompt && !hideGlobalChrome && (
         <div className="flex justify-end px-3 pt-1.5">
           <button
@@ -918,8 +1223,12 @@ export default function App() {
             <CampHub
               state={state}
               hasUnclaimedQuests={hasUnclaimedQuests}
+              seasonalTheme={activeSeasonalTheme}
+              showNewYearGift={showNewYearGift}
+              onOpenNewYearGift={() => setNewYearGiftMode('claim')}
               onNavigate={navigateTo}
               onOpenCampfireModal={() => setCampfireModalOpen(true)}
+              onOpenPetCare={() => setPetCareOpen(true)}
             />
           </div>
         )}
@@ -945,6 +1254,9 @@ export default function App() {
             config={activeConfig}
             onFinish={handleBattleFinish}
             onExitEarly={() => navigateTo('expedition-setup')}
+            onMarkBossIntroSeen={() =>
+              setState((prev) => ({...prev, bossDefenseIntroSeen: true}))
+            }
           />
         )}
 
@@ -954,6 +1266,7 @@ export default function App() {
             onUpdateState={setState}
             onBackToHub={() => navigateTo('hub')}
             onActiveModeChange={setWordTowerImmersive}
+            onOpenArtStudio={() => navigateTo('art-studio')}
             onTriadCompleted={(extraLabel) => triggerSynergyToast(extraLabel)}
           />
         )}
@@ -1015,6 +1328,8 @@ export default function App() {
                   wood: prev.wood + summary.woodEarned + synW + gemBonusW,
                   uralGems: triadGem ? triadGem.nextGemsState : prev.uralGems,
                   dailySynergy: synRes.next,
+                  triadCompletedCount:
+                    (prev.triadCompletedCount ?? 0) + (synRes.justCompletedThreeWorlds ? 1 : 0),
                   dailyUsage: recordDailyRunSummary(prev.dailyUsage, totalD, todayKey, 1, 'focus'),
                   quests: {
                     ...prev.quests,
@@ -1032,6 +1347,7 @@ export default function App() {
         {screen === 'wardrobe' && (
           <WardrobeScreen
             state={state}
+            seasonalTheme={activeSeasonalTheme}
             onEquipItem={handleEquipItem}
             onBuyItem={handleBuyItem}
             onOpenChest={handleOpenChest}
@@ -1043,8 +1359,17 @@ export default function App() {
         {screen === 'art-studio' && (
           <ArtStudioScreen
             state={state}
+            initialTab={artStudioTab}
+            allowAutoIntro={!bypassIntro}
+            onMarkIntroSeen={() =>
+              setState((prev) => ({
+                ...prev,
+                artStudioIntroSeen: true,
+              }))
+            }
             onSaveArtwork={handleSaveArtwork}
             onSetFramedPage={handleSetFramedPage}
+            onCompleteMelody={handleCompleteGuitarMelody}
             onBack={() => navigateTo('hub')}
           />
         )}
@@ -1064,11 +1389,28 @@ export default function App() {
         {screen === 'parent' && (
           <ParentDashboard
             state={state}
+            initialUnlocked={parentPreUnlocked}
             onUpdateState={setState}
             onBack={() => navigateTo('hub')}
             onOpenStory={handleOpenStoryReplay}
             onReplayTour={handleReplayTour}
             onResetGame={handleResetGame}
+            onPreviewNewYearGift={() => setNewYearGiftMode('preview')}
+            onTrainTrickyFacts={(factKeys) => {
+              if (!factKeys.length) return;
+              handleStartBattle({
+                presetId: 'tricky_srs_sprint',
+                title: 'Охота на хитрые примеры',
+                operations: ['×', '÷'],
+                tables: [2, 3, 4, 5, 6, 7, 8, 9],
+                addSubRange: 100,
+                formats: ['classic'],
+                answerMode: 'crystals',
+                tempo: 'cozy',
+                waveCount: 6,
+                focusFacts: factKeys.slice(0, 3),
+              });
+            }}
           />
         )}
       </main>
@@ -1137,7 +1479,7 @@ export default function App() {
                   <div className="text-xs font-black text-amber-200 truncate">
                     {freshGemDrop.gem.name}
                   </div>
-                  <div className="text-[10px] text-indigo-100/90 leading-snug line-clamp-2">
+                  <div className="text-[11px] text-indigo-100/95 leading-snug">
                     {freshGemDrop.isNew
                       ? freshGemDrop.gem.facts[0]
                       : `Уже в шкатулке! Бонус +${freshGemDrop.duplicateBonusDiamonds} 💎`}
@@ -1203,7 +1545,7 @@ export default function App() {
                 }}
                 className="game-btn rounded-2xl bg-emerald-400 py-3 text-xs font-black text-slate-950"
               >
-                {unlockModalQueue.length > 0 ? 'К новым тропам!' : 'Ещё разок!'}
+                {unlockModalQueue.length > 0 ? 'К новым походам!' : 'Ещё разок!'}
               </button>
             </div>
           </div>
@@ -1263,6 +1605,7 @@ export default function App() {
           state={state}
           onClose={() => setCampfireModalOpen(false)}
           onStokeWood={handleStokeCampfire}
+          onToggleCampfireFriend={handleToggleCampfireFriend}
           onUpdateHeroOath={(nextOath) =>
             setState((prev) => ({
               ...prev,
@@ -1280,6 +1623,9 @@ export default function App() {
             setCollectionModalOpen(true);
           }}
           onOpenStory={handleOpenStoryReplay}
+          onOpenPostcard={() => setPostcardOpen(true)}
+          onOpenPetCare={() => setPetCareOpen(true)}
+          onReadStory={handleRecordOwlLetterRead}
         />
       )}
 
@@ -1288,7 +1634,66 @@ export default function App() {
         <CollectionModal
           state={state}
           initialTab={collectionInitialTab}
+          onToggleCampfireFriend={handleToggleCampfireFriend}
+          onClaimAchievement={handleClaimAchievement}
+          onOpenPostcard={() => setPostcardOpen(true)}
+          onReadStory={handleRecordOwlLetterRead}
           onClose={() => setCollectionModalOpen(false)}
+        />
+      )}
+
+      {/* Interactive Pet Care Mini-Tamagotchi Modal */}
+      {petCareOpen && (
+        <PetCareModal
+          state={state}
+          onFeedPet={handleFeedPet}
+          onClose={() => setPetCareOpen(false)}
+        />
+      )}
+
+      {/* Achievement Postcard PNG Modal */}
+      {postcardOpen && (
+        <AchievementPostcardModal
+          state={state}
+          onClose={() => setPostcardOpen(false)}
+        />
+      )}
+
+      {/* Newly Rescued Friend Celebration Modal */}
+      {!battleSummary &&
+        unlockModalQueue.length === 0 &&
+        friendUnlockQueue.length > 0 &&
+        (() => {
+          const unlockedFriend = friendUnlockQueue[0];
+          const unlockedList = computeUnlockedFriends(
+            Math.max(1, state.campfireLevel ?? 1),
+            state.nightsSurvived,
+            state.savedAnimals
+          );
+          const seatedIds = resolveCampfireFriendIds(unlockedList, state.campfireFriends);
+          const isSeated = seatedIds.includes(unlockedFriend.id);
+          return (
+            <FriendUnlockModal
+              friend={unlockedFriend}
+              isSeatedAtCampfire={isSeated}
+              campfireFull={seatedIds.length >= MAX_CAMPFIRE_SEATED_FRIENDS}
+              onReadStory={(friend) => {
+                setFriendUnlockQueue((q) => q.slice(1));
+                setActiveFriendUnlockStory(friend);
+              }}
+              onInviteToCampfire={(friend) => {
+                handleInviteFriendToCampfire(friend.id);
+                setFriendUnlockQueue((q) => q.slice(1));
+              }}
+              onClose={() => setFriendUnlockQueue((q) => q.slice(1))}
+            />
+          );
+        })()}
+
+      {activeFriendUnlockStory && (
+        <FriendStoryModal
+          friend={activeFriendUnlockStory}
+          onClose={() => setActiveFriendUnlockStory(null)}
         />
       )}
 
@@ -1298,6 +1703,7 @@ export default function App() {
           avatar={state.avatar}
           nightsSurvived={state.nightsSurvived}
           isReturning={isReturningPlayer}
+          seasonalTheme={activeSeasonalTheme}
           onStartOrContinue={handleSplashStartOrContinue}
           onOpenStory={handleOpenStoryReplay}
         />
@@ -1309,9 +1715,19 @@ export default function App() {
           avatar={state.avatar}
           initialOath={state.heroOath}
           isReplay={storyIsReplay}
+          seasonalTheme={activeSeasonalTheme}
           canClaimGift={!state.welcomeGiftClaimed && !isReturningPlayer}
           onComplete={handleStoryComplete}
           onSkip={handleStorySkip}
+        />
+      )}
+
+      {/* New Year Gift Box Unboxing Modal */}
+      {newYearGiftMode !== null && (
+        <NewYearGiftModal
+          previewOnly={newYearGiftMode === 'preview'}
+          onClaim={handleClaimNewYearGift}
+          onClose={() => setNewYearGiftMode(null)}
         />
       )}
 
@@ -1330,7 +1746,10 @@ export default function App() {
               dailyUsage: addDailyBonusMinutes(prev.dailyUsage, mins, getLocalDateKey()),
             }));
           }}
-          onOpenParentDashboard={() => navigateTo('parent')}
+          onOpenParentDashboard={() => {
+            setParentPreUnlocked(true);
+            navigateTo('parent');
+          }}
         />
       )}
 

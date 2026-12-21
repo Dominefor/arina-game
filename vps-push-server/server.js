@@ -14,6 +14,62 @@ const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
 
 fs.mkdirSync(DATA_DIR, {recursive: true});
 
+const DEFAULT_PUSH_MESSAGES = [
+  'Костёр скучает, Арина! Лисичка ждёт тебя на ещё одну ночь!',
+  'Мудрая Сова принесла новое письмо на Доску Квестов — заглянешь?',
+  'В Кристальных Шахтах заблестели свежие Уральские самоцветы!',
+  'На поляне зажглись золотые светлячки — пора собрать алмазы!',
+  'Оленёнок Огонёк греет лапки у костра и очень ждёт историю!',
+  'В Башне Слов выросли новые облачка — построишь ещё один этаж?',
+  'Парк Приключений открыл горки! Проверим скорость и внимание?',
+  'Пора подкинуть дров в Костёр — скоро выйдет новый лесной друг!',
+  'Загадочный Теневой Олень оставил след — загляни в Лесную Хронику.',
+  'У Совиной Почты есть свежие квесты на сегодня и целую неделю!',
+  'Сундук удачи в Домике Стиля уже ждёт бесплатного открытия!',
+  'Кролик-изобретатель ищет помощницу в Кристальных Шахтах!',
+  'Как насчёт 5 минут в Башне Слов? Сова приготовила добрые загадки.',
+  'В Аква-Трассе Парка Приключений сегодня особенно весёлая волна!',
+  'В Мольберте можно дораскрасить картину и повесить её в Башне Слов!',
+  'Ещё чуть-чуть до нового самоцвета — Уральская коллекция растёт!',
+  'Твой питомец соскучился по прогулке по звёздной поляне!',
+  'Тройной Сундук Дня ждёт: Шахты, Башня и Парк зовут в поход!',
+  'Сегодня отличный вечер для маленькой победы и пары звёздочек!',
+  'Ёжик-повар уже варит лесной чай у Костра — забегай на огонёк!',
+];
+
+const NEW_YEAR_PUSH_MESSAGES = [
+  '🎄 С Новым годом, Арина! Под ёлкой у Костра тебя ждёт праздничный сюрприз!',
+  '❄️ Снежинки шепчут: загляни на зимнюю поляну за подарком и самоцветами!',
+  '✨ Волшебные каникулы продолжаются — зверята у ёлочки очень ждут тебя!',
+];
+
+function isNewYearPushWindow(localDate) {
+  const month = localDate.getUTCMonth() + 1;
+  const day = localDate.getUTCDate();
+  return month === 1 && day >= 1 && day <= 10;
+}
+
+function pickDailyPushMessage(record, localDate) {
+  const custom = typeof record.schedule?.message === 'string' ? record.schedule.message.trim() : '';
+  const allPresets = new Set([...DEFAULT_PUSH_MESSAGES, ...NEW_YEAR_PUSH_MESSAGES]);
+  const rotateEnabled = Boolean(record.schedule?.rotateDaily) || !custom || allPresets.has(custom);
+  if (!rotateEnabled && custom) {
+    return custom;
+  }
+
+  const useNewYear = isNewYearPushWindow(localDate);
+  const pool = useNewYear ? NEW_YEAR_PUSH_MESSAGES : DEFAULT_PUSH_MESSAGES;
+  const prevKey = useNewYear ? 'lastNyMessageIndex' : 'lastMessageIndex';
+  const prevIdx = typeof record[prevKey] === 'number' ? record[prevKey] : -1;
+
+  let nextIdx = Math.floor(Math.random() * pool.length);
+  if (pool.length > 1 && nextIdx === prevIdx) {
+    nextIdx = (nextIdx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+  }
+  record[prevKey] = nextIdx;
+  return pool[nextIdx];
+}
+
 function loadOrCreateVapidKeys() {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     return {
@@ -106,13 +162,17 @@ app.post('/subscribe', (req, res) => {
         : [1, 2, 3, 4, 5, 6, 0],
       message:
         schedule?.message ||
-        'Костёр скучает, Арина! Лисичка ждёт тебя на ещё одну ночь!',
+        DEFAULT_PUSH_MESSAGES[0],
+      rotateDaily:
+        typeof schedule?.rotateDaily === 'boolean' ? schedule.rotateDaily : true,
       timezoneOffsetMinutes:
         typeof schedule?.timezoneOffsetMinutes === 'number'
           ? schedule.timezoneOffsetMinutes
           : -180,
     },
     lastSentKey: idx >= 0 ? list[idx].lastSentKey : null,
+    lastMessageIndex: idx >= 0 ? list[idx].lastMessageIndex : -1,
+    lastNyMessageIndex: idx >= 0 ? list[idx].lastNyMessageIndex : -1,
     updatedAt: new Date().toISOString(),
   };
 
@@ -203,9 +263,10 @@ setInterval(async () => {
       record.lastSentKey = sentKey;
       dirty = true;
 
+      const bodyText = pickDailyPushMessage(record, localDate);
       const res = await sendNotificationSafe(record, {
         title: 'Лес Арины: 99 Ночей',
-        body: record.schedule.message,
+        body: bodyText,
         url: './',
         tag: 'arina-daily-reminder',
       });

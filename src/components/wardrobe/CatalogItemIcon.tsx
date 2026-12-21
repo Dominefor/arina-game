@@ -140,6 +140,20 @@ export const CatalogItemIcon: React.FC<{item: CatalogItem; className?: string}> 
         <g>
           {v === 'none' ? (
             <circle cx="32" cy="32" r="10" fill="none" stroke="#64748b" strokeWidth="3" strokeDasharray="4 4" />
+          ) : v === 'new_year_crown' ? (
+            <>
+              <path d="M12 44 Q32 22 52 44" fill="none" stroke="#e0f2fe" strokeWidth="4" strokeLinecap="round" />
+              <g transform="translate(32, 22)">
+                <line x1="0" y1="-10" x2="0" y2="10" stroke="#f0f9ff" strokeWidth="2.4" strokeLinecap="round" />
+                <line x1="-8.5" y1="-5" x2="8.5" y2="5" stroke="#7dd3fc" strokeWidth="2" strokeLinecap="round" />
+                <line x1="-8.5" y1="5" x2="8.5" y2="-5" stroke="#7dd3fc" strokeWidth="2" strokeLinecap="round" />
+                <circle cx="0" cy="0" r="3" fill="#fde047" />
+              </g>
+              <circle cx="19" cy="34" r="2.8" fill="#fb7185" />
+              <circle cx="45" cy="34" r="2.8" fill="#fde047" />
+              <circle cx="25" cy="29" r="2" fill="#34d399" />
+              <circle cx="39" cy="29" r="2" fill="#38bdf8" />
+            </>
           ) : ['crystal_crown', 'snow_crown', 'star_tiara'].includes(v) ? (
             <>
               <polygon points="14,44 20,20 28,36 32,14 36,36 44,20 50,44" fill={c1} stroke="#0f172a" strokeWidth="2" />

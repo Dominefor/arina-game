@@ -271,12 +271,12 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     requiresWordTower: true,
   },
 
-  // Focus Labyrinth quests (only drop once player visits Лабиринт Внимания)
+  // Focus Labyrinth quests (only drop once player visits Парк Приключений)
   {
     id: 'fl_run_daily',
     scope: 'daily',
     title: () => 'Спуск по Аква-Трассе',
-    description: (_, t) => `Пройди ${t} заезд(а) в Лабиринте Внимания (Аква-Трасса или Парк)`,
+    description: (_, t) => `Пройди ${t} заезд(а) в Парке Приключений (Аква-Трасса или Парк)`,
     metric: 'fl_complete_runs',
     targets: [1, 2],
     rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 10)),
@@ -287,7 +287,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     id: 'fl_stroop_clean_daily',
     scope: 'daily',
     title: () => 'Ловушка цвета пройдена!',
-    description: (_, t) => `Обойди ${t} ловушек цвета (Струп) без ошибок в Лабиринте`,
+    description: (_, t) => `Обойди ${t} ловушек цвета (Струп) без ошибок в Парке Приключений`,
     metric: 'fl_stroop_clean',
     targets: [3, 5],
     rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 4)),
@@ -298,7 +298,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     id: 'fl_clean_gates_daily',
     scope: 'daily',
     title: () => 'Зоркие ворота',
-    description: (_, t) => `Пройди ${t} ворот в Лабиринте Внимания с первой попытки`,
+    description: (_, t) => `Пройди ${t} ворот в Парке Приключений с первой попытки`,
     metric: 'fl_clean_gates',
     targets: [6, 8],
     rewardDiamonds: (t) => Math.min(40, Math.max(25, 16 + t * 2)),
@@ -320,7 +320,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     id: 'fl_clean_gates_weekly',
     scope: 'weekly',
     title: () => 'Гран-при Внимания',
-    description: (_, t) => `Пройди ${t} ворот без ошибок за неделю в Лабиринте Внимания`,
+    description: (_, t) => `Пройди ${t} ворот без ошибок за неделю в Парке Приключений`,
     metric: 'fl_clean_gates',
     targets: [24, 32],
     rewardDiamonds: (t) => Math.min(150, Math.max(90, 56 + t * 2)),

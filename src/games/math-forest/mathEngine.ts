@@ -4,8 +4,10 @@ import type {
   FactStat,
   MathOperation,
   QuestionFormat,
+  SrsFactEntry,
 } from '../../types/game';
 import {pickRandomLogicProblem} from './content/logicProblems';
+import {SRS_DUE_WAVE_CHANCE, getDueSrsFacts, parseFactKey} from './srsLogic';
 
 export interface MathProblem {
   id: string;
@@ -22,6 +24,7 @@ export interface MathProblem {
   hintTitle: string;
   hintExplanation: string;
   visualGrid?: {rows: number; cols: number};
+  divisionVisual?: {dividend: number; divisor: number; quotient: number};
   isRevanche?: boolean;
 }
 
@@ -178,6 +181,8 @@ export interface SmartMixContext {
   isCustom?: boolean;
   maxTable?: 5 | 9;
   preferAttentionChance?: number;
+  srsFacts?: Record<string, SrsFactEntry>;
+  todayKey?: string;
 }
 
 function getWeakFactors(
@@ -254,6 +259,124 @@ export function generateProblem(
     (t) => t <= maxTbl
   );
   const tables = clampedConfigTables.length > 0 ? clampedConfigTables : [2, 3, 4, 5];
+
+  // Dedicated targeted training run for top-3 tricky facts (+ mirror pairs!)
+  if (config.focusFacts && config.focusFacts.length > 0) {
+    const parsedPairs = config.focusFacts
+      .map((k) => parseFactKey(k))
+      .filter((p): p is {a: number; b: number} => p !== null);
+    if (parsedPairs.length > 0) {
+      const picked = parsedPairs[Math.floor(rng() * parsedPairs.length)];
+      const swap = rng() < 0.5;
+      const fa = swap ? picked.b : picked.a;
+      const fb = swap ? picked.a : picked.b;
+      const useDiv = config.operations.includes('÷') && rng() < 0.35;
+      if (useDiv) {
+        const dividend = fa * fb;
+        const divisor = fa;
+        const quotient = fb;
+        return {
+          id: makeProblemId(rng),
+          prompt: `${dividend} ÷ ${divisor} = ?`,
+          format: 'classic',
+          operation: '÷',
+          isAttention: false,
+          tableNumber: divisor,
+          factKey: `${Math.min(picked.a, picked.b)}x${Math.max(picked.a, picked.b)}`,
+          correctAnswer: String(quotient),
+          choices: buildNumberDistractors(quotient, rng, true, divisor, quotient),
+          inputKind: 'number',
+          hintTitle: 'Разделим поровну',
+          hintExplanation: `Разделили ${dividend} кристалла поровну в ${divisor} корзинок → в каждой по ${quotient}! (${divisor} × ${quotient} = ${dividend})`,
+          visualGrid: {rows: Math.min(divisor, 9), cols: Math.min(quotient, 9)},
+          divisionVisual: {dividend, divisor, quotient},
+        };
+      }
+      const product = fa * fb;
+      const part1 = fa * 5;
+      const part2 = fa * (fb - 5);
+      return {
+        id: makeProblemId(rng),
+        prompt: `${fa} × ${fb} = ?`,
+        format: 'classic',
+        operation: '×',
+        isAttention: false,
+        tableNumber: fa,
+        factKey: `${Math.min(picked.a, picked.b)}x${Math.max(picked.a, picked.b)}`,
+        correctAnswer: String(product),
+        choices: buildNumberDistractors(product, rng, true, fa, fb),
+        inputKind: 'number',
+        hintTitle: fb > 5 ? 'Секрет пятёрки' : 'Считаем группами',
+        hintExplanation:
+          fb > 5
+            ? `${fa} × ${fb} = ${fa} × 5 + ${fa} × ${fb - 5} = ${part1} + ${part2} = ${product}`
+            : `${fb} раз(а) по ${fa} — получается ровно ${product}.`,
+        visualGrid: {rows: Math.min(fa, 9), cols: Math.min(fb, 9)},
+      };
+    }
+  }
+
+  // SRS spaced-repetition priority: up to ~28% of waves pull due tricky facts!
+  if (
+    mixContext &&
+    !mixContext.isStrictWarmup &&
+    !mixContext.isCustom &&
+    mixContext.srsFacts &&
+    mixContext.todayKey &&
+    rng() < SRS_DUE_WAVE_CHANCE
+  ) {
+    const dueList = getDueSrsFacts(mixContext.srsFacts, mixContext.todayKey, tables);
+    if (dueList.length > 0) {
+      const pickDue = dueList[Math.floor(rng() * Math.min(dueList.length, 5))];
+      const swap = rng() < 0.5;
+      const fa = swap ? pickDue.b : pickDue.a;
+      const fb = swap ? pickDue.a : pickDue.b;
+      const useDiv =
+        (baseOps.includes('÷') || mixContext.unlockedOps.includes('÷')) && rng() < 0.3;
+      if (useDiv) {
+        const dividend = fa * fb;
+        const divisor = fa;
+        const quotient = fb;
+        return {
+          id: makeProblemId(rng),
+          prompt: `${dividend} ÷ ${divisor} = ?`,
+          format: 'classic',
+          operation: '÷',
+          isAttention: false,
+          tableNumber: divisor,
+          factKey: `${Math.min(pickDue.a, pickDue.b)}x${Math.max(pickDue.a, pickDue.b)}`,
+          correctAnswer: String(quotient),
+          choices: buildNumberDistractors(quotient, rng, true, divisor, quotient),
+          inputKind: 'number',
+          hintTitle: 'Разделим поровну',
+          hintExplanation: `Разделили ${dividend} кристалла поровну в ${divisor} корзинок → в каждой по ${quotient}! (${divisor} × ${quotient} = ${dividend})`,
+          visualGrid: {rows: Math.min(divisor, 9), cols: Math.min(quotient, 9)},
+          divisionVisual: {dividend, divisor, quotient},
+        };
+      }
+      const product = fa * fb;
+      const part1 = fa * 5;
+      const part2 = fa * (fb - 5);
+      return {
+        id: makeProblemId(rng),
+        prompt: `${fa} × ${fb} = ?`,
+        format: 'classic',
+        operation: '×',
+        isAttention: false,
+        tableNumber: fa,
+        factKey: `${Math.min(pickDue.a, pickDue.b)}x${Math.max(pickDue.a, pickDue.b)}`,
+        correctAnswer: String(product),
+        choices: buildNumberDistractors(product, rng, true, fa, fb),
+        inputKind: 'number',
+        hintTitle: fb > 5 ? 'Секрет пятёрки' : 'Считаем группами',
+        hintExplanation:
+          fb > 5
+            ? `${fa} × ${fb} = ${fa} × 5 + ${fa} × ${fb - 5} = ${part1} + ${part2} = ${product}`
+            : `${fb} раз(а) по ${fa} — получается ровно ${product}.`,
+        visualGrid: {rows: Math.min(fa, 9), cols: Math.min(fb, 9)},
+      };
+    }
+  }
 
   const enableSmartMix = Boolean(mixContext && !mixContext.isStrictWarmup && !mixContext.isCustom);
   const bucketRoll = enableSmartMix ? rng() : 0.2;
@@ -369,6 +492,7 @@ export function generateProblem(
   let hintTitle = 'Разложим по шагам';
   let hintExplanation = `${a} ${op} ${b} = ${res}`;
   let visualGrid: {rows: number; cols: number} | undefined;
+  let divisionVisual: {dividend: number; divisor: number; quotient: number} | undefined;
 
   if (op === '×') {
     visualGrid = {rows: Math.min(a, 9), cols: Math.min(b, 9)};
@@ -383,8 +507,9 @@ export function generateProblem(
     }
   } else if (op === '÷') {
     visualGrid = {rows: Math.min(b, 9), cols: Math.min(res, 9)};
-    hintTitle = 'Обратное умножение';
-    hintExplanation = `Подумай: на сколько нужно умножить ${b}, чтобы вышло ${a}? ${b} × ${res} = ${a}!`;
+    divisionVisual = {dividend: a, divisor: b, quotient: res};
+    hintTitle = 'Разделим поровну';
+    hintExplanation = `Разделили ${a} кристалла поровну в ${b} корзинок → в каждой по ${res}! (${b} × ${res} = ${a})`;
   } else if (op === '+') {
     hintTitle = 'Удобный счёт';
     hintExplanation = `Сложи сначала десятки, потом единицы: ${a} + ${b} = ${res}.`;
@@ -423,6 +548,7 @@ export function generateProblem(
       hintTitle: 'Подбери знак',
       hintExplanation: `Проверь знак «${safeOp}»: ${safeA} ${safeOp} ${safeB} = ${safeRes}.`,
       visualGrid,
+      divisionVisual,
     };
   }
 
@@ -454,6 +580,7 @@ export function generateProblem(
       hintTitle: isTrue ? 'Это правда!' : 'Монстр схитрил!',
       hintExplanation: `На самом деле ${a} ${op} ${b} = ${res}${isTrue ? ', всё верно!' : `, а не ${shownRes}!`}`,
       visualGrid,
+      divisionVisual,
     };
   }
 
@@ -474,6 +601,7 @@ export function generateProblem(
         hintTitle,
         hintExplanation,
         visualGrid,
+        divisionVisual,
       };
     }
     return {
@@ -490,6 +618,7 @@ export function generateProblem(
       hintTitle,
       hintExplanation,
       visualGrid,
+      divisionVisual,
     };
   }
 
@@ -514,7 +643,34 @@ export function generateProblem(
     hintTitle,
     hintExplanation,
     visualGrid,
+    divisionVisual,
   };
+}
+
+export function normalizePromptKey(prompt: string): string {
+  return prompt.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+export function generateUniqueProblem(
+  config: ExpeditionConfig,
+  factStats: Record<string, FactStat>,
+  contentPacks: ContentPack[],
+  avoidPrompts: Iterable<string>,
+  rng: () => number = Math.random,
+  mixContext?: SmartMixContext
+): MathProblem {
+  const blocked = new Set<string>();
+  for (const p of avoidPrompts) {
+    blocked.add(normalizePromptKey(p));
+  }
+  let candidate = generateProblem(config, factStats, contentPacks, rng, mixContext);
+  for (let attempt = 0; attempt < 18; attempt++) {
+    if (!blocked.has(normalizePromptKey(candidate.prompt))) {
+      return candidate;
+    }
+    candidate = generateProblem(config, factStats, contentPacks, rng, mixContext);
+  }
+  return candidate;
 }
 
 // Re-queue a missed problem 2..3 turns later as a "РЕВАНШ!"

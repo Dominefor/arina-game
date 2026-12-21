@@ -8,15 +8,19 @@ import {
   type MonsterTraitId,
 } from './content/monsterTypes';
 
-export type BossDefenseZone = 0 | 1 | 2;
+export type BossDefenseZone = 0 | 1 | 2 | 3 | 4;
+
+export const BOSS_ZONE_START: BossDefenseZone = 2;
 
 export const BOSS_ZONE_META: Record<
   BossDefenseZone,
-  {id: BossDefenseZone; label: string; shortLabel: string; danger: boolean}
+  {id: BossDefenseZone; emoji: string; label: string; shortLabel: string; danger: boolean}
 > = {
-  2: {id: 2, label: 'В чаще', shortLabel: 'В чаще', danger: false},
-  1: {id: 1, label: 'У камней', shortLabel: 'У камней', danger: false},
-  0: {id: 0, label: 'У самого огня!', shortLabel: 'У огня!', danger: true},
+  0: {id: 0, emoji: '🔥', label: 'У огня!', shortLabel: 'У огня!', danger: true},
+  1: {id: 1, emoji: '⚠️', label: 'Близко', shortLabel: 'Близко', danger: true},
+  2: {id: 2, emoji: '🪨', label: 'Середина', shortLabel: 'Середина', danger: false},
+  3: {id: 3, emoji: '🌿', label: 'Далеко', shortLabel: 'Далеко', danger: false},
+  4: {id: 4, emoji: '🌲', label: 'В чаще!', shortLabel: 'В чаще!', danger: false},
 };
 
 export const PET_SHORT_BADGE: Record<PetEffectKind, string> = {
@@ -288,8 +292,8 @@ export function advanceBossDefenseZone(
   current: BossDefenseZone,
   action: 'hit' | 'miss' | 'super'
 ): BossDefenseZone {
-  if (action === 'super') return 2;
-  if (action === 'hit') return Math.min(2, current + 1) as BossDefenseZone;
+  if (action === 'super') return Math.min(4, current + 2) as BossDefenseZone;
+  if (action === 'hit') return Math.min(4, current + 1) as BossDefenseZone;
   return Math.max(0, current - 1) as BossDefenseZone;
 }
 

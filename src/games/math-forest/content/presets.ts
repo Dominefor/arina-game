@@ -25,7 +25,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['classic'],
       answerMode: 'crystals',
       tempo: 'cozy',
-      waveCount: 8,
+      waveCount: 3,
     },
   },
   {
@@ -43,7 +43,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['classic', 'missing'],
       answerMode: 'crystals',
       tempo: 'crit-bonus',
-      waveCount: 12,
+      waveCount: 4,
     },
   },
   {
@@ -61,7 +61,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['classic', 'missing'],
       answerMode: 'mix',
       tempo: 'crit-bonus',
-      waveCount: 12,
+      waveCount: 4,
     },
   },
   {
@@ -79,7 +79,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['find-operator', 'true-false', 'missing'],
       answerMode: 'crystals',
       tempo: 'crit-bonus',
-      waveCount: 12,
+      waveCount: 4,
     },
   },
   {
@@ -97,7 +97,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['classic', 'missing', 'find-operator'],
       answerMode: 'mix',
       tempo: 'crit-bonus',
-      waveCount: 15,
+      waveCount: 5,
       bossDoubleReward: true,
     },
   },
@@ -116,7 +116,7 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       formats: ['logic-life'],
       answerMode: 'crystals',
       tempo: 'cozy',
-      waveCount: 8,
+      waveCount: 3,
     },
   },
 ];

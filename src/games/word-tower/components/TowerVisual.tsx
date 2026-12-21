@@ -1,8 +1,20 @@
 import React, {useEffect, useState} from 'react';
+import {Paintbrush} from 'lucide-react';
 import {BG_WORD_TOWER, getBiomeBackground} from '../../../assets/backgrounds';
 import {TOWER_DECOR_CATALOG} from '../content/decorCatalog';
 import {getFloorPalette, getSkyBiomeForFloor} from '../wordTowerEngine';
 import {WiseOwlSvg, renderRoomDecorSvg} from './TowerRoomSvgs';
+import {getColoringPageById} from '../../../data/coloringPages';
+import {ColoringCanvasSvg} from '../../../components/art/ColoringCanvasSvg';
+import {audioEngine} from '../../../audio/AudioEngine';
+import type {ArtStudioState} from '../../../types/game';
+
+export type TowerBuildStage =
+  | 'idle'
+  | 'flying'
+  | 'dropping'
+  | 'landed'
+  | 'floor-celebrate';
 
 interface TowerVisualProps {
   floor: number;
@@ -17,10 +29,15 @@ interface TowerVisualProps {
   floorCompleteKey?: number;
   comboCount?: number;
   hangingLabel?: string | null;
+  solvedLabel?: string | null;
+  buildStage?: TowerBuildStage;
+  earnedDiamondsPreview?: number | null;
   owlMessage?: string | null;
   owlTone?: 'calm' | 'rule' | 'cheer';
   fillHeight?: boolean;
   onCatchBonus?: () => void;
+  artStudio?: ArtStudioState;
+  onOpenArtStudio?: () => void;
 }
 
 const DEFAULT_LEFT_SCENES = ['bookshelf', 'tea_table', 'music_box', 'hanging_lanterns'];
@@ -46,11 +63,18 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
   floorCompleteKey = 0,
   comboCount = 0,
   hangingLabel,
+  solvedLabel,
+  buildStage = 'idle',
+  earnedDiamondsPreview = null,
   owlTone = 'calm',
   fillHeight = false,
   onCatchBonus,
+  artStudio,
+  onOpenArtStudio,
 }) => {
   const sky = getSkyBiomeForFloor(floor);
+  const framedPage = getColoringPageById(artStudio?.framedPageId);
+  const framedArtwork = framedPage ? artStudio?.artworks[framedPage.id] : undefined;
   const hasDecor = (id: string) => decorEnabled.includes(id);
   const enabledItems = TOWER_DECOR_CATALOG.filter((item) => hasDecor(item.id));
   const showGarland = hasDecor('star_garland') || hasDecor('hanging_lanterns');
@@ -284,31 +308,83 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
         </span>
       </div>
 
-      {/* Center Multi-Story Live Tower */}
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-[260px] flex-col items-center justify-end px-2">
-        {/* Hanging Cloud & Rope suspending the live brick riddle */}
-        {builtBricks < targetBricks && (
+      {/* Center Multi-Story Live Tower (smoothly pans downward on floor completion!) */}
+      <div
+        className={`relative z-10 mx-auto flex h-full w-full max-w-[260px] flex-col items-center justify-end px-2 transition-transform duration-700 ease-out ${
+          buildStage === 'floor-celebrate' ? 'translate-y-7' : 'translate-y-0'
+        }`}
+      >
+        {/* Hanging Cloud & Real Construction Brick on Golden Rope */}
+        {(builtBricks < targetBricks || buildStage === 'flying' || buildStage === 'dropping') && (
           <div
-            key={`rope-${swingErrorKey}`}
-            className={`pointer-events-none relative z-30 flex flex-col items-center -mb-2 ${
-              swingErrorKey > 0 ? 'animate-wt-wobble' : 'animate-float-slow'
+            key={`rope-${swingErrorKey}-${buildStage === 'idle' ? builtBricks : 'act'}`}
+            className={`pointer-events-none relative z-30 flex flex-col items-center -mb-1 ${
+              swingErrorKey > 0 && buildStage === 'idle'
+                ? 'animate-wt-wobble'
+                : buildStage === 'idle'
+                  ? 'animate-float-slow'
+                  : ''
             }`}
             aria-hidden="true"
           >
-            <div className="rounded-full border border-white/60 bg-white/90 px-2.5 py-0.5 text-[10px] font-black text-violet-950 shadow">
-              ☁️ {hangingLabel ? hangingLabel : 'Кирпичик'}
+            {/* Swaying Cloud Carrier */}
+            <div className="relative flex items-center justify-center rounded-full border border-white/80 bg-gradient-to-b from-white to-sky-100 px-3 py-0.5 text-[10px] font-black text-indigo-950 shadow-md">
+              <span>☁️</span>
+              {buildStage === 'idle' && (
+                <span className="ml-1 text-[9.5px] font-extrabold text-violet-900">
+                  Следующий
+                </span>
+              )}
+              {buildStage === 'flying' && (
+                <span className="ml-1 text-[9.5px] font-black text-amber-600">
+                  ✨ Готово!
+                </span>
+              )}
             </div>
-            <div className="h-3.5 w-0.5 bg-amber-200/85 shadow" />
+
+            {/* Golden Rope */}
+            <div
+              className={`w-[2.5px] rounded-full bg-gradient-to-b from-amber-200 to-amber-400 shadow transition-all duration-200 ${
+                buildStage === 'dropping' ? 'h-1 opacity-25' : 'h-3.5 opacity-95'
+              }`}
+            />
+
+            {/* Hanging Brick (switches to golden solved brick & drops downward on release) */}
+            <div
+              className={`relative flex min-w-[92px] items-center justify-center rounded-lg border-2 px-2.5 py-1 text-[11px] font-black tracking-wide shadow-lg ${
+                buildStage === 'dropping'
+                  ? 'animate-wt-hanging-drop border-amber-600 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_0_16px_rgba(253,224,71,0.85)]'
+                  : buildStage === 'flying'
+                    ? 'animate-wt-answer-arc border-emerald-300 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-400 text-slate-950 shadow-[0_0_18px_rgba(253,224,71,0.9)]'
+                    : 'border-amber-700/80 bg-gradient-to-b from-[#fcd34d] to-[#d97706] text-slate-950'
+              }`}
+            >
+              {/* Brick mortar highlight ridge */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-1 top-0.5 h-[2px] rounded-full bg-white/55"
+              />
+              <span>
+                {buildStage === 'flying' || buildStage === 'dropping'
+                  ? solvedLabel || hangingLabel || 'ВЕРНО!'
+                  : hangingLabel || 'Кирпичик'}
+              </span>
+            </div>
           </div>
         )}
 
-        {/* Golden Spark Burst, Dust Puff & Combo Trail on brick landing */}
-        {sparkKey > 0 && (
+        {/* Golden Spark Burst, Dust Puffs, Floating +💎 & Fireworks on landing / floor completion */}
+        {(sparkKey > 0 || buildStage === 'landed' || buildStage === 'floor-celebrate') && (
           <div
-            key={`burst-${sparkKey}`}
-            className="pointer-events-none absolute left-1/2 top-[28%] z-40 -translate-x-1/2 flex flex-col items-center"
+            key={`burst-${sparkKey}-${buildStage}`}
+            className="pointer-events-none absolute left-1/2 top-[30%] z-40 -translate-x-1/2 flex flex-col items-center"
             aria-hidden="true"
           >
+            {earnedDiamondsPreview !== null && earnedDiamondsPreview > 0 && (
+              <div className="animate-wt-diamond-fly mb-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-300 px-2.5 py-0.5 font-mono-nums text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(253,224,71,0.95)]">
+                +{earnedDiamondsPreview} 💎
+              </div>
+            )}
             {comboCount >= 3 && (
               <div className="animate-wt-combo-trail mb-1 whitespace-nowrap rounded-full bg-gradient-to-r from-pink-400 via-amber-300 to-emerald-300 px-3 py-0.5 font-display text-xs font-black text-slate-950 shadow-lg">
                 КОМБО ×{comboCount}!
@@ -316,15 +392,39 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
             )}
             <div className="relative flex items-center gap-2">
               <span
-                style={{'--dx': '-24px'} as React.CSSProperties}
-                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-white/80 blur-[1px]"
+                style={{'--dx': '-28px'} as React.CSSProperties}
+                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-white/90 blur-[1px]"
               />
               <span className="animate-wt-spark-pop text-base">✨</span>
               <span
-                style={{'--dx': '24px'} as React.CSSProperties}
-                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-amber-100/80 blur-[1px]"
+                style={{'--dx': '28px'} as React.CSSProperties}
+                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-amber-100/90 blur-[1px]"
               />
             </div>
+
+            {buildStage === 'floor-celebrate' && (
+              <div className="relative mt-1">
+                {[
+                  {fx: '-46px', fy: '-32px', c: 'bg-amber-300', d: '0s'},
+                  {fx: '46px', fy: '-30px', c: 'bg-pink-400', d: '0.08s'},
+                  {fx: '-28px', fy: '-52px', c: 'bg-emerald-300', d: '0.14s'},
+                  {fx: '30px', fy: '-50px', c: 'bg-sky-300', d: '0.2s'},
+                  {fx: '0px', fy: '-58px', c: 'bg-yellow-200', d: '0.12s'},
+                ].map((fw, idx) => (
+                  <span
+                    key={idx}
+                    style={
+                      {
+                        '--fx': fw.fx,
+                        '--fy': fw.fy,
+                        animationDelay: fw.d,
+                      } as React.CSSProperties
+                    }
+                    className={`animate-wt-firework-pop absolute h-3 w-3 rounded-full ${fw.c} shadow-md`}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -404,34 +504,109 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
             </div>
           )}
 
-          {/* 5 Masonry Brick Slots — each lands with Squash & Stretch! */}
+          {/* 5 Masonry Brick Slots — target slot pulses dashed; filled bricks land with Squash & Stretch & wave-glow on floor complete! */}
           <div
             className="mb-1.5 mt-0.5 flex items-center justify-center gap-1"
             aria-label={`Построено ${builtBricks} из ${targetBricks}`}
           >
-            {brickSlots.map((filled, idx) => (
-              <div
-                key={`${idx}-${filled ? 'on' : 'off'}`}
-                className={`h-3 flex-1 rounded-[3px] border transition-all ${
-                  filled
-                    ? idx === builtBricks - 1 && brickPulseKey > 0
-                      ? 'animate-wt-squash-land border-amber-700 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-500 shadow-[0_0_10px_rgba(253,224,71,0.85)]'
-                      : 'border-amber-700/85 bg-gradient-to-b from-amber-200 to-amber-400 shadow-[0_0_6px_rgba(253,224,71,0.55)]'
-                    : 'border-dashed border-amber-950/35 bg-amber-950/15'
-                }`}
-              />
-            ))}
+            {brickSlots.map((filled, idx) => {
+              const isTargetNext = !filled && idx === builtBricks;
+              const isJustLanded = filled && idx === builtBricks - 1 && brickPulseKey > 0;
+              const isCelebrating = filled && buildStage === 'floor-celebrate';
+              return (
+                <div
+                  key={`${idx}-${filled ? 'on' : 'off'}`}
+                  style={isCelebrating ? {animationDelay: `${idx * 90}ms`} : undefined}
+                  className={`h-3 flex-1 rounded-[3px] border transition-all ${
+                    isCelebrating
+                      ? 'animate-wt-wave-glow border-yellow-200 bg-gradient-to-b from-amber-100 via-yellow-300 to-amber-500'
+                      : isJustLanded
+                        ? 'animate-wt-squash-land border-amber-700 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-500 shadow-[0_0_10px_rgba(253,224,71,0.85)]'
+                        : filled
+                          ? 'border-amber-700/85 bg-gradient-to-b from-amber-200 to-amber-400 shadow-[0_0_6px_rgba(253,224,71,0.55)]'
+                          : isTargetNext
+                            ? 'animate-pulse border-dashed border-amber-200 bg-amber-300/28 shadow-[0_0_8px_rgba(253,224,71,0.45)]'
+                            : 'border-dashed border-amber-950/35 bg-amber-950/15'
+                  }`}
+                />
+              );
+            })}
           </div>
 
-          {/* Arched Windows with Handcrafted SVG Room Mini-Scenes */}
+          {/* Arched Windows with Handcrafted SVG Room Mini-Scenes — light up golden when floor finishes! */}
           <div className="grid grid-cols-3 gap-1 items-end">
-            <div className="overflow-hidden rounded-t-full border-[1.5px] border-amber-900/75 bg-gradient-to-b from-amber-100 to-amber-300 h-9 shadow-inner">
+            <div
+              className={`overflow-hidden rounded-t-full border-[1.5px] border-amber-900/75 h-9 transition-all duration-500 ${
+                buildStage === 'floor-celebrate'
+                  ? 'bg-gradient-to-b from-[#fffbeb] via-[#fde047] to-[#f59e0b] shadow-[0_0_14px_rgba(253,224,71,0.85)] brightness-110'
+                  : 'bg-gradient-to-b from-amber-100 to-amber-300 shadow-inner'
+              }`}
+            >
               {renderRoomDecorSvg(activeLeftId)}
             </div>
-            <div className="overflow-hidden rounded-t-full border-[1.5px] border-amber-900/85 bg-gradient-to-b from-[#fff7dc] via-[#fde68a] to-[#f59e0b] h-11 shadow-[0_0_10px_rgba(251,191,36,0.5)]">
-              {renderRoomDecorSvg(activeCenterId)}
-            </div>
-            <div className="overflow-hidden rounded-t-full border-[1.5px] border-amber-900/75 bg-gradient-to-b from-amber-100 to-amber-300 h-9 shadow-inner">
+            {onOpenArtStudio ? (
+              <button
+                type="button"
+                data-testid="wt-tower-framed-art"
+                onClick={() => {
+                  audioEngine.playSfx('pageFlip');
+                  onOpenArtStudio();
+                }}
+                title={framedPage ? `Картина: ${framedPage.title}` : 'Повесить картину из Мастерской'}
+                aria-label={
+                  framedPage
+                    ? `Картина на стене Башни: ${framedPage.title}. Нажми, чтобы изменить.`
+                    : 'Пустая рамка в Башне Слов. Нажми, чтобы выбрать картину.'
+                }
+                className={`game-btn relative flex items-center justify-center overflow-hidden rounded-t-full border-2 border-amber-300 h-11 p-0.5 transition-all duration-500 ${
+                  buildStage === 'floor-celebrate'
+                    ? 'bg-gradient-to-b from-[#ffffff] via-[#fde047] to-[#f59e0b] shadow-[0_0_18px_rgba(253,224,71,0.95)] brightness-110'
+                    : 'bg-gradient-to-b from-[#fff7dc] via-[#fde68a] to-[#f59e0b] shadow-[0_0_12px_rgba(251,191,36,0.65)] hover:brightness-105'
+                }`}
+              >
+                {framedPage ? (
+                  <div className="h-full w-full overflow-hidden rounded-t-full rounded-b-[2px] border border-amber-700/70 bg-[#fffdf7]">
+                    <ColoringCanvasSvg
+                      page={framedPage}
+                      artwork={framedArtwork}
+                      gradPrefix="wt-tower-frame"
+                      className="h-full w-full block object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center rounded-t-full rounded-b-[2px] border border-dashed border-amber-700/60 bg-amber-50/90 text-amber-800/75">
+                    <Paintbrush className="h-3.5 w-3.5" />
+                  </div>
+                )}
+              </button>
+            ) : (
+              <div
+                data-testid="wt-tower-framed-art"
+                className={`overflow-hidden rounded-t-full border-[1.5px] border-amber-900/85 h-11 transition-all duration-500 ${
+                  buildStage === 'floor-celebrate'
+                    ? 'bg-gradient-to-b from-[#ffffff] via-[#fde047] to-[#f59e0b] shadow-[0_0_18px_rgba(253,224,71,0.95)] brightness-115'
+                    : 'bg-gradient-to-b from-[#fff7dc] via-[#fde68a] to-[#f59e0b] shadow-[0_0_10px_rgba(251,191,36,0.5)]'
+                }`}
+              >
+                {framedPage ? (
+                  <ColoringCanvasSvg
+                    page={framedPage}
+                    artwork={framedArtwork}
+                    gradPrefix="wt-tower-frame"
+                    className="h-full w-full block object-cover"
+                  />
+                ) : (
+                  renderRoomDecorSvg(activeCenterId)
+                )}
+              </div>
+            )}
+            <div
+              className={`overflow-hidden rounded-t-full border-[1.5px] border-amber-900/75 h-9 transition-all duration-500 ${
+                buildStage === 'floor-celebrate'
+                  ? 'bg-gradient-to-b from-[#fffbeb] via-[#fde047] to-[#f59e0b] shadow-[0_0_14px_rgba(253,224,71,0.85)] brightness-110'
+                  : 'bg-gradient-to-b from-amber-100 to-amber-300 shadow-inner'
+              }`}
+            >
               {renderRoomDecorSvg(activeRightId)}
             </div>
           </div>

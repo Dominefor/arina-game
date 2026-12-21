@@ -33,7 +33,7 @@ export const CAMPFIRE_TIERS: CampfireTier[] = [
     totalWoodRequired: 8,
     rewardDiamonds: 15,
     unlockAnimalId: 'owl',
-    perkLabel: 'Открывает Совёнка и Лягушку',
+    perkLabel: 'Открывает Мудрого Совёнка',
   },
   {
     level: 3,
@@ -83,9 +83,19 @@ export function getCampfirePerks(level: number): CampfirePerks {
   };
 }
 
-export const NIGHT_MILESTONE_ROADMAP = [
+export const NIGHT_MILESTONE_ROADMAP: Array<{
+  night: number;
+  title: string;
+  reward: string;
+  hiddenReward?: string;
+}> = [
   {night: 1, title: 'Первая искра', reward: 'Король Слизней'},
-  {night: 5, title: 'Морозная тропа', reward: 'Ледяной Волк · Таблицы × 2–9'},
+  {
+    night: 5,
+    title: 'Морозная тропа',
+    reward: 'Ледяной Волк · Таблицы × 2–9',
+    hiddenReward: 'Страж: ??? · Таблицы × 2–9',
+  },
   {night: 10, title: 'Испытание костра', reward: 'Теневой Олень 99 Ночей'},
   {night: 15, title: 'Пещерные огни', reward: 'Изумрудный Василиск'},
   {night: 20, title: 'Гроза кристаллов', reward: 'Кристальный Дракон'},

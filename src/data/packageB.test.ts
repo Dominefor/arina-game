@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {COLORING_PAGES} from './coloringPages';
 import {
+  ART_STICKERS,
   GRADIENT_ART_COLORS,
   SOLID_ART_COLORS,
+  STICKER_CATEGORIES,
   countFilledRegions,
   isArtColorUnlocked,
   isArtworkComplete,
@@ -22,30 +24,57 @@ import {
   normalizeUralGemsState,
 } from '../state/storage';
 
-test('coloring pages catalog has 10 detailed unique SVG pages with 12-20 regions each', () => {
-  assert.equal(COLORING_PAGES.length, 10);
+test('coloring pages catalog has 20 detailed unique SVG pages with 14-22 closed regions each', () => {
+  assert.equal(COLORING_PAGES.length, 20);
   const ids = new Set<string>();
   for (const page of COLORING_PAGES) {
     assert.ok(!ids.has(page.id), `duplicate page id ${page.id}`);
     ids.add(page.id);
     assert.ok(
-      page.regions.length >= 12 && page.regions.length <= 20,
-      `${page.id} has ${page.regions.length} regions (expected 12..20)`
+      page.regions.length >= 14 && page.regions.length <= 22,
+      `${page.id} has ${page.regions.length} regions (expected 14..22)`
     );
     const rIds = new Set(page.regions.map((r) => r.id));
     assert.equal(rIds.size, page.regions.length, `${page.id} has duplicate region ids`);
+    for (const r of page.regions) {
+      assert.ok(r.d.trim().endsWith('Z'), `${page.id}.${r.id} path must be closed with Z`);
+    }
   }
 });
 
-test('coloring page unlocks respond to nights, guitar count, word tower floor, and bosses', () => {
+test('art stickers catalog has 20 unique stickers grouped into 3 categories', () => {
+  assert.equal(STICKER_CATEGORIES.length, 3);
+  assert.equal(ART_STICKERS.length, 20);
+  const kinds = new Set(ART_STICKERS.map((s) => s.kind));
+  assert.equal(kinds.size, 20);
+  const counts = ART_STICKERS.reduce<Record<string, number>>((acc, s) => {
+    acc[s.category] = (acc[s.category] ?? 0) + 1;
+    return acc;
+  }, {});
+  assert.equal(counts.sky, 8);
+  assert.equal(counts.nature, 8);
+  assert.equal(counts.magic, 4);
+});
+
+test('coloring page unlocks respond to nights, guitar/walk quests, tower floor, labyrinth, gems, and bosses', () => {
   const base = createInitialPlayerState();
   const find = (id: string) => COLORING_PAGES.find((p) => p.id === id)!;
 
   assert.equal(find('fawn_campfire').isUnlocked(base), true);
   assert.equal(find('owl_book').isUnlocked(base), true);
+  assert.equal(find('new_year_tree').isUnlocked(base), true);
   assert.equal(find('crystal_dragon').isUnlocked(base), false);
   assert.equal(find('magic_guitar').isUnlocked(base), false);
   assert.equal(find('aqua_slide').isUnlocked(base), false);
+  assert.equal(find('cloud_unicorn').isUnlocked(base), false);
+  assert.equal(find('fox_lantern').isUnlocked(base), false);
+  assert.equal(find('magic_book_candles').isUnlocked(base), false);
+  assert.equal(find('flower_bike').isUnlocked(base), false);
+  assert.equal(find('malachite_box').isUnlocked(base), false);
+  assert.equal(find('mountain_balloon').isUnlocked(base), false);
+  assert.equal(find('pine_rope_bridge').isUnlocked(base), false);
+  assert.equal(find('crystal_fountain').isUnlocked(base), false);
+  assert.equal(find('crown_99_nights').isUnlocked(base), false);
 
   assert.equal(
     find('magic_guitar').isUnlocked({...base, realLifeQuests: {guitarCount: 1}}),
@@ -71,6 +100,59 @@ test('coloring page unlocks respond to nights, guitar count, word tower floor, a
     }),
     true
   );
+
+  // New 10 pages unlock checks
+  assert.equal(find('cloud_unicorn').isUnlocked({...base, nightsSurvived: 4}), true);
+  assert.equal(
+    find('cloud_unicorn').isUnlocked({
+      ...base,
+      wordTower: {...base.wordTower!, highestFloor: 2},
+    }),
+    true
+  );
+  assert.equal(find('fox_lantern').isUnlocked({...base, nightsSurvived: 6}), true);
+  assert.equal(
+    find('magic_book_candles').isUnlocked({
+      ...base,
+      wordTower: {...base.wordTower!, highestFloor: 4},
+    }),
+    true
+  );
+  assert.equal(
+    find('flower_bike').isUnlocked({...base, realLifeQuests: {walkSportCount: 1}}),
+    true
+  );
+  assert.equal(find('flower_bike').isUnlocked({...base, nightsSurvived: 7}), true);
+  assert.equal(
+    find('malachite_box').isUnlocked({
+      ...base,
+      uralGems: {...base.uralGems!, discoveredIds: ['g1', 'g2', 'g3']},
+    }),
+    true
+  );
+  assert.equal(
+    find('mountain_balloon').isUnlocked({
+      ...base,
+      focusLabyrinth: {...base.focusLabyrinth!, highestStage: 5},
+    }),
+    true
+  );
+  assert.equal(
+    find('pine_rope_bridge').isUnlocked({
+      ...base,
+      focusLabyrinth: {...base.focusLabyrinth!, highestStage: 8},
+    }),
+    true
+  );
+  assert.equal(
+    find('crystal_fountain').isUnlocked({
+      ...base,
+      stats: {...base.stats, expeditionsWon: 10},
+    }),
+    true
+  );
+  assert.equal(find('crystal_fountain').isUnlocked({...base, nightsSurvived: 12}), true);
+  assert.equal(find('crown_99_nights').isUnlocked({...base, nightsSurvived: 25}), true);
 });
 
 test('coloring palette has 16 solid colors and 4 gradients unlockable via artSparks or campfire', () => {
@@ -161,7 +243,10 @@ test('normalizers sanitize invalid/missing fields safely without crashing', () =
       fawn_campfire: {
         pageId: 'fawn_campfire',
         regionColors: {sky: 'c_indigo'},
-        stickers: [{id: 's1', kind: 'star', x: 150, y: -10, scale: 5}],
+        stickers: [
+          {id: 's1', kind: 'star', x: 150, y: -10, scale: 5, rotation: -30},
+          {id: 's2', kind: 'heart', x: 50, y: 50, scale: 0.1},
+        ],
       },
     },
     framedPageId: 'fawn_campfire',
@@ -169,5 +254,8 @@ test('normalizers sanitize invalid/missing fields safely without crashing', () =
   assert.equal(art.framedPageId, 'fawn_campfire');
   assert.equal(art.artworks.fawn_campfire.stickers[0].x, 96);
   assert.equal(art.artworks.fawn_campfire.stickers[0].y, 4);
-  assert.equal(art.artworks.fawn_campfire.stickers[0].scale, 1.8);
+  assert.equal(art.artworks.fawn_campfire.stickers[0].scale, 2.6);
+  assert.equal(art.artworks.fawn_campfire.stickers[0].rotation, 330);
+  assert.equal(art.artworks.fawn_campfire.stickers[1].scale, 0.55);
+  assert.equal(art.artworks.fawn_campfire.stickers[1].rotation, 0);
 });

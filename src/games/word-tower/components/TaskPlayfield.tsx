@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {RotateCcw} from 'lucide-react';
+import {RotateCcw, Volume2} from 'lucide-react';
 import {audioEngine} from '../../../audio/AudioEngine';
+import {speakRussianWord, useRussianSpeechSupport} from '../speechHelper';
 import {shuffleArray, splitRuleHighlights} from '../wordTowerEngine';
 import type {WordTowerTask} from '../content/wordBank';
 import {WiseOwlSvg} from './TowerRoomSvgs';
@@ -33,6 +34,7 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
   const [matchedRights, setMatchedRights] = useState<string[]>([]);
   const [wobbleKey, setWobbleKey] = useState(0);
   const [ruleOverlay, setRuleOverlay] = useState<string | null>(null);
+  const speechSupported = useRussianSpeechSupport();
 
   useEffect(() => {
     setSelectedMissing(null);
@@ -109,6 +111,17 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
                 )
               )}
             </p>
+            {speechSupported && task.mechanic === 'stress-accent' && (
+              <button
+                type="button"
+                data-testid="wt-rule-listen-btn"
+                onClick={() => speakRussianWord(task.plainWord)}
+                className="game-btn mt-1.5 inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-white/80 px-2.5 py-1 text-[11px] font-black text-amber-900 hover:bg-white"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                <span>Послушать</span>
+              </button>
+            )}
           </div>
         </div>
         <button
@@ -167,12 +180,12 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
             task.options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
           }`}
         >
-          {task.options.map((opt) => {
+          {task.options.map((opt, idx) => {
             const isWrong = wrongChoices.includes(opt);
             const isCorrectPicked = selectedMissing === opt && opt === task.correct;
             return (
               <button
-                key={opt}
+                key={`${opt}-${idx}`}
                 type="button"
                 disabled={disabled}
                 data-testid={`wt-opt-${opt}`}
@@ -399,22 +412,33 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
   // 5. Звонкое Ударение
   return (
     <div key={`w-${wobbleKey}`} className={`space-y-2.5 ${wobbleKey > 0 ? 'animate-wt-wobble' : ''}`}>
-      <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-200/35 bg-[#26143e]/95 px-3 py-3">
+      <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-200/35 bg-[#26143e]/95 px-3 py-2.5">
         <span className="text-2xl leading-none" aria-hidden="true">
           {task.emoji}
         </span>
         <span className="font-display text-lg font-black text-white">
           Как правильно сказать?
         </span>
+        {speechSupported && (
+          <button
+            type="button"
+            data-testid="wt-stress-listen-btn"
+            onClick={() => speakRussianWord(task.plainWord)}
+            className="game-btn inline-flex items-center gap-1 rounded-xl border border-sky-300/45 bg-sky-400/20 px-2.5 py-1 text-[11px] font-black text-sky-100 hover:bg-sky-400/30"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            <span>Послушать</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
-        {shuffledStressOptions.map((opt) => {
+        {shuffledStressOptions.map((opt, idx) => {
           const isWrong = wrongChoices.includes(opt);
           const isPickedCorrect = selectedMissing === opt;
           return (
             <button
-              key={opt}
+              key={`${opt}-${idx}`}
               type="button"
               disabled={disabled}
               data-testid={`wt-stress-${opt}`}

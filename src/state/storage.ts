@@ -16,6 +16,9 @@ import {
   normalizeWordTowerState,
 } from '../games/word-tower/wordTowerEngine';
 import {getLocalDateKey, refreshQuestsIfNeeded} from '../quests/questGenerator';
+import {normalizeSeasonalThemeSetting} from '../theme/seasons';
+import {normalizeSrsFacts, normalizeWeeklyLog} from '../games/math-forest/srsLogic';
+import {normalizeParentPasswordFields} from './parentPassword';
 import type {ArtStudioState, AvatarConfig, PlayerState, UralGemsState} from '../types/game';
 
 export function createInitialArtStudioState(): ArtStudioState {
@@ -51,13 +54,20 @@ export function normalizeArtStudioState(raw?: Partial<ArtStudioState> | null): A
                 typeof s.y === 'number'
             )
             .slice(0, 60)
-            .map((s) => ({
-              id: s.id,
-              kind: s.kind,
-              x: Math.max(4, Math.min(96, s.x)),
-              y: Math.max(4, Math.min(96, s.y)),
-              scale: typeof s.scale === 'number' ? Math.max(0.6, Math.min(1.8, s.scale)) : 1,
-            }))
+            .map((s) => {
+              const rawRot = typeof s.rotation === 'number' && Number.isFinite(s.rotation) ? Math.round(s.rotation) : 0;
+              return {
+                id: s.id,
+                kind: s.kind,
+                x: Math.max(4, Math.min(96, s.x)),
+                y: Math.max(4, Math.min(96, s.y)),
+                scale:
+                  typeof s.scale === 'number' && Number.isFinite(s.scale)
+                    ? Math.max(0.55, Math.min(2.6, s.scale))
+                    : 1,
+                rotation: ((rawRot % 360) + 360) % 360,
+              };
+            })
         : [];
       safeArtworks[pageId] = {
         pageId,
@@ -115,9 +125,31 @@ export const STORAGE_KEY = 'arina_forest_99_nights_v1';
 
 export const DEFAULT_PUSH_MESSAGES = [
   'Костёр скучает, Арина! Лисичка ждёт тебя на ещё одну ночь!',
-  'Сова принесла новое задание! Загляни в Кристальный Лес на 5 минут.',
-  'В лагере зажглись светлячки — пора собрать алмазы для нового образа!',
-  'Ночная тропа зовёт! Закрепим таблицу умножения и спасём зверят.',
+  'Мудрая Сова принесла новое письмо на Доску Квестов — заглянешь?',
+  'В Кристальных Шахтах заблестели свежие Уральские самоцветы!',
+  'На поляне зажглись золотые светлячки — пора собрать алмазы!',
+  'Оленёнок Огонёк греет лапки у костра и очень ждёт историю!',
+  'В Башне Слов выросли новые облачка — построишь ещё один этаж?',
+  'Парк Приключений открыл горки! Проверим скорость и внимание?',
+  'Пора подкинуть дров в Костёр — скоро выйдет новый лесной друг!',
+  'Загадочный Теневой Олень оставил след — загляни в Лесную Хронику.',
+  'У Совиной Почты есть свежие квесты на сегодня и целую неделю!',
+  'Сундук удачи в Домике Стиля уже ждёт бесплатного открытия!',
+  'Кролик-изобретатель ищет помощницу в Кристальных Шахтах!',
+  'Как насчёт 5 минут в Башне Слов? Сова приготовила добрые загадки.',
+  'В Аква-Трассе Парка Приключений сегодня особенно весёлая волна!',
+  'В Творческой Мастерской можно дораскрасить картину или сыграть мелодию на гитаре!',
+  'Ещё чуть-чуть до нового самоцвета — Уральская коллекция растёт!',
+  'Твой питомец соскучился по прогулке по звёздной поляне!',
+  'Тройной Сундук Дня ждёт: Шахты, Башня и Парк зовут в поход!',
+  'Сегодня отличный вечер для маленькой победы и пары звёздочек!',
+  'Ёжик-повар уже варит лесной чай у Костра — забегай на огонёк!',
+];
+
+export const NEW_YEAR_PUSH_MESSAGES = [
+  '🎄 С Новым годом, Арина! Под ёлкой у Костра тебя ждёт праздничный сюрприз!',
+  '❄️ Снежинки шепчут: загляни на зимнюю поляну за подарком и самоцветами!',
+  '✨ Волшебные каникулы продолжаются — зверята у ёлочки очень ждут тебя!',
 ];
 
 export function hashOutfit(avatar: AvatarConfig): string {
@@ -153,7 +185,8 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     campfireWoodSpent: 0,
     diamonds: 15,
     wood: 4,
-    savedAnimals: ['fawn', 'bunny'],
+    savedAnimals: [],
+    campfireFriends: undefined,
     encounteredMonsters: [],
     ownedItems: getDefaultOwnedIds(),
     avatar: {...DEFAULT_AVATAR},
@@ -209,6 +242,8 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     },
     introSeen: false,
     mathForestIntroSeen: false,
+    bossDefenseIntroSeen: false,
+    artStudioIntroSeen: false,
     hubTourDone: false,
     welcomeGiftClaimed: false,
     announcedUnlocks: ['sunny_warmup'],
@@ -225,6 +260,19 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     dailyUsage: createInitialDailyUsage(todayKey),
     dailySynergy: createInitialDailySynergy(todayKey),
     bossesDefeatedCount: 0,
+    seasonalTheme: 'auto',
+    newYearGiftClaimed: false,
+    srsFacts: {},
+    weeklyLog: {},
+    claimedAchievements: [],
+    lastPetFeedDate: '',
+    sniperWinCount: 0,
+    triadCompletedCount: 0,
+    sleepyEveningCount: 0,
+    lastSleepyEveningDate: '',
+    owlLettersReadCount: 0,
+    completedGuitarMelodies: [],
+    ...normalizeParentPasswordFields({}),
     stats: {
       totalProblemsSolved: 0,
       bestStreak: 0,
@@ -287,6 +335,9 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     campfireLevel: Math.max(1, state.campfireLevel ?? 1),
     campfireWoodSpent: state.campfireWoodSpent ?? 0,
     encounteredMonsters: Array.isArray(state.encounteredMonsters) ? state.encounteredMonsters : [],
+    campfireFriends: Array.isArray(state.campfireFriends)
+      ? state.campfireFriends.filter((id): id is string => typeof id === 'string').slice(0, 5)
+      : undefined,
     announcedUnlocks: Array.isArray(state.announcedUnlocks)
       ? state.announcedUnlocks
       : ['sunny_warmup'],
@@ -309,6 +360,21 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     dailyUsage: normalizeDailyUsage(state.dailyUsage, todayKey),
     dailySynergy: normalizeDailySynergy(state.dailySynergy, todayKey),
     bossesDefeatedCount: Math.max(0, state.bossesDefeatedCount ?? 0),
+    seasonalTheme: normalizeSeasonalThemeSetting(state.seasonalTheme),
+    newYearGiftClaimed: Boolean(state.newYearGiftClaimed),
+    claimedAchievements: Array.isArray(state.claimedAchievements)
+      ? Array.from(new Set(state.claimedAchievements.filter((id): id is string => typeof id === 'string')))
+      : [],
+    lastPetFeedDate: typeof state.lastPetFeedDate === 'string' ? state.lastPetFeedDate : '',
+    sniperWinCount: Math.max(0, Math.floor(state.sniperWinCount ?? 0)),
+    triadCompletedCount: Math.max(0, Math.floor(state.triadCompletedCount ?? 0)),
+    sleepyEveningCount: Math.max(0, Math.floor(state.sleepyEveningCount ?? 0)),
+    lastSleepyEveningDate: typeof state.lastSleepyEveningDate === 'string' ? state.lastSleepyEveningDate : '',
+    owlLettersReadCount: Math.max(0, Math.floor(state.owlLettersReadCount ?? 0)),
+    completedGuitarMelodies: Array.isArray(state.completedGuitarMelodies)
+      ? Array.from(new Set(state.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
+      : [],
+    ...normalizeParentPasswordFields(state),
     quests: {
       ...state.quests,
       ...refreshed,
@@ -351,6 +417,8 @@ export function loadPlayerState(): PlayerState {
       stats: {...fallback.stats, ...(parsed.stats || {})},
       introSeen: parsed.introSeen ?? false,
       mathForestIntroSeen: parsed.mathForestIntroSeen ?? false,
+      bossDefenseIntroSeen: parsed.bossDefenseIntroSeen ?? false,
+      artStudioIntroSeen: parsed.artStudioIntroSeen ?? false,
       hubTourDone: parsed.hubTourDone ?? false,
       welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
       announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
@@ -372,6 +440,23 @@ export function loadPlayerState(): PlayerState {
       dailyUsage: normalizeDailyUsage(parsed.dailyUsage, getLocalDateKey()),
       dailySynergy: normalizeDailySynergy(parsed.dailySynergy, getLocalDateKey()),
       bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
+      seasonalTheme: normalizeSeasonalThemeSetting(parsed.seasonalTheme),
+      newYearGiftClaimed: Boolean(parsed.newYearGiftClaimed),
+      srsFacts: normalizeSrsFacts(parsed.srsFacts),
+      weeklyLog: normalizeWeeklyLog(parsed.weeklyLog, getLocalDateKey()),
+      claimedAchievements: Array.isArray(parsed.claimedAchievements)
+        ? Array.from(new Set(parsed.claimedAchievements.filter((id): id is string => typeof id === 'string')))
+        : [],
+      lastPetFeedDate: typeof parsed.lastPetFeedDate === 'string' ? parsed.lastPetFeedDate : '',
+      sniperWinCount: Math.max(0, Math.floor(parsed.sniperWinCount ?? 0)),
+      triadCompletedCount: Math.max(0, Math.floor(parsed.triadCompletedCount ?? 0)),
+      sleepyEveningCount: Math.max(0, Math.floor(parsed.sleepyEveningCount ?? 0)),
+      lastSleepyEveningDate: typeof parsed.lastSleepyEveningDate === 'string' ? parsed.lastSleepyEveningDate : '',
+      owlLettersReadCount: Math.max(0, Math.floor(parsed.owlLettersReadCount ?? 0)),
+      completedGuitarMelodies: Array.isArray(parsed.completedGuitarMelodies)
+        ? Array.from(new Set(parsed.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
+        : [],
+      ...normalizeParentPasswordFields(parsed),
       quests: {
         ...fallback.quests,
         ...(parsed.quests || {}),
@@ -382,6 +467,9 @@ export function loadPlayerState(): PlayerState {
       savedAnimals: Array.isArray(parsed.savedAnimals)
         ? parsed.savedAnimals
         : fallback.savedAnimals,
+      campfireFriends: Array.isArray(parsed.campfireFriends)
+        ? parsed.campfireFriends.filter((id): id is string => typeof id === 'string').slice(0, 5)
+        : undefined,
       contentPacks: Array.isArray(parsed.contentPacks)
         ? parsed.contentPacks
         : fallback.contentPacks,
@@ -407,67 +495,131 @@ export function exportPlayerStateJson(state: PlayerState): string {
   return JSON.stringify(state, null, 2);
 }
 
-export function importPlayerStateJson(jsonStr: string): PlayerState | null {
+export interface ImportBackupSummary {
+  nightsSurvived: number;
+  diamonds: number;
+  wood: number;
+  friendsCount: number;
+  artworksCount: number;
+  ownedItemsCount: number;
+}
+
+export interface ImportBackupPreview {
+  state: PlayerState;
+  summary: ImportBackupSummary;
+}
+
+function buildMergedImportedState(parsed: Partial<PlayerState>): PlayerState {
+  const fallback = createInitialPlayerState();
+  const todayKey = getLocalDateKey();
+  const merged: PlayerState = {
+    ...fallback,
+    ...parsed,
+    campfireLevel: Math.max(1, parsed.campfireLevel ?? fallback.campfireLevel ?? 1),
+    campfireWoodSpent: parsed.campfireWoodSpent ?? fallback.campfireWoodSpent ?? 0,
+    encounteredMonsters: Array.isArray(parsed.encounteredMonsters)
+      ? parsed.encounteredMonsters
+      : fallback.encounteredMonsters,
+    avatar: {...fallback.avatar, ...(parsed.avatar || {})},
+    opStats: {...fallback.opStats, ...(parsed.opStats || {})},
+    audio: {...fallback.audio, ...(parsed.audio || {})},
+    push: {...fallback.push, ...(parsed.push || {})},
+    stats: {...fallback.stats, ...(parsed.stats || {})},
+    introSeen: parsed.introSeen ?? false,
+    mathForestIntroSeen: parsed.mathForestIntroSeen ?? false,
+    bossDefenseIntroSeen: parsed.bossDefenseIntroSeen ?? false,
+    artStudioIntroSeen: parsed.artStudioIntroSeen ?? false,
+    hubTourDone: parsed.hubTourDone ?? false,
+    welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
+    announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
+      ? parsed.announcedUnlocks
+      : undefined,
+    unlockAllModes: parsed.unlockAllModes ?? false,
+    recentBossIds: Array.isArray(parsed.recentBossIds) ? parsed.recentBossIds : [],
+    unlockedChronicles: Array.isArray(parsed.unlockedChronicles) ? parsed.unlockedChronicles : [],
+    heroOath: typeof parsed.heroOath === 'string' && parsed.heroOath.trim() ? parsed.heroOath : undefined,
+    wordTower: normalizeWordTowerState(parsed.wordTower),
+    artStudio: normalizeArtStudioState(parsed.artStudio),
+    uralGems: normalizeUralGemsState(parsed.uralGems),
+    focusLabyrinth: normalizeFocusLabyrinthState(parsed.focusLabyrinth, todayKey),
+    dailyLimitEnabled: parsed.dailyLimitEnabled ?? true,
+    dailyLimitMinutes:
+      typeof parsed.dailyLimitMinutes === 'number' && parsed.dailyLimitMinutes >= 5
+        ? Math.round(parsed.dailyLimitMinutes)
+        : DEFAULT_DAILY_LIMIT_MINUTES,
+    dailyUsage: normalizeDailyUsage(parsed.dailyUsage, todayKey),
+    dailySynergy: normalizeDailySynergy(parsed.dailySynergy, todayKey),
+    bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
+    seasonalTheme: normalizeSeasonalThemeSetting(parsed.seasonalTheme),
+    newYearGiftClaimed: Boolean(parsed.newYearGiftClaimed),
+    srsFacts: normalizeSrsFacts(parsed.srsFacts),
+    weeklyLog: normalizeWeeklyLog(parsed.weeklyLog, todayKey),
+    claimedAchievements: Array.isArray(parsed.claimedAchievements)
+      ? Array.from(new Set(parsed.claimedAchievements.filter((id): id is string => typeof id === 'string')))
+      : [],
+    lastPetFeedDate: typeof parsed.lastPetFeedDate === 'string' ? parsed.lastPetFeedDate : '',
+    sniperWinCount: Math.max(0, Math.floor(parsed.sniperWinCount ?? 0)),
+    triadCompletedCount: Math.max(0, Math.floor(parsed.triadCompletedCount ?? 0)),
+    sleepyEveningCount: Math.max(0, Math.floor(parsed.sleepyEveningCount ?? 0)),
+    lastSleepyEveningDate: typeof parsed.lastSleepyEveningDate === 'string' ? parsed.lastSleepyEveningDate : '',
+    owlLettersReadCount: Math.max(0, Math.floor(parsed.owlLettersReadCount ?? 0)),
+    completedGuitarMelodies: Array.isArray(parsed.completedGuitarMelodies)
+      ? Array.from(new Set(parsed.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
+      : [],
+    ...normalizeParentPasswordFields(parsed),
+    quests: {
+      ...fallback.quests,
+      ...(parsed.quests || {}),
+    },
+    ownedItems: Array.isArray(parsed.ownedItems)
+      ? Array.from(new Set([...getDefaultOwnedIds(), ...parsed.ownedItems]))
+      : fallback.ownedItems,
+    savedAnimals: Array.isArray(parsed.savedAnimals)
+      ? parsed.savedAnimals
+      : fallback.savedAnimals,
+    campfireFriends: Array.isArray(parsed.campfireFriends)
+      ? parsed.campfireFriends.filter((id): id is string => typeof id === 'string').slice(0, 5)
+      : undefined,
+    contentPacks: Array.isArray(parsed.contentPacks)
+      ? parsed.contentPacks
+      : fallback.contentPacks,
+  };
+  return syncDailyLogin(merged);
+}
+
+export function previewPlayerStateJson(jsonStr: string): ImportBackupPreview | null {
   try {
     const parsed = JSON.parse(jsonStr) as Partial<PlayerState>;
-    if (!parsed || typeof parsed !== 'object' || typeof parsed.diamonds !== 'number') {
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.diamonds !== 'number' ||
+      !Number.isFinite(parsed.diamonds) ||
+      typeof parsed.nightsSurvived !== 'number' ||
+      !Number.isFinite(parsed.nightsSurvived)
+    ) {
       return null;
     }
-    const fallback = createInitialPlayerState();
-    const merged: PlayerState = {
-      ...fallback,
-      ...parsed,
-      campfireLevel: Math.max(1, parsed.campfireLevel ?? fallback.campfireLevel ?? 1),
-      campfireWoodSpent: parsed.campfireWoodSpent ?? fallback.campfireWoodSpent ?? 0,
-      encounteredMonsters: Array.isArray(parsed.encounteredMonsters)
-        ? parsed.encounteredMonsters
-        : fallback.encounteredMonsters,
-      avatar: {...fallback.avatar, ...(parsed.avatar || {})},
-      opStats: {...fallback.opStats, ...(parsed.opStats || {})},
-      audio: {...fallback.audio, ...(parsed.audio || {})},
-      push: {...fallback.push, ...(parsed.push || {})},
-      stats: {...fallback.stats, ...(parsed.stats || {})},
-      introSeen: parsed.introSeen ?? false,
-      mathForestIntroSeen: parsed.mathForestIntroSeen ?? false,
-      hubTourDone: parsed.hubTourDone ?? false,
-      welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
-      announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
-        ? parsed.announcedUnlocks
-        : undefined,
-      unlockAllModes: parsed.unlockAllModes ?? false,
-      recentBossIds: Array.isArray(parsed.recentBossIds) ? parsed.recentBossIds : [],
-      unlockedChronicles: Array.isArray(parsed.unlockedChronicles) ? parsed.unlockedChronicles : [],
-      heroOath: typeof parsed.heroOath === 'string' && parsed.heroOath.trim() ? parsed.heroOath : undefined,
-      wordTower: normalizeWordTowerState(parsed.wordTower),
-      artStudio: normalizeArtStudioState(parsed.artStudio),
-      uralGems: normalizeUralGemsState(parsed.uralGems),
-      focusLabyrinth: normalizeFocusLabyrinthState(parsed.focusLabyrinth, getLocalDateKey()),
-      dailyLimitEnabled: parsed.dailyLimitEnabled ?? true,
-      dailyLimitMinutes:
-        typeof parsed.dailyLimitMinutes === 'number' && parsed.dailyLimitMinutes >= 5
-          ? Math.round(parsed.dailyLimitMinutes)
-          : DEFAULT_DAILY_LIMIT_MINUTES,
-      dailyUsage: normalizeDailyUsage(parsed.dailyUsage, getLocalDateKey()),
-      dailySynergy: normalizeDailySynergy(parsed.dailySynergy, getLocalDateKey()),
-      bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
-      quests: {
-        ...fallback.quests,
-        ...(parsed.quests || {}),
+    const synced = buildMergedImportedState(parsed);
+    return {
+      state: synced,
+      summary: {
+        nightsSurvived: synced.nightsSurvived,
+        diamonds: synced.diamonds,
+        wood: synced.wood,
+        friendsCount: synced.savedAnimals.length,
+        artworksCount: Object.keys(synced.artStudio?.artworks ?? {}).length,
+        ownedItemsCount: synced.ownedItems.length,
       },
-      ownedItems: Array.isArray(parsed.ownedItems)
-        ? Array.from(new Set([...getDefaultOwnedIds(), ...parsed.ownedItems]))
-        : fallback.ownedItems,
-      savedAnimals: Array.isArray(parsed.savedAnimals)
-        ? parsed.savedAnimals
-        : fallback.savedAnimals,
-      contentPacks: Array.isArray(parsed.contentPacks)
-        ? parsed.contentPacks
-        : fallback.contentPacks,
     };
-    const synced = syncDailyLogin(merged);
-    savePlayerState(synced);
-    return synced;
   } catch {
     return null;
   }
+}
+
+export function importPlayerStateJson(jsonStr: string): PlayerState | null {
+  const preview = previewPlayerStateJson(jsonStr);
+  if (!preview) return null;
+  savePlayerState(preview.state);
+  return preview.state;
 }

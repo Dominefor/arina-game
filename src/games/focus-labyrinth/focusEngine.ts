@@ -256,15 +256,16 @@ export interface FocusColorDef {
   labelFem: string; // женский род: КРАСНАЯ
   labelNeut: string; // средний род: КРАСНОЕ
   hex: string;
+  textHex?: string; // высококонтрастный цвет текста на белом фоне (Струп)
   bgClass: string;
 }
 
 export const FOCUS_COLORS: FocusColorDef[] = [
-  {id: 'red', label: 'КРАСНЫЙ', labelFem: 'КРАСНАЯ', labelNeut: 'КРАСНОЕ', hex: '#ef4444', bgClass: 'from-rose-500 to-red-600'},
-  {id: 'blue', label: 'СИНИЙ', labelFem: 'СИНЯЯ', labelNeut: 'СИНЕЕ', hex: '#3b82f6', bgClass: 'from-sky-500 to-blue-600'},
-  {id: 'green', label: 'ЗЕЛЁНЫЙ', labelFem: 'ЗЕЛЁНАЯ', labelNeut: 'ЗЕЛЁНОЕ', hex: '#10b981', bgClass: 'from-emerald-500 to-green-600'},
-  {id: 'yellow', label: 'ЖЁЛТЫЙ', labelFem: 'ЖЁЛТАЯ', labelNeut: 'ЖЁЛТОЕ', hex: '#eab308', bgClass: 'from-amber-400 to-yellow-500'},
-  {id: 'purple', label: 'ФИОЛЕТОВЫЙ', labelFem: 'ФИОЛЕТОВАЯ', labelNeut: 'ФИОЛЕТОВОЕ', hex: '#a855f7', bgClass: 'from-violet-500 to-purple-600'},
+  {id: 'red', label: 'КРАСНЫЙ', labelFem: 'КРАСНАЯ', labelNeut: 'КРАСНОЕ', hex: '#ef4444', textHex: '#ef4444', bgClass: 'from-rose-500 to-red-600'},
+  {id: 'blue', label: 'СИНИЙ', labelFem: 'СИНЯЯ', labelNeut: 'СИНЕЕ', hex: '#2563eb', textHex: '#2563eb', bgClass: 'from-blue-500 to-blue-700'},
+  {id: 'green', label: 'ЗЕЛЁНЫЙ', labelFem: 'ЗЕЛЁНАЯ', labelNeut: 'ЗЕЛЁНОЕ', hex: '#16a34a', textHex: '#16a34a', bgClass: 'from-green-500 to-green-700'},
+  {id: 'yellow', label: 'ЖЁЛТЫЙ', labelFem: 'ЖЁЛТАЯ', labelNeut: 'ЖЁЛТОЕ', hex: '#eab308', textHex: '#d97706', bgClass: 'from-amber-400 to-yellow-500'},
+  {id: 'purple', label: 'ФИОЛЕТОВЫЙ', labelFem: 'ФИОЛЕТОВАЯ', labelNeut: 'ФИОЛЕТОВОЕ', hex: '#9333ea', textHex: '#9333ea', bgClass: 'from-violet-500 to-purple-600'},
 ];
 
 const SHAPE_LABELS: Record<
@@ -618,7 +619,7 @@ function buildStroopGate(
     rawChoices.push({
       id: `${id}-ok`,
       label: decoyText.label,
-      wordColorHex: target.hex,
+      wordColorHex: target.textHex ?? target.hex,
       isStroopWord: true,
       isCorrect: true,
     });
@@ -627,7 +628,7 @@ function buildStroopGate(
     rawChoices.push({
       id: `${id}-d1`,
       label: target.label,
-      wordColorHex: badInk.hex,
+      wordColorHex: badInk.textHex ?? badInk.hex,
       isStroopWord: true,
       isCorrect: false,
     });
@@ -636,7 +637,7 @@ function buildStroopGate(
       rawChoices.push({
         id: `${id}-d2`,
         label: pick(pool.filter((c) => c.id !== otherInk.id), rng).label,
-        wordColorHex: otherInk.hex,
+        wordColorHex: otherInk.textHex ?? otherInk.hex,
         isStroopWord: true,
         isCorrect: false,
       });
@@ -662,7 +663,7 @@ function buildStroopGate(
   rawChoices.push({
     id: `${id}-ok`,
     label: target.label,
-    wordColorHex: okInk.hex,
+    wordColorHex: okInk.textHex ?? okInk.hex,
     isStroopWord: true,
     isCorrect: true,
   });
@@ -670,16 +671,17 @@ function buildStroopGate(
   rawChoices.push({
     id: `${id}-d1`,
     label: d1Word.label,
-    wordColorHex: target.hex,
+    wordColorHex: target.textHex ?? target.hex,
     isStroopWord: true,
     isCorrect: false,
   });
   if (choiceCount === 3) {
     const d2Word = decoyWordPool.find((c) => c.id !== d1Word.id) ?? decoyWordPool[0];
+    const d2Ink = pick(decoyWordPool, rng);
     rawChoices.push({
       id: `${id}-d2`,
       label: d2Word.label,
-      wordColorHex: pick(decoyWordPool, rng).hex,
+      wordColorHex: d2Ink.textHex ?? d2Ink.hex,
       isStroopWord: true,
       isCorrect: false,
     });
@@ -969,6 +971,19 @@ function buildDoubleRuleGate(
   };
 }
 
+export function getGateSignature(gate: Pick<FocusGateChallenge, 'ruleKind' | 'ruleText' | 'choices' | 'correctIndex' | 'memorySequence'>): string {
+  const correctChoice = gate.choices[gate.correctIndex];
+  const mem = gate.memorySequence ? gate.memorySequence.join('') : '';
+  return [
+    gate.ruleKind,
+    gate.ruleText.trim().toLowerCase(),
+    (correctChoice?.label ?? '').trim().toLowerCase(),
+    correctChoice?.colorHex ?? '',
+    correctChoice?.wordColorHex ?? '',
+    mem,
+  ].join('|');
+}
+
 export function generateRunPlan(
   stage: number,
   unlockAllRules = false,
@@ -979,32 +994,32 @@ export function generateRunPlan(
     return Array.from({length: GATES_PER_RUN}, () => unlocked[0]);
   }
   const plan: FocusRuleKind[] = [];
-  // Prefer introducing newest unlocked rule in the run
   const newest = unlocked[unlocked.length - 1];
-  const chunks = [3, 2, 3]; // switches every 2-3 gates, sums to 8
   let prev: FocusRuleKind | null = null;
-  chunks.forEach((len, chunkIdx) => {
+  let newestInserted = false;
+
+  for (let i = 0; i < GATES_PER_RUN; i++) {
     let picked: FocusRuleKind;
-    if (chunkIdx === 1 && unlocked.includes(newest) && prev !== newest) {
+    if (!newestInserted && i === 1 && unlocked.includes(newest) && prev !== newest) {
       picked = newest;
+      newestInserted = true;
     } else {
       const candidates = unlocked.filter((k) => k !== prev);
       picked = pick(candidates.length > 0 ? candidates : unlocked, rng);
+      if (picked === newest) newestInserted = true;
     }
+    plan.push(picked);
     prev = picked;
-    for (let i = 0; i < len; i++) {
-      plan.push(picked);
-    }
-  });
-  return plan.slice(0, GATES_PER_RUN);
+  }
+  return plan;
 }
 
-export function generateGateChallenge(
+function buildGateChallengeOnce(
   ruleKind: FocusRuleKind,
   gateIndex: number,
   stage: number,
-  rng: () => number = Math.random,
-  isRevanche = false
+  rng: () => number,
+  isRevanche: boolean
 ): FocusGateChallenge {
   const biome = getBiomeForStage(stage);
   const id = `fl-s${stage}-g${gateIndex}-${ruleKind}-${Math.floor(rng() * 100000)}`;
@@ -1022,6 +1037,30 @@ export function generateGateChallenge(
     case 'double-rule':
       return buildDoubleRuleGate(id, biome, rng, isRevanche);
   }
+}
+
+export function generateGateChallenge(
+  ruleKind: FocusRuleKind,
+  gateIndex: number,
+  stage: number,
+  rng: () => number = Math.random,
+  isRevanche = false,
+  avoidSignatures?: Iterable<string>
+): FocusGateChallenge {
+  const blocked = new Set<string>();
+  if (avoidSignatures) {
+    for (const sig of avoidSignatures) blocked.add(sig);
+  }
+  let candidate = buildGateChallengeOnce(ruleKind, gateIndex, stage, rng, isRevanche);
+  if (blocked.size === 0) return candidate;
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (!blocked.has(getGateSignature(candidate))) {
+      return candidate;
+    }
+    candidate = buildGateChallengeOnce(ruleKind, gateIndex, stage, rng, isRevanche);
+  }
+  return candidate;
 }
 
 export interface AquaRunRewardResult {

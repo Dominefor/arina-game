@@ -3,8 +3,12 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  CheckCircle2,
   Download,
-  Lock,
+  Eye,
+  EyeOff,
+  Gift,
+  Palette,
   Plus,
   RefreshCw,
   Send,
@@ -24,22 +28,47 @@ import {
   normalizeFocusLabyrinthState,
 } from '../../games/focus-labyrinth/focusEngine';
 import {
+  getTopTrickyFacts,
+  getWeeklySummary,
+  isFactMasteredSrs,
+} from '../../games/math-forest/srsLogic';
+import {
   getTopicBreakdown,
   getWordTowerAccuracy,
   normalizeWordTowerState,
 } from '../../games/word-tower/wordTowerEngine';
 import {getLocalDateKey} from '../../quests/questGenerator';
-import {DEFAULT_PUSH_MESSAGES, exportPlayerStateJson, importPlayerStateJson} from '../../state/storage';
+import {
+  DEFAULT_PUSH_MESSAGES,
+  NEW_YEAR_PUSH_MESSAGES,
+  exportPlayerStateJson,
+  previewPlayerStateJson,
+  savePlayerState,
+  type ImportBackupPreview,
+} from '../../state/storage';
+import {
+  SEASONAL_THEME_OPTIONS,
+  normalizeSeasonalThemeSetting,
+  resolveSeasonalTheme,
+} from '../../theme/seasons';
 import type {ContentPack, MathOperation, PlayerState, PushSettings, QuestionFormat} from '../../types/game';
+import {
+  applyParentPasswordChange,
+  getEffectiveParentPasswordHint,
+} from '../../state/parentPassword';
 import {isRunningStandalone} from '../pwa/PWAInstallBanner';
+import {ParentPasswordModal} from './ParentPasswordModal';
 
 interface ParentDashboardProps {
   state: PlayerState;
+  initialUnlocked?: boolean;
   onUpdateState: (updater: (prev: PlayerState) => PlayerState) => void;
   onBack: () => void;
   onOpenStory?: () => void;
   onReplayTour?: () => void;
   onResetGame?: () => void;
+  onPreviewNewYearGift?: () => void;
+  onTrainTrickyFacts?: (factKeys: string[]) => void;
 }
 
 const WEEKDAYS = [
@@ -66,21 +95,29 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   state,
+  initialUnlocked = false,
   onUpdateState,
   onBack,
   onOpenStory,
   onReplayTour,
   onResetGame,
+  onPreviewNewYearGift,
+  onTrainTrickyFacts,
 }) => {
-  const [unlocked, setUnlocked] = useState(false);
-  const [gateInput, setGateInput] = useState('');
-  const [gateError, setGateError] = useState(false);
-  const [holdProgress, setHoldProgress] = useState(0);
-  const holdTimerRef = useRef<number | null>(null);
+  const [unlocked, setUnlocked] = useState(initialUnlocked);
 
   const [tab, setTab] = useState<'stats' | 'packs' | 'push'>('stats');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
+  const [pendingImport, setPendingImport] = useState<ImportBackupPreview | null>(null);
+
+  // Password & hint change state
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [hintInput, setHintInput] = useState(() => getEffectiveParentPasswordHint(state));
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordFormError, setPasswordFormError] = useState<string | null>(null);
+  const [passwordSavedNotice, setPasswordSavedNotice] = useState(false);
 
   // Content Pack Creator state
   const [packName, setPackName] = useState('');
@@ -103,108 +140,49 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
     }, 4000);
   };
 
-  // Parent Gate: 16 * 7 = 112 OR hold button 1.5s
-  const startHold = () => {
-    if (holdTimerRef.current) return;
-    const startedAt = Date.now();
-    holdTimerRef.current = window.setInterval(() => {
-      const pct = Math.min(100, Math.round(((Date.now() - startedAt) / 1500) * 100));
-      setHoldProgress(pct);
-      if (pct >= 100) {
-        stopHold();
-        setUnlocked(true);
-      }
-    }, 40);
-  };
-
-  const stopHold = () => {
-    if (holdTimerRef.current) {
-      window.clearInterval(holdTimerRef.current);
-      holdTimerRef.current = null;
+  const handleSaveNewPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = applyParentPasswordChange(
+      state,
+      newPasswordInput,
+      confirmPasswordInput,
+      hintInput
+    );
+    if (!res.ok) {
+      audioEngine.playSfx('miss');
+      setPasswordFormError(res.error);
+      setPasswordSavedNotice(false);
+      return;
     }
-    setHoldProgress(0);
+    audioEngine.playSfx('victory');
+    onUpdateState((prev) => ({
+      ...prev,
+      parentPassword: res.nextState.parentPassword,
+      parentPasswordHint: res.nextState.parentPasswordHint,
+      parentPasswordNumeric: res.nextState.parentPasswordNumeric,
+    }));
+    setNewPasswordInput('');
+    setConfirmPasswordInput('');
+    setHintInput(res.nextState.parentPasswordHint ?? '');
+    setShowNewPassword(false);
+    setPasswordFormError(null);
+    setPasswordSavedNotice(true);
+    showStatus('Пароль и подсказка обновлены!');
+    window.setTimeout(() => setPasswordSavedNotice(false), 5000);
   };
 
   if (!unlocked) {
     return (
-      <div className="px-4 py-8 max-w-md mx-auto">
-        <div className="rounded-3xl border border-indigo-400/30 bg-[#1a1742] p-6 shadow-2xl space-y-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-300">
-            <Lock className="w-6 h-6" />
-          </div>
-          <h1 className="font-display text-xl font-black text-white">
-            Раздел для родителей
-          </h1>
-          <p className="text-xs text-indigo-200">
-            Решите пример или удерживайте кнопку 1.5 секунды
-          </p>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (gateInput.trim() === '112') {
-                setUnlocked(true);
-              } else {
-                setGateError(true);
-              }
-            }}
-            className="space-y-2.5"
-          >
-            <label htmlFor="parent-gate-input" className="block text-sm font-black text-amber-300 font-mono-nums">
-              16 × 7 = ?
-            </label>
-            <input
-              id="parent-gate-input"
-              type="number"
-              inputMode="numeric"
-              value={gateInput}
-              onChange={(e) => {
-                setGateInput(e.target.value);
-                setGateError(false);
-              }}
-              placeholder="Ответ"
-              className="w-full rounded-2xl border border-indigo-400/30 bg-[#110e2c] px-4 py-2.5 text-center text-lg font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-            />
-            {gateError && (
-              <div className="text-xs font-bold text-rose-400">
-                Неверно, попробуйте ещё раз!
-              </div>
-            )}
-            <button
-              type="submit"
-              className="game-btn w-full rounded-2xl bg-emerald-400 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-300"
-            >
-              Войти
-            </button>
-          </form>
-
-          <div className="pt-2 border-t border-white/10">
-            <button
-              type="button"
-              onPointerDown={startHold}
-              onPointerUp={stopHold}
-              onPointerLeave={stopHold}
-              onPointerCancel={stopHold}
-              className="game-btn relative w-full overflow-hidden rounded-2xl border border-indigo-400/30 bg-indigo-950 py-3 text-xs font-bold text-indigo-200"
-            >
-              <div
-                className="absolute inset-y-0 left-0 bg-indigo-500/40 transition-none"
-                style={{width: `${holdProgress}%`}}
-              />
-              <span className="relative z-10">
-                {holdProgress > 0 ? `Удерживайте... ${holdProgress}%` : 'Или удерживайте эту кнопку 1.5 сек'}
-              </span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onBack}
-            className="text-xs font-bold text-indigo-300 hover:text-white underline"
-          >
-            Вернуться в лагерь
-          </button>
-        </div>
+      <div className="min-h-[70dvh] px-4 py-8">
+        <ParentPasswordModal
+          isOpen={true}
+          state={state}
+          title="Вход для родителей"
+          subtitle="Введите родительский пароль для доступа к настройкам"
+          cancelLabel="Вернуться в лагерь"
+          onSuccess={() => setUnlocked(true)}
+          onCancel={onBack}
+        />
       </div>
     );
   }
@@ -437,6 +415,117 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
       {/* TAB 1: Stats & Multiplication Heatmap + Audio */}
       {tab === 'stats' && (
         <div className="space-y-4">
+          {/* Weekly Summary Card: Неделя Арины */}
+          {(() => {
+            const todayKey = getLocalDateKey();
+            const weekly = getWeeklySummary(state.weeklyLog, todayKey);
+            const tricky = getTopTrickyFacts(state.srsFacts, state.factStats, 3);
+            return (
+              <div
+                data-testid="parent-weekly-summary-card"
+                className="rounded-3xl border border-emerald-300/35 bg-gradient-to-br from-[#12333f] via-[#1a1a47] to-[#231845] p-4 space-y-3 shadow-lg"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-base font-black text-white">
+                    📊 Неделя Арины
+                  </h2>
+                  <span className="text-[11px] font-black text-emerald-200 tabular-nums">
+                    Активных дней: {weekly.activeDays}/7
+                  </span>
+                </div>
+
+                {/* 7-day activity dots */}
+                <div className="grid grid-cols-7 gap-1.5 text-center">
+                  {weekly.days.map((d) => (
+                    <div
+                      key={d.dateKey}
+                      title={`${d.label}: ${d.totalSolved} зад.`}
+                      className="flex flex-col items-center gap-1 rounded-xl bg-black/20 py-1.5"
+                    >
+                      <span
+                        className={`h-3 w-3 rounded-full transition ${
+                          d.active
+                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                            : 'bg-white/20 border border-white/20'
+                        }`}
+                      />
+                      <span className="text-[10px] font-bold text-indigo-200">{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Solved totals + average accuracy */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div className="rounded-2xl bg-black/25 p-2">
+                    <div className="text-[10px] font-bold text-indigo-200">Примеры</div>
+                    <div className="font-mono-nums text-base font-black text-amber-200">
+                      {weekly.mathSolved}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-black/25 p-2">
+                    <div className="text-[10px] font-bold text-indigo-200">Слова</div>
+                    <div className="font-mono-nums text-base font-black text-violet-200">
+                      {weekly.wordSolved}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-black/25 p-2">
+                    <div className="text-[10px] font-bold text-indigo-200">Внимание</div>
+                    <div className="font-mono-nums text-base font-black text-sky-200">
+                      {weekly.focusSolved}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-black/25 p-2">
+                    <div className="text-[10px] font-bold text-indigo-200">Точность</div>
+                    <div className="font-mono-nums text-base font-black text-emerald-300">
+                      {weekly.avgAccuracyPct !== null ? `${weekly.avgAccuracyPct}%` : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Top-3 tricky examples + one-tap trainer */}
+                <div className="rounded-2xl border border-amber-300/25 bg-black/25 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-amber-200">
+                      ТОП-3 самых коварных примера:
+                    </span>
+                    {tricky.length > 0 && onTrainTrickyFacts && (
+                      <button
+                        type="button"
+                        data-testid="parent-train-tricky-btn"
+                        onClick={() => {
+                          audioEngine.playSfx('portal');
+                          onTrainTrickyFacts(tricky.map((t) => t.key));
+                        }}
+                        className="game-btn inline-flex items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-[11px] font-black text-slate-950 hover:bg-emerald-300"
+                      >
+                        🎯 Потренировать эти 3!
+                      </button>
+                    )}
+                  </div>
+                  {tricky.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {tricky.map((item) => (
+                        <div
+                          key={item.key}
+                          className="rounded-xl border border-rose-300/35 bg-rose-500/15 px-2.5 py-1 text-xs font-black text-rose-100 tabular-nums"
+                        >
+                          {item.label}
+                          <span className="ml-1.5 text-[10px] font-bold text-rose-200/85">
+                            ошибок: {item.wrongCount}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-indigo-200/85">
+                      Пока сложных примеров нет — как только Арина ошибётся, они появятся здесь для мягкого повторения!
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {(
               [
@@ -472,10 +561,11 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               <h2 className="font-display text-sm font-black text-white">
                 Тепловая карта умножения (2×2 .. 9×9)
               </h2>
-              <div className="flex items-center gap-3 text-[11px] text-indigo-200">
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-indigo-200">
                 <span>🟩 ≥80%</span>
                 <span>🟨 50–79%</span>
                 <span>🟥 &lt;50%</span>
+                <span className="text-emerald-300 font-bold">✓ Побеждён</span>
               </div>
             </div>
 
@@ -496,6 +586,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     const attempts = (s1?.attempts || 0) + (s2?.attempts || 0);
                     const correct = (s1?.correct || 0) + (s2?.correct || 0);
                     const pct = attempts > 0 ? Math.round((correct / attempts) * 100) : null;
+                    const mastered = isFactMasteredSrs(state.srsFacts, row, col);
 
                     let cellClass = 'bg-indigo-950/80 text-indigo-300/60';
                     if (pct !== null) {
@@ -506,10 +597,18 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     return (
                       <div
                         key={`${row}_${col}`}
-                        title={`${row} × ${col}: ${attempts > 0 ? `${correct}/${attempts} (${pct}%)` : 'ещё не решалось'}`}
-                        className={`rounded-lg py-1.5 text-[11px] font-bold ${cellClass}`}
+                        title={`${row} × ${col}: ${attempts > 0 ? `${correct}/${attempts} (${pct}%)` : 'ещё не решалось'}${mastered ? ' · Побеждён!' : ''}`}
+                        className={`relative rounded-lg py-1.5 text-[11px] font-bold ${cellClass}`}
                       >
-                        {pct !== null ? `${pct}%` : '·'}
+                        <span>{pct !== null ? `${pct}%` : '·'}</span>
+                        {mastered && (
+                          <span
+                            aria-label="Побеждён"
+                            className="absolute -top-0.5 right-0.5 text-[9px] font-black text-emerald-300 leading-none"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -590,7 +689,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-black text-sky-200">
-                    🌊 Лабиринт Внимания (Аква-Трасса и Парк)
+                    🌊 Парк Приключений (Аква-Трасса и Парк)
                   </h2>
                   <span className="text-[11px] font-bold text-cyan-200 tabular-nums">
                     Этап {fl.stage} · Заездов: {fl.totalRunsCompleted}
@@ -715,6 +814,73 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             );
           })()}
 
+          {/* Seasonal Forest Theme Card */}
+          {(() => {
+            const setting = normalizeSeasonalThemeSetting(state.seasonalTheme);
+            const activeTheme = resolveSeasonalTheme(setting);
+            return (
+              <div
+                data-testid="parent-seasonal-theme-card"
+                className="rounded-3xl border border-sky-300/30 bg-gradient-to-br from-[#17284a] to-[#1a1740] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-black text-white">
+                    <Palette className="w-4 h-4 text-sky-300" />
+                    <span>Оформление леса</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-sky-200">
+                    Сейчас: {activeTheme === 'new_year' ? 'Новогоднее 🎄' : 'Обычное 🌲'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SEASONAL_THEME_OPTIONS.map((opt) => {
+                    const isSelected = setting === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`parent-theme-${opt.id}-btn`}
+                        onClick={() => {
+                          audioEngine.playSfx('tap');
+                          onUpdateState((prev) => ({
+                            ...prev,
+                            seasonalTheme: opt.id,
+                          }));
+                          showStatus(`Оформление леса: ${opt.label}.`);
+                        }}
+                        className={`game-btn rounded-xl px-2 py-2.5 text-[11px] font-black transition leading-tight ${
+                          isSelected
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'bg-indigo-950/80 text-indigo-100 border border-white/10'
+                        }`}
+                      >
+                        <span className="block text-sm leading-none mb-0.5">{opt.emoji}</span>
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-indigo-200/80 leading-relaxed">
+                  В режиме «Авто по дате» новогодний снег, гирлянда и ёлочка включаются с 20 декабря по 10 января, а с 11 января автоматически возвращается обычный лес.
+                </p>
+                {onPreviewNewYearGift && (
+                  <button
+                    type="button"
+                    data-testid="parent-preview-ny-gift-btn"
+                    onClick={() => {
+                      audioEngine.playSfx('tap');
+                      onPreviewNewYearGift();
+                    }}
+                    className="game-btn inline-flex items-center justify-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-2.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 w-full sm:w-auto"
+                  >
+                    <Gift className="w-4 h-4" />
+                    <span>Предпросмотр Новогоднего подарка</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Audio Settings */}
           <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
             <div className="flex items-center gap-2 text-sm font-black text-white">
@@ -760,6 +926,130 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </label>
             </div>
           </div>
+
+          {/* Parent Password & Hint Card */}
+          <form
+            data-testid="parent-password-settings-card"
+            onSubmit={handleSaveNewPassword}
+            className="rounded-3xl border border-amber-300/30 bg-gradient-to-br from-[#231a49] to-[#171338] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-black text-amber-200">
+                🔐 Пароль и подсказка
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="parent-new-password"
+                  className="block text-[11px] font-bold text-indigo-200 mb-1"
+                >
+                  Новый пароль
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="parent-new-password"
+                    data-testid="parent-new-password-input"
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPasswordInput}
+                    onChange={(e) => {
+                      setNewPasswordInput(e.target.value);
+                      setPasswordFormError(null);
+                      setPasswordSavedNotice(false);
+                    }}
+                    placeholder="Минимум 4 символа"
+                    autoComplete="new-password"
+                    className="w-full rounded-xl border border-indigo-400/30 bg-[#110e2c] pl-3 pr-9 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showNewPassword ? 'Скрыть новый пароль' : 'Показать новый пароль'}
+                    onClick={() => setShowNewPassword((v) => !v)}
+                    className="game-btn absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-lg text-indigo-300 hover:text-white"
+                  >
+                    {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="parent-confirm-password"
+                  className="block text-[11px] font-bold text-indigo-200 mb-1"
+                >
+                  Повторите новый пароль
+                </label>
+                <input
+                  id="parent-confirm-password"
+                  data-testid="parent-confirm-password-input"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={confirmPasswordInput}
+                  onChange={(e) => {
+                    setConfirmPasswordInput(e.target.value);
+                    setPasswordFormError(null);
+                    setPasswordSavedNotice(false);
+                  }}
+                  placeholder="Повторите пароль"
+                  autoComplete="new-password"
+                  className="w-full rounded-xl border border-indigo-400/30 bg-[#110e2c] px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="parent-hint-input"
+                className="block text-[11px] font-bold text-indigo-200 mb-1"
+              >
+                Подсказка к паролю
+              </label>
+              <input
+                id="parent-hint-input"
+                data-testid="parent-hint-input"
+                type="text"
+                value={hintInput}
+                onChange={(e) => {
+                  setHintInput(e.target.value);
+                  setPasswordFormError(null);
+                  setPasswordSavedNotice(false);
+                }}
+                placeholder="Например: любимая шутка семьи (можно оставить пустым)"
+                className="w-full rounded-xl border border-indigo-400/30 bg-[#110e2c] px-3 py-2 text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
+              />
+            </div>
+
+            {passwordFormError && (
+              <div
+                data-testid="parent-password-form-error"
+                className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200"
+              >
+                {passwordFormError}
+              </div>
+            )}
+
+            {passwordSavedNotice && (
+              <div
+                data-testid="parent-password-saved-notice"
+                className="flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-2 text-xs font-black text-emerald-200"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Пароль и подсказка обновлены!</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              data-testid="parent-save-password-btn"
+              className="game-btn w-full sm:w-auto rounded-2xl bg-emerald-400 px-4 py-2.5 text-xs font-black text-slate-950 hover:bg-emerald-300 shadow"
+            >
+              Сохранить новый пароль
+            </button>
+
+            <p className="text-[11px] text-indigo-200/80 leading-relaxed">
+              Если новый пароль только из цифр, на входе откроется удобная цифровая клавиатура. Не забудь сделать резервную копию!
+            </p>
+          </form>
 
           {/* Story Replay, Tour Replay & Safe Reset */}
           <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
@@ -830,7 +1120,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             <label className="flex items-center justify-between gap-3 rounded-2xl border border-sky-300/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
               <div className="min-w-0">
                 <div className="text-xs font-black text-white">
-                  Открыть все правила Лабиринта Внимания
+                  Открыть все правила Парка Приключений
                 </div>
                 <div className="text-[11px] text-indigo-200/85">
                   Сразу открывает все 6 правил: Цвет/Форма, Струп, Числа, Слова, Память и Двойное.
@@ -852,7 +1142,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   }));
                   showStatus(
                     checked
-                      ? 'Все 6 правил в Лабиринте Внимания открыты!'
+                      ? 'Все 6 правил в Парке Приключений открыты!'
                       : 'Включено постепенное открытие правил по этапам.'
                   );
                 }}
@@ -1095,64 +1385,80 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           </div>
 
           {/* Backup & App Updates */}
-          <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                const json = exportPlayerStateJson(state);
-                const blob = new Blob([json], {type: 'application/json'});
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `arina-forest-backup-${new Date().toISOString().slice(0, 10)}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-                showStatus('Резервная копия JSON скачана.');
-              }}
-              className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-indigo-900 px-3 py-2 text-xs font-bold text-white"
-            >
-              <Download className="w-4 h-4" />
-              Экспорт JSON
-            </button>
+          <div
+            data-testid="parent-backup-card"
+            className="rounded-3xl border border-indigo-400/25 bg-[#1a1740] p-4 space-y-3"
+          >
+            <div>
+              <h2 className="font-display text-sm font-black text-white">
+                💾 Резервная копия
+              </h2>
+              <p className="text-[11px] text-indigo-200/80 mt-0.5 leading-relaxed">
+                Сохраните прогресс Арины в файл или перенесите его на другое устройство. Перед восстановлением покажем краткую сводку.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="parent-backup-download-btn"
+                onClick={() => {
+                  const json = exportPlayerStateJson(state);
+                  const blob = new Blob([json], {type: 'application/json'});
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `arina-forest-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  showStatus('Резервная копия сохранена (.json).');
+                }}
+                className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2.5 text-xs font-black text-slate-950"
+              >
+                <Download className="w-4 h-4" />
+                <span>Скачать сохранение (.json)</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-indigo-900 px-3 py-2 text-xs font-bold text-white"
-            >
-              <Upload className="w-4 h-4" />
-              Импорт JSON
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const imported = importPlayerStateJson(String(reader.result || ''));
-                  if (imported) {
-                    onUpdateState(() => imported);
-                    showStatus('Прогресс успешно восстановлен из JSON!');
-                  } else {
-                    showStatus('Файл JSON повреждён или не подходит.');
-                  }
-                };
-                reader.readAsText(file);
-              }}
-            />
+              <button
+                type="button"
+                data-testid="parent-backup-upload-btn"
+                onClick={() => fileInputRef.current?.click()}
+                className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-indigo-900 px-3.5 py-2.5 text-xs font-bold text-white border border-white/10"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Загрузить сохранение</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const inputEl = e.target;
+                  const file = inputEl.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const preview = previewPlayerStateJson(String(reader.result || ''));
+                    if (preview) {
+                      setPendingImport(preview);
+                    } else {
+                      showStatus('Файл JSON повреждён или не подходит для игры.');
+                    }
+                    inputEl.value = '';
+                  };
+                  reader.readAsText(file);
+                }}
+              />
 
-            <button
-              type="button"
-              onClick={handleCheckUpdates}
-              className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 ml-auto"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Проверить обновления
-            </button>
+              <button
+                type="button"
+                onClick={handleCheckUpdates}
+                className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2.5 text-xs font-black text-slate-950 sm:ml-auto"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Проверить обновления</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1227,30 +1533,59 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </div>
           </div>
 
-          <div>
-            <div className="text-xs font-bold text-indigo-200 mb-1.5">
-              Готовые добрые тексты напоминаний:
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="text-xs font-bold text-indigo-200">
+                Готовые тексты ({DEFAULT_PUSH_MESSAGES.length} обычных + {NEW_YEAR_PUSH_MESSAGES.length} новогодних):
+              </div>
+              <span className="text-[10.5px] font-bold text-emerald-200/90">
+                Меняются каждый день без повторов
+              </span>
             </div>
-            <div className="flex flex-wrap gap-1.5 mb-2">
-              {DEFAULT_PUSH_MESSAGES.map((msg, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() =>
-                    updatePush({selectedPresetIndex: idx, customMessage: msg})
-                  }
-                  className={`game-btn rounded-xl px-2.5 py-1.5 text-[11px] font-bold ${
-                    state.push.customMessage === msg
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-indigo-950 text-indigo-200'
-                  }`}
-                >
-                  Вариант {idx + 1}
-                </button>
-              ))}
+            <div className="max-h-44 overflow-y-auto rounded-2xl border border-indigo-400/20 bg-[#110e2c]/70 p-2 space-y-1.5">
+              {DEFAULT_PUSH_MESSAGES.map((msg, idx) => {
+                const selected = state.push.customMessage === msg;
+                return (
+                  <button
+                    key={`std-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      updatePush({selectedPresetIndex: idx, customMessage: msg})
+                    }
+                    className={`game-btn w-full text-left rounded-xl px-2.5 py-2 text-[11px] font-bold leading-snug transition ${
+                      selected
+                        ? 'bg-indigo-500 text-white border border-indigo-300/60'
+                        : 'bg-indigo-950/75 text-indigo-100 border border-white/5 hover:bg-indigo-900/70'
+                    }`}
+                  >
+                    <span className="text-indigo-300 mr-1.5 tabular-nums">{idx + 1}.</span>
+                    <span>{msg}</span>
+                  </button>
+                );
+              })}
+              <div className="pt-1.5 pb-0.5 px-1 text-[10.5px] font-black text-sky-200">
+                🎄 Праздничные (отправляются с 1 по 10 января):
+              </div>
+              {NEW_YEAR_PUSH_MESSAGES.map((msg, idx) => {
+                const selected = state.push.customMessage === msg;
+                return (
+                  <button
+                    key={`ny-${idx}`}
+                    type="button"
+                    onClick={() => updatePush({customMessage: msg})}
+                    className={`game-btn w-full text-left rounded-xl px-2.5 py-2 text-[11px] font-bold leading-snug transition ${
+                      selected
+                        ? 'bg-sky-500 text-slate-950 border border-sky-200/70'
+                        : 'bg-sky-950/60 text-sky-100 border border-sky-300/20 hover:bg-sky-900/60'
+                    }`}
+                  >
+                    {msg}
+                  </button>
+                );
+              })}
             </div>
-            <label htmlFor="push-msg" className="sr-only">
-              Текст напоминания
+            <label htmlFor="push-msg" className="block text-[11px] font-bold text-indigo-300/90">
+              Свой текст для теста или закрепления (можно отредактировать):
             </label>
             <textarea
               id="push-msg"
@@ -1293,8 +1628,83 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         </div>
       )}
 
-      {/* Double-Confirmed Reset Warning Modal */}
-      {resetStep > 0 && onResetGame && (
+      {/* Backup Restore Confirmation Modal */}
+      {pendingImport && (
+        <div
+          data-testid="parent-import-confirm-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Подтверждение восстановления сохранения"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-sky-400/45 bg-[#191742] p-5 text-center shadow-2xl space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/20 text-sky-300">
+              <Upload className="w-6 h-6" />
+            </div>
+            <h3 className="font-display text-lg font-black text-white">
+              Восстановить это сохранение?
+            </h3>
+            <p className="text-xs font-bold text-indigo-100/90 leading-relaxed">
+              Текущий прогресс будет заменён данными из файла:
+            </p>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-2xl bg-indigo-950/90 border border-white/10 p-2.5">
+                <div className="text-[10.5px] font-bold text-indigo-300">Ночь</div>
+                <div className="font-mono-nums text-lg font-black text-orange-300">
+                  Ночь {pendingImport.summary.nightsSurvived}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-indigo-950/90 border border-white/10 p-2.5">
+                <div className="text-[10.5px] font-bold text-indigo-300">Алмазы</div>
+                <div className="font-mono-nums text-lg font-black text-amber-300">
+                  {pendingImport.summary.diamonds} 💎
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px] font-bold text-indigo-100">
+              <div className="rounded-xl bg-black/25 px-2 py-1.5">
+                🪵 {pendingImport.summary.wood}
+              </div>
+              <div className="rounded-xl bg-black/25 px-2 py-1.5">
+                🦊 {pendingImport.summary.friendsCount}
+              </div>
+              <div className="rounded-xl bg-black/25 px-2 py-1.5">
+                🎨 {pendingImport.summary.artworksCount}
+              </div>
+              <div className="rounded-xl bg-black/25 px-2 py-1.5">
+                👗 {pendingImport.summary.ownedItemsCount}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingImport(null)}
+                className="game-btn rounded-2xl bg-indigo-900 py-3 text-xs font-extrabold text-white hover:bg-indigo-800"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                data-testid="parent-import-confirm-btn"
+                onClick={() => {
+                  const chosen = pendingImport.state;
+                  setPendingImport(null);
+                  savePlayerState(chosen);
+                  onUpdateState(() => chosen);
+                  audioEngine.playSfx('victory');
+                  showStatus('Прогресс успешно восстановлен из резервной копии!');
+                }}
+                className="game-btn rounded-2xl bg-emerald-400 py-3 text-xs font-black text-slate-950 hover:bg-emerald-300"
+              >
+                Восстановить
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step 1 Reset Warning Modal -> Step 2 Parent Password Confirmation */}
+      {resetStep === 1 && onResetGame && (
         <div
           data-testid="parent-reset-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
@@ -1307,14 +1717,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               <Trash2 className="w-6 h-6" />
             </div>
             <h3 className="font-display text-lg font-black text-white">
-              {resetStep === 1
-                ? 'Начать новую игру?'
-                : 'Точно удалить весь прогресс?'}
+              Начать новую игру?
             </h3>
             <p className="text-xs font-bold text-indigo-100/90 leading-relaxed">
-              {resetStep === 1
-                ? `Сейчас открыто ${state.ownedItems.length} вещей, накоплено ${state.diamonds} 💎 и пройдено Ночей: ${state.nightsSurvived}. При сбросе всё вернётся к 1-й ночи.`
-                : 'Это действие нельзя отменить (если только вы не скачали резервную копию JSON). Сбросить игру прямо сейчас?'}
+              {`Сейчас открыто ${state.ownedItems.length} вещей, накоплено ${state.diamonds} 💎 и пройдено Ночей: ${state.nightsSurvived}. При сбросе всё вернётся к 1-й ночи (кроме скачанной резервной копии JSON).`}
             </p>
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
@@ -1324,31 +1730,32 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               >
                 Отмена
               </button>
-              {resetStep === 1 ? (
-                <button
-                  type="button"
-                  data-testid="parent-reset-step1-btn"
-                  onClick={() => setResetStep(2)}
-                  className="game-btn rounded-2xl bg-amber-400 py-3 text-xs font-black text-slate-950 hover:bg-amber-300"
-                >
-                  Да, далее
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="parent-reset-confirm-btn"
-                  onClick={() => {
-                    setResetStep(0);
-                    onResetGame();
-                  }}
-                  className="game-btn rounded-2xl bg-rose-500 py-3 text-xs font-black text-white hover:bg-rose-400"
-                >
-                  Сбросить всё
-                </button>
-              )}
+              <button
+                type="button"
+                data-testid="parent-reset-step1-btn"
+                onClick={() => setResetStep(2)}
+                className="game-btn rounded-2xl bg-rose-500 py-3 text-xs font-black text-white hover:bg-rose-400"
+              >
+                Подтвердить паролем
+              </button>
             </div>
           </div>
         </div>
+      )}
+
+      {resetStep === 2 && onResetGame && (
+        <ParentPasswordModal
+          isOpen={true}
+          state={state}
+          title="Подтверждение сброса"
+          subtitle="Введите родительский пароль, чтобы сбросить весь прогресс"
+          confirmLabel="Сбросить всё"
+          onSuccess={() => {
+            setResetStep(0);
+            onResetGame();
+          }}
+          onCancel={() => setResetStep(0)}
+        />
       )}
     </div>
   );

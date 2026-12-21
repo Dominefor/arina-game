@@ -107,7 +107,8 @@ export const ENEMY_STATUS_GROUPS: Record<EnemyStatusGroup, EnemyStatusMeta> = {
     icon: '🛡️',
     shortBadge: 'Броня',
     label: 'Броня',
-    battleTooltip: 'Панцирь гасит 50% обычного удара — бей киркой или Супер-ударом!',
+    battleTooltip:
+      'Панцирь гасит половину первого удара. Кирка/топор из Гардероба или Супер-удар пробивают сразу!',
     badgeClass: 'bg-slate-500/35 text-slate-100 border-slate-300/45',
   },
   swift: {

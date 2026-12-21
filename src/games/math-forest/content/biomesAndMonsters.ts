@@ -173,13 +173,46 @@ export function getBiomeForWave(waveIndex: number, totalWaves: number): BiomeDef
   return BIOMES[idx];
 }
 
-const LIGHT_EARLY_BOSS_IDS = ['b22', 'b13', 'b02', 'b18', 'b06', 'b08', 'b11', 'b16', 'b23'];
+export function getBiomeForExpedition(
+  presetId?: string,
+  randomSeed = 0,
+  isRandomBiome = false
+): BiomeDef {
+  if (isRandomBiome || !presetId || presetId === 'random' || presetId === 'custom') {
+    const idx = Math.abs(Math.floor(randomSeed)) % BIOMES.length;
+    return BIOMES[idx];
+  }
+  switch (presetId) {
+    case 'sunny_warmup':
+      return BIOMES[0]; // Солнечная опушка
+    case 'mul_hunt':
+      return BIOMES[1]; // Изумрудная пещера
+    case 'div_mystery':
+      return BIOMES[2]; // Сумеречный лес
+    case 'keen_eye':
+      return BIOMES[3]; // Замок Кристаллов
+    case 'logic_stories':
+      return BIOMES[4]; // Пик Полярного Сияния
+    case 'night_deer_boss':
+      return BIOMES[5]; // Огненные Недра
+    default: {
+      const idx = Math.abs(Math.floor(randomSeed)) % BIOMES.length;
+      return BIOMES[idx];
+    }
+  }
+}
 
-// Partition remaining bosses across all 4 night bands so every boss (b01..b40) appears in progression
-const BOSS_BAND_1_14 = ['b01', 'b22', 'b13', 'b02', 'b18', 'b06', 'b08', 'b11', 'b16', 'b23'];
-const BOSS_BAND_15_34 = ['b04', 'b05', 'b09', 'b17', 'b21', 'b27', 'b29', 'b32', 'b36', 'b03'];
-const BOSS_BAND_35_59 = ['b07', 'b10', 'b12', 'b19', 'b20', 'b24', 'b26', 'b28', 'b33', 'b37'];
-const BOSS_BAND_60_98 = ['b14', 'b15', 'b25', 'b30', 'b31', 'b34', 'b35', 'b38', 'b39', 'b40'];
+const RESERVED_MILESTONE_BOSS_IDS = new Set(
+  Object.values(BOSS_MILESTONE_BY_NIGHT).map((m) => m.bossId)
+);
+
+const LIGHT_EARLY_BOSS_IDS = ['b22', 'b13', 'b18', 'b11', 'b16', 'b29', 'b36'];
+
+// Partition non-milestone bosses across night bands so every boss (b01..b40) appears in progression
+const BOSS_BAND_1_14 = ['b22', 'b13', 'b18', 'b11', 'b16', 'b23', 'b29', 'b36'];
+const BOSS_BAND_15_34 = ['b17', 'b21', 'b27', 'b29', 'b32', 'b36', 'b23', 'b18'];
+const BOSS_BAND_35_59 = ['b12', 'b19', 'b20', 'b24', 'b26', 'b28', 'b33', 'b37'];
+const BOSS_BAND_60_98 = ['b25', 'b30', 'b31', 'b34', 'b35', 'b38', 'b39'];
 
 export function pickBossForNight(
   nightsSurvived: number,
@@ -214,10 +247,53 @@ export function pickBossForNight(
     candidateIds = BOSS_BAND_60_98;
   }
 
-  const bandPool = BOSS_MONSTERS.filter((b) => candidateIds.includes(b.id));
+  const isAllowedRegularBoss = (b: MonsterDef) =>
+    !RESERVED_MILESTONE_BOSS_IDS.has(b.id) &&
+    !(nightsSurvived < 5 && b.kind === 'wolf_boss');
+
+  const bandPool = BOSS_MONSTERS.filter(
+    (b) => candidateIds.includes(b.id) && isAllowedRegularBoss(b)
+  );
+  const allNonReserved = BOSS_MONSTERS.filter(isAllowedRegularBoss);
   const nonRepeat = bandPool.filter((b) => !recentBossIds.includes(b.id));
-  const activePool = nonRepeat.length > 0 ? nonRepeat : bandPool.length > 0 ? bandPool : BOSS_MONSTERS;
+  const fallbackNonRepeat = allNonReserved.filter((b) => !recentBossIds.includes(b.id));
+  const activePool =
+    nonRepeat.length > 0
+      ? nonRepeat
+      : bandPool.length > 0
+      ? bandPool
+      : fallbackNonRepeat.length > 0
+      ? fallbackNonRepeat
+      : allNonReserved;
   return activePool[Math.floor(Math.random() * activePool.length)];
+}
+
+function scaleRegularMonsterHp(monster: MonsterDef, stageCount: number, index: number): number {
+  const stepBump = (index % 2) * 10;
+  const isHeavy = monster.baseHp >= 55;
+  if (stageCount <= 3) {
+    return isHeavy ? 115 + (monster.baseHp >= 60 ? 5 : 0) : 95 + stepBump;
+  }
+  if (stageCount === 4) {
+    return isHeavy ? 120 + (monster.baseHp >= 60 ? 10 : 0) : 100 + stepBump;
+  }
+  return isHeavy ? 130 + (monster.baseHp >= 60 ? 10 : 0) : 110 + stepBump;
+}
+
+function scaleBossHp(boss: MonsterDef, stageCount: number, presetId?: string): number {
+  if (stageCount <= 3 && (presetId === 'sunny_warmup' || presetId === 'logic_stories')) {
+    return 150;
+  }
+  if (presetId === 'night_deer_boss') {
+    return 220;
+  }
+  if (stageCount <= 3) {
+    return Math.max(150, Math.min(180, boss.baseHp));
+  }
+  if (stageCount === 4) {
+    return Math.max(180, Math.min(210, boss.baseHp));
+  }
+  return Math.max(215, Math.min(230, boss.baseHp + 15));
 }
 
 export function pickMonstersForRun(
@@ -234,8 +310,16 @@ export function pickMonstersForRun(
   const stageCount = Math.max(2, totalWaves);
   const list: MonsterDef[] = [];
   for (let i = 0; i < stageCount - 1; i++) {
-    list.push(pool[i % pool.length]);
+    const chosen = pool[i % pool.length];
+    list.push({
+      ...chosen,
+      baseHp: scaleRegularMonsterHp(chosen, stageCount, i),
+    });
   }
-  list.push(pickBossForNight(nightsSurvived, presetId, recentBossIds));
+  const boss = pickBossForNight(nightsSurvived, presetId, recentBossIds);
+  list.push({
+    ...boss,
+    baseHp: scaleBossHp(boss, stageCount, presetId),
+  });
   return list;
 }

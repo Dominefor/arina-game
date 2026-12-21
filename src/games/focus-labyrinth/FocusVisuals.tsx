@@ -14,7 +14,16 @@ export const FocusShapeGlyph: React.FC<{
   size?: number;
 }> = ({shape, color, size = 40}) => {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      aria-hidden="true"
+      style={{
+        filter:
+          'drop-shadow(0 1px 2px rgba(15,23,42,0.65)) drop-shadow(0 0 1px rgba(15,23,42,0.75))',
+      }}
+    >
       {shape === 'circle' && (
         <>
           <circle cx="24" cy="24" r="17" fill={color} stroke="#ffffff" strokeWidth="3" />
@@ -494,9 +503,32 @@ export const TrailParticles: React.FC<{
   const colors = colorsMap[effectiveStyle];
 
   return (
-    <div className="pointer-events-none absolute left-1/2 bottom-0 -translate-x-1/2 w-24 h-12 overflow-visible">
-      {[0, 1, 2, 3, 4].map((i) => {
-        const tx = (i - 2) * 14;
+    <div className="pointer-events-none absolute left-1/2 -bottom-1 -translate-x-1/2 w-28 h-12 overflow-visible">
+      {/* V-shaped speed wake right behind tube/feet */}
+      <svg
+        viewBox="0 0 112 44"
+        className="absolute left-1/2 top-0 -translate-x-1/2 w-28 h-11 opacity-85"
+        aria-hidden="true"
+      >
+        <path
+          d="M42 2 L14 40 M70 2 L98 40"
+          stroke={isRope ? '#fde047' : '#ffffff'}
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray="6 6"
+          opacity="0.72"
+        />
+        <path
+          d="M48 4 L26 42 M64 4 L86 42"
+          stroke={isRope ? '#86efac' : '#a5f3fc'}
+          strokeWidth="2"
+          strokeLinecap="round"
+          opacity="0.6"
+        />
+      </svg>
+      {[0, 1, 2, 3, 4, 5].map((i) => {
+        const side = i % 2 === 0 ? -1 : 1;
+        const tx = side * (16 + Math.floor(i / 2) * 12);
         return (
           <span
             key={i}
@@ -504,8 +536,8 @@ export const TrailParticles: React.FC<{
             style={
               {
                 color: colors[i % colors.length],
-                animationDelay: `${i * 0.16}s`,
-                marginLeft: `${(i - 2) * 7}px`,
+                animationDelay: `${i * 0.13}s`,
+                marginLeft: `${side * 10}px`,
                 '--tx': `${tx}px`,
               } as React.CSSProperties
             }
@@ -524,24 +556,26 @@ export const GateBurstEffect: React.FC<{
 }> = ({biome, laneXPercent}) => {
   const palette =
     biome === 'aqua'
-      ? ['#e0f2fe', '#38bdf8', '#fde047', '#ffffff', '#2dd4bf', '#a5f3fc']
-      : ['#fde047', '#4ade80', '#f472b6', '#fb923c', '#a78bfa', '#ffffff'];
-  const angles = [-130, -90, -50, -15, 20, 55, 110, 155];
+      ? ['#ffffff', '#38bdf8', '#e0f2fe', '#fde047', '#2dd4bf', '#a5f3fc']
+      : ['#fde047', '#4ade80', '#f472b6', '#fb923c', '#ffffff', '#a78bfa'];
+  const angles = [-150, -120, -90, -60, -30, 0, 30, 75, 110, 145];
 
   return (
     <div
       className="pointer-events-none absolute z-30"
-      style={{left: `${laneXPercent}%`, top: '56%'}}
+      style={{left: `${laneXPercent}%`, top: '52%'}}
       aria-hidden="true"
     >
       {angles.map((deg, idx) => {
         const rad = (deg * Math.PI) / 180;
-        const bx = Math.round(Math.cos(rad) * (42 + (idx % 2) * 14));
-        const by = Math.round(Math.sin(rad) * (36 + (idx % 3) * 10));
+        const bx = Math.round(Math.cos(rad) * (46 + (idx % 3) * 14));
+        const by = Math.round(Math.sin(rad) * (38 + (idx % 3) * 12));
         return (
           <span
             key={deg}
-            className="animate-focus-burst-pop absolute h-3.5 w-3.5 rounded-full shadow-sm"
+            className={`animate-focus-burst-pop absolute shadow-md ${
+              idx % 2 === 0 ? 'h-4 w-4 rounded-full' : 'h-3 w-3 rotate-45 rounded-[3px]'
+            }`}
             style={
               {
                 backgroundColor: palette[idx % palette.length],
@@ -556,6 +590,77 @@ export const GateBurstEffect: React.FC<{
   );
 };
 
+const PassingLandmarkSprite: React.FC<{
+  biome: FocusBiome;
+  variant: number;
+}> = ({biome, variant}) => {
+  if (biome === 'aqua') {
+    const kind = variant % 3;
+    if (kind === 0) {
+      // Striped colorful buoy
+      const ringColor = variant % 2 === 0 ? '#f43f5e' : '#facc15';
+      return (
+        <svg viewBox="0 0 36 36" className="h-7 w-7 drop-shadow-md">
+          <ellipse cx="18" cy="29" rx="13" ry="4" fill="#e0f2fe" opacity="0.7" />
+          <path d="M10 27 L13 10 L23 10 L26 27 Z" fill={ringColor} stroke="#0c4a6e" strokeWidth="2" />
+          <rect x="12" y="16" width="12" height="5" fill="#ffffff" />
+          <circle cx="18" cy="7" r="3.5" fill="#38bdf8" stroke="#ffffff" strokeWidth="1.5" />
+        </svg>
+      );
+    }
+    if (kind === 1) {
+      // Crisp directional water-crest chevrons (replaces puffy round cloud blob)
+      return (
+        <svg viewBox="0 0 36 28" className="h-5 w-7 drop-shadow">
+          <path
+            d="M4 9 L18 17 L32 9"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.82"
+          />
+          <path
+            d="M8 17 L18 23 L28 17"
+            fill="none"
+            stroke="#a5f3fc"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.72"
+          />
+        </svg>
+      );
+    }
+    // Sun glint diamond sparkle
+    return (
+      <svg viewBox="0 0 28 28" className="h-5 w-5 drop-shadow-[0_0_8px_#fde047]">
+        <polygon points="14,1 17,11 27,14 17,17 14,27 11,17 1,14 11,11" fill="#fef9c3" />
+      </svg>
+    );
+  }
+
+  // ROPE-PARK landmarks: wooden posts with colorful flags & falling leaves
+  if (variant % 3 !== 2) {
+    const flagColors = ['#ef4444', '#facc15', '#34d399', '#f472b6'];
+    const flag = flagColors[variant % flagColors.length];
+    return (
+      <svg viewBox="0 0 36 44" className="h-9 w-7 drop-shadow-md">
+        <rect x="14" y="8" width="6" height="32" rx="2" fill="#78350f" stroke="#271204" strokeWidth="1.8" />
+        <polygon points="20,10 34,16 20,23" fill={flag} stroke="#ffffff" strokeWidth="1.2" />
+        <circle cx="17" cy="7" r="3" fill="#fde047" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 28 28" className="h-5 w-5 drop-shadow">
+      <path d="M5 22 C4 10 14 4 24 6 C22 16 14 23 5 22 Z" fill="#4ade80" stroke="#166534" strokeWidth="1.5" />
+      <path d="M6 21 L20 9" stroke="#fef08a" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+};
+
 export const FocusSceneBackdrop: React.FC<{
   biome: FocusBiome;
   stage?: number;
@@ -563,6 +668,7 @@ export const FocusSceneBackdrop: React.FC<{
   laneCount?: 2 | 3;
   showTrack?: boolean;
   paused?: boolean;
+  dashActive?: boolean;
 }> = ({
   biome,
   stage = 1,
@@ -570,6 +676,7 @@ export const FocusSceneBackdrop: React.FC<{
   laneCount = 3,
   showTrack = false,
   paused = false,
+  dashActive = false,
 }) => {
   const bgKind = getFocusBackgroundKind(stage);
   const imgSrc =
@@ -579,14 +686,24 @@ export const FocusSceneBackdrop: React.FC<{
         ? BG_AQUA_TRACK
         : BG_ROPE_PARK;
 
-  const trackDuration = Math.max(0.42, (biome === 'aqua' ? 0.9 : 1.18) / speedMultiplier);
-  const speedLineDuration = Math.max(0.32, 0.72 / speedMultiplier);
-  const speedLineX = speedMultiplier > 1 ? [4, 10, 90, 96] : [5, 95];
+  const trackDuration = Math.max(0.38, (biome === 'aqua' ? 0.85 : 1.05) / speedMultiplier);
+  const speedLineDuration = Math.max(0.3, 0.66 / speedMultiplier);
+  const cruiseDuration = Math.max(2.1, 4.2 / speedMultiplier);
+  const landmarkDuration = Math.max(0.75, 1.35 / speedMultiplier);
+  const speedLineX = speedMultiplier > 1 ? [3, 9, 14, 86, 91, 97] : [4, 11, 89, 96];
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    <div
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${
+        dashActive ? 'animate-focus-bg-dash' : ''
+      }`}
+      aria-hidden="true"
+    >
       {imgSrc ? (
-        <>
+        <div
+          className={`absolute inset-0 ${showTrack && !paused ? 'animate-focus-bg-cruise' : ''}`}
+          style={{'--bg-cruise-dur': `${cruiseDuration}s`} as React.CSSProperties}
+        >
           <img src={imgSrc} alt="" className="h-full w-full object-cover object-center" />
           <div
             className={`absolute inset-0 ${
@@ -595,33 +712,33 @@ export const FocusSceneBackdrop: React.FC<{
                 : 'bg-gradient-to-b from-slate-950/18 via-slate-950/6 to-slate-950/24'
             }`}
           />
-        </>
+        </div>
       ) : biome === 'aqua' ? (
         <div className="absolute inset-0 bg-gradient-to-b from-sky-500 via-cyan-500 to-teal-700" />
       ) : (
         <div className="absolute inset-0 bg-gradient-to-b from-emerald-800 via-amber-700 to-amber-950" />
       )}
 
-      {/* Animated Endless 2.5D Track Overlay — semi-transparent & dissolving smoothly at horizon */}
+      {/* Animated Endless 3D Conveyor Track Overlay — true perspective + horizon dissolve */}
       {showTrack && biome === 'aqua' && (
         <div
           className="absolute inset-x-0 bottom-0 top-[22%] overflow-hidden"
           style={
             {
               '--track-dur': `${trackDuration}s`,
-              perspective: '220px',
+              perspective: '320px',
               WebkitMaskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 28%, black 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, rgba(0,0,0,0.92) 34%, black 100%)',
               maskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 28%, black 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, rgba(0,0,0,0.92) 34%, black 100%)',
             } as React.CSSProperties
           }
         >
-          {/* Perspective translucent aqua stream with soft foam highlights */}
+          {/* 3D Turquoise Stream with Crisp Running Foam Crests */}
           <div
-            className="absolute inset-x-[-8%] bottom-[-6%] top-[-10%] origin-bottom"
+            className="absolute inset-x-[-10%] bottom-[-8%] top-[-16%] origin-bottom"
             style={{
-              transform: 'rotateX(48deg)',
+              transform: 'rotateX(60deg)',
             }}
           >
             <div
@@ -629,26 +746,51 @@ export const FocusSceneBackdrop: React.FC<{
               style={{
                 background:
                   bgKind === 'twilight'
-                    ? 'linear-gradient(180deg, rgba(14,165,233,0.12) 0%, rgba(56,189,248,0.24) 100%), repeating-linear-gradient(180deg, rgba(224,242,254,0.26) 0px, rgba(224,242,254,0.26) 6px, transparent 6px, transparent 44px)'
-                    : 'linear-gradient(180deg, rgba(6,182,212,0.12) 0%, rgba(14,165,233,0.24) 100%), repeating-linear-gradient(180deg, rgba(255,255,255,0.28) 0px, rgba(255,255,255,0.28) 6px, transparent 6px, transparent 44px)',
-                backgroundSize: '100% 88px',
-                clipPath: 'polygon(14% 0%, 86% 0%, 96% 100%, 4% 100%)',
+                    ? 'linear-gradient(90deg, rgba(14,165,233,0.22) 0%, rgba(56,189,248,0.42) 50%, rgba(14,165,233,0.22) 100%), repeating-linear-gradient(180deg, rgba(255,255,255,0.62) 0px, rgba(255,255,255,0.62) 5px, rgba(165,243,252,0.34) 5px, rgba(165,243,252,0.34) 11px, rgba(14,165,233,0.08) 11px, rgba(14,165,233,0.08) 48px)'
+                    : 'linear-gradient(90deg, rgba(6,182,212,0.22) 0%, rgba(34,211,238,0.44) 50%, rgba(6,182,212,0.22) 100%), repeating-linear-gradient(180deg, rgba(255,255,255,0.68) 0px, rgba(255,255,255,0.68) 5px, rgba(186,230,253,0.38) 5px, rgba(186,230,253,0.38) 11px, rgba(6,182,212,0.08) 11px, rgba(6,182,212,0.08) 48px)',
+                backgroundSize: '100% 96px',
+                clipPath: 'polygon(12% 0%, 88% 0%, 98% 100%, 2% 100%)',
               }}
             />
-            {/* Soft white water-foam glints (replaces thick solid bars) */}
-            <div className="absolute inset-y-0 left-[9%] w-1.5 rounded-full bg-gradient-to-b from-white/15 via-cyan-100/80 to-white/65 blur-[0.5px] shadow-[0_0_8px_rgba(224,242,254,0.6)]" />
-            <div className="absolute inset-y-0 right-[9%] w-1.5 rounded-full bg-gradient-to-b from-white/15 via-cyan-100/80 to-white/65 blur-[0.5px] shadow-[0_0_8px_rgba(224,242,254,0.6)]" />
-            {/* Delicate lane foam dividers */}
+            {/* Glossy white-cyan channel rails */}
+            <div className="absolute inset-y-0 left-[8%] w-2 rounded-full bg-gradient-to-b from-white/25 via-white/85 to-cyan-100/90 shadow-[0_0_12px_rgba(224,242,254,0.75)]" />
+            <div className="absolute inset-y-0 right-[8%] w-2 rounded-full bg-gradient-to-b from-white/25 via-white/85 to-cyan-100/90 shadow-[0_0_12px_rgba(224,242,254,0.75)]" />
+            {/* Crisp lane foam dividers */}
             {Array.from({length: laneCount - 1}).map((_, i) => (
               <div
                 key={i}
-                className="absolute inset-y-0 w-0.5 border-r border-dashed border-white/38"
-                style={{left: `${((i + 1) / laneCount) * 82 + 9}%`}}
+                className="absolute inset-y-0 w-[2px] border-r-2 border-dashed border-white/55"
+                style={{left: `${((i + 1) / laneCount) * 84 + 8}%`}}
               />
             ))}
           </div>
 
-          {/* Edge speed & spray streaks (brighter and denser on combo 3+) */}
+          {/* Passing side buoys, ripple chevrons & sun glints */}
+          {!paused && (
+            <div
+              className="absolute inset-0"
+              style={{'--lm-dur': `${landmarkDuration}s`} as React.CSSProperties}
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <React.Fragment key={i}>
+                  <div
+                    className="animate-focus-landmark-left absolute left-[9%] top-[4%]"
+                    style={{animationDelay: `${-(i * landmarkDuration) / 4}s`}}
+                  >
+                    <PassingLandmarkSprite biome="aqua" variant={i} />
+                  </div>
+                  <div
+                    className="animate-focus-landmark-right absolute right-[9%] top-[4%]"
+                    style={{animationDelay: `${-((i + 0.5) * landmarkDuration) / 4}s`}}
+                  >
+                    <PassingLandmarkSprite biome="aqua" variant={i + 1} />
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+
+          {/* Edge speed & spray streaks */}
           {!paused && (
             <div
               className="absolute inset-0"
@@ -656,13 +798,13 @@ export const FocusSceneBackdrop: React.FC<{
             >
               {speedLineX.map((x, i) => (
                 <div
-                  key={x}
+                  key={`${x}-${i}`}
                   className={`animate-focus-speed-line absolute top-0 w-[2px] rounded-full ${
                     speedMultiplier > 1
-                      ? 'h-16 bg-cyan-100/80 shadow-[0_0_6px_rgba(165,243,252,0.7)]'
-                      : 'h-10 bg-white/40'
+                      ? 'h-16 bg-cyan-100/85 shadow-[0_0_8px_rgba(165,243,252,0.8)]'
+                      : 'h-11 bg-white/55'
                   }`}
-                  style={{left: `${x}%`, animationDelay: `${i * 0.14}s`}}
+                  style={{left: `${x}%`, animationDelay: `${i * 0.12}s`}}
                 />
               ))}
             </div>
@@ -676,54 +818,79 @@ export const FocusSceneBackdrop: React.FC<{
           style={
             {
               '--track-dur': `${trackDuration}s`,
-              perspective: '220px',
+              perspective: '320px',
               WebkitMaskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 28%, black 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, rgba(0,0,0,0.92) 34%, black 100%)',
               maskImage:
-                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.85) 28%, black 100%)',
+                'linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.45) 14%, rgba(0,0,0,0.92) 34%, black 100%)',
             } as React.CSSProperties
           }
         >
-          {/* Airy translucent rope-bridge rungs (forest & sky shine clearly between planks!) */}
+          {/* 3D Volumetric Wooden Planks + Air Gaps + Braided Hemp Side Ropes */}
           <div
-            className="absolute inset-x-[-8%] bottom-[-6%] top-[-10%] origin-bottom"
+            className="absolute inset-x-[-10%] bottom-[-8%] top-[-16%] origin-bottom"
             style={{
-              transform: 'rotateX(50deg)',
+              transform: 'rotateX(60deg)',
             }}
           >
             <div
               className={`h-full w-full ${paused ? '' : 'animate-aqua-flow'}`}
               style={{
                 background:
-                  'repeating-linear-gradient(180deg, rgba(217,119,6,0.52) 0px, rgba(180,83,9,0.58) 14px, rgba(69,26,3,0.42) 17px, transparent 17px, transparent 44px)',
-                backgroundSize: '100% 88px',
-                clipPath: 'polygon(14% 0%, 86% 0%, 96% 100%, 4% 100%)',
+                  'repeating-linear-gradient(180deg, rgba(251,191,36,0.72) 0px, rgba(251,191,36,0.72) 3px, rgba(180,83,9,0.82) 3px, rgba(146,64,14,0.85) 20px, rgba(42,16,3,0.9) 20px, rgba(42,16,3,0.9) 25px, rgba(12,6,2,0.16) 25px, rgba(12,6,2,0.16) 48px)',
+                backgroundSize: '100% 96px',
+                clipPath: 'polygon(12% 0%, 88% 0%, 98% 100%, 2% 100%)',
               }}
             />
-            {/* Thin twisted hemp rope rails */}
+            {/* Thick braided hemp side ropes */}
             <div
-              className="absolute inset-y-0 left-[10%] w-1.5 rounded-full opacity-90 shadow-sm"
+              className="absolute inset-y-0 left-[9%] w-2.5 rounded-full shadow-[0_0_8px_rgba(0,0,0,0.55)]"
               style={{
                 background:
-                  'repeating-linear-gradient(135deg, rgba(254,240,138,0.88) 0px, rgba(254,240,138,0.88) 3px, rgba(146,64,14,0.88) 3px, rgba(146,64,14,0.88) 6px)',
+                  'repeating-linear-gradient(135deg, #fde68a 0px, #fde68a 4px, #b45309 4px, #b45309 8px)',
               }}
             />
             <div
-              className="absolute inset-y-0 right-[10%] w-1.5 rounded-full opacity-90 shadow-sm"
+              className="absolute inset-y-0 right-[9%] w-2.5 rounded-full shadow-[0_0_8px_rgba(0,0,0,0.55)]"
               style={{
                 background:
-                  'repeating-linear-gradient(135deg, rgba(254,240,138,0.88) 0px, rgba(254,240,138,0.88) 3px, rgba(146,64,14,0.88) 3px, rgba(146,64,14,0.88) 6px)',
+                  'repeating-linear-gradient(135deg, #fde68a 0px, #fde68a 4px, #b45309 4px, #b45309 8px)',
               }}
             />
-            {/* Delicate lane guide cords */}
+            {/* Crisp amber lane guide cords */}
             {Array.from({length: laneCount - 1}).map((_, i) => (
               <div
                 key={i}
-                className="absolute inset-y-0 w-0.5 border-r border-dashed border-amber-200/42"
-                style={{left: `${((i + 1) / laneCount) * 80 + 10}%`}}
+                className="absolute inset-y-0 w-[2px] border-r-2 border-dashed border-amber-200/58"
+                style={{left: `${((i + 1) / laneCount) * 82 + 9}%`}}
               />
             ))}
           </div>
+
+          {/* Passing rope posts with pennants & falling leaves */}
+          {!paused && (
+            <div
+              className="absolute inset-0"
+              style={{'--lm-dur': `${landmarkDuration}s`} as React.CSSProperties}
+            >
+              {[0, 1, 2, 3].map((i) => (
+                <React.Fragment key={i}>
+                  <div
+                    className="animate-focus-landmark-left absolute left-[9%] top-[4%]"
+                    style={{animationDelay: `${-(i * landmarkDuration) / 4}s`}}
+                  >
+                    <PassingLandmarkSprite biome="rope" variant={i} />
+                  </div>
+                  <div
+                    className="animate-focus-landmark-right absolute right-[9%] top-[4%]"
+                    style={{animationDelay: `${-((i + 0.5) * landmarkDuration) / 4}s`}}
+                  >
+                    <PassingLandmarkSprite biome="rope" variant={i + 1} />
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           {/* Edge wind & golden speed lines */}
           {!paused && (
@@ -733,17 +900,48 @@ export const FocusSceneBackdrop: React.FC<{
             >
               {speedLineX.map((x, i) => (
                 <div
-                  key={x}
+                  key={`${x}-${i}`}
                   className={`animate-focus-speed-line absolute top-0 w-[2px] rounded-full ${
                     speedMultiplier > 1
-                      ? 'h-14 bg-amber-200/80 shadow-[0_0_6px_rgba(253,224,71,0.6)]'
-                      : 'h-9 bg-amber-100/38'
+                      ? 'h-14 bg-amber-200/85 shadow-[0_0_8px_rgba(253,224,71,0.7)]'
+                      : 'h-10 bg-amber-100/50'
                   }`}
-                  style={{left: `${x}%`, animationDelay: `${i * 0.18}s`}}
+                  style={{left: `${x}%`, animationDelay: `${i * 0.14}s`}}
                 />
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Breakthrough radial speed streaks & edge wind bursts */}
+      {dashActive && (
+        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+          {[3, 7, 12, 88, 93, 97].map((x, i) => (
+            <div
+              key={`${x}-${i}`}
+              className="animate-focus-wind-burst absolute top-0 w-[3px] h-24 rounded-full bg-white/90 shadow-[0_0_10px_rgba(255,255,255,0.9)]"
+              style={{left: `${x}%`, animationDelay: `${(i % 3) * 0.04}s`}}
+            />
+          ))}
+          {[
+            {left: '14%', deg: 22},
+            {left: '26%', deg: 12},
+            {left: '74%', deg: -12},
+            {left: '86%', deg: -22},
+          ].map((s, idx) => (
+            <div
+              key={s.left}
+              className="animate-focus-radial-streak absolute top-[18%] w-[2.5px] h-20 rounded-full bg-gradient-to-b from-white via-cyan-100 to-transparent shadow-[0_0_10px_rgba(255,255,255,0.9)]"
+              style={
+                {
+                  left: s.left,
+                  '--rdeg': `${s.deg}deg`,
+                  animationDelay: `${idx * 0.03}s`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
         </div>
       )}
     </div>

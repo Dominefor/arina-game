@@ -37,7 +37,7 @@ export const GAME_MODULES: GameModule[] = [
   },
   {
     id: 'focus-labyrinth',
-    title: 'Лабиринт Внимания',
+    title: 'Парк Приключений',
     subtitle: 'Аква-Трасса и Небесный Верёвочный Парк: память, логика и внимание',
     badge: 'Готово к игре',
     status: 'ready',

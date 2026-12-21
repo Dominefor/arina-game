@@ -66,6 +66,23 @@ export const WORD_TOWER_MECHANICS: MechanicDescriptor[] = [
 
 export const NORMAL_FLOOR_BRICKS = 5;
 export const WIND_GUST_FLOOR_STREAK = 4;
+export const RECENT_WORD_IDS_LIMIT = 25;
+
+export function pushRecentWordIds(
+  recentIds: readonly string[],
+  newId: string,
+  limit = RECENT_WORD_IDS_LIMIT
+): string[] {
+  return [newId, ...recentIds.filter((id) => id !== newId)].slice(0, Math.max(1, limit));
+}
+
+function getTaskWordKey(task: WordTowerTask): string {
+  if (task.mechanic === 'missing-letter') return task.fullWord.toLowerCase();
+  if (task.mechanic === 'find-error') return task.correctedWord.toLowerCase();
+  if (task.mechanic === 'build-word') return task.targetWord.toLowerCase();
+  if (task.mechanic === 'stress-accent') return task.plainWord.toLowerCase();
+  return task.pairs[0].left.toLowerCase();
+}
 
 export const REWARD_BRICK_CLEAN = 2;
 export const REWARD_BRICK_FIXED = 1;
@@ -238,6 +255,7 @@ export function buildFloorTasks(
     focusMechanic?: WordTowerMechanic | 'mix';
     floorOverride?: number;
     countOverride?: number;
+    avoidIds?: Iterable<string>;
     rng?: () => number;
   }
 ): WordTowerTask[] {
@@ -258,26 +276,45 @@ export function buildFloorTasks(
     }
     const pool = unlocked.length > 0 ? unlocked : (['missing-letter'] as WordTowerMechanic[]);
     while (mechanicSequence.length < count) {
-      // Weight slightly toward missing-letter & newer mechanics for balanced variety
-      const pick = pool[Math.floor(rng() * pool.length)];
+      const prevMech = mechanicSequence[mechanicSequence.length - 1];
+      const diverse = pool.length > 1 ? pool.filter((m) => m !== prevMech) : pool;
+      const pick = diverse[Math.floor(rng() * diverse.length)];
       mechanicSequence.push(pick);
     }
-    // Shuffle order so newest mechanic isn't always first brick
+    // Shuffle softly while keeping distinct mechanics spread across bricks
     const shuffledSeq = shuffleArray(mechanicSequence, rng);
     mechanicSequence.splice(0, mechanicSequence.length, ...shuffledSeq);
   }
 
-  const recentSet = new Set(wt.recentTaskIds);
+  const recentSet = new Set<string>(wt.recentTaskIds);
+  if (options?.avoidIds) {
+    for (const id of options.avoidIds) recentSet.add(id);
+  }
   const chosenIds = new Set<string>();
+  const chosenWords = new Set<string>();
   const tasks: WordTowerTask[] = [];
 
   for (const mech of mechanicSequence) {
     const bank = WORD_BANK_BY_MECHANIC[mech];
+    const freshDistinctWord = bank.filter(
+      (t) =>
+        !recentSet.has(t.id) &&
+        !chosenIds.has(t.id) &&
+        !chosenWords.has(getTaskWordKey(t))
+    );
     const fresh = bank.filter((t) => !recentSet.has(t.id) && !chosenIds.has(t.id));
     const fallback = bank.filter((t) => !chosenIds.has(t.id));
-    const pool = fresh.length > 0 ? fresh : fallback.length > 0 ? fallback : bank;
+    const pool =
+      freshDistinctWord.length > 0
+        ? freshDistinctWord
+        : fresh.length > 0
+        ? fresh
+        : fallback.length > 0
+        ? fallback
+        : bank;
     const picked = pool[Math.floor(rng() * pool.length)];
     chosenIds.add(picked.id);
+    chosenWords.add(getTaskWordKey(picked));
     tasks.push(picked);
   }
 

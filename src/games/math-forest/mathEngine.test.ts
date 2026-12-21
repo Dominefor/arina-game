@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   buildNumberDistractors,
   generateProblem,
+  generateUniqueProblem,
+  normalizePromptKey,
   parseCustomPackLines,
   pickSmartTables,
   scheduleRevanche,
 } from './mathEngine';
-import {pickMonstersForRun} from './content/biomesAndMonsters';
+import {getBiomeForExpedition, pickMonstersForRun} from './content/biomesAndMonsters';
 import {LOGIC_PROBLEMS_BANK} from './content/logicProblems';
 import type {ExpeditionConfig} from '../../types/game';
 
@@ -19,7 +21,7 @@ const baseConfig: ExpeditionConfig = {
   formats: ['classic'],
   answerMode: 'crystals',
   tempo: 'cozy',
-  waveCount: 8,
+  waveCount: 4,
 };
 
 test('generates classic multiplication within selected tables and 4 unique choices', () => {
@@ -39,14 +41,40 @@ test('buildNumberDistractors generates lookalike twins and adjacent table traps'
   assert.ok(hasTwinOrNeighbor, `Expected lookalike trap in ${choices.join(', ')}`);
 });
 
-test('pickMonstersForRun scales boss tier smoothly by nightsSurvived', () => {
-  const early = pickMonstersForRun(8, 'sunny_warmup', 1);
+test('pickMonstersForRun scales monster and boss HP tiers smoothly and getBiomeForExpedition maps 1 biome per trail', () => {
+  const early = pickMonstersForRun(3, 'sunny_warmup', 1);
+  assert.equal(early.length, 3);
   assert.equal(early.at(-1)?.name, 'Король Слизней');
+  assert.equal(early.at(-1)?.baseHp, 150);
+  for (const reg of early.slice(0, -1)) {
+    assert.ok(reg.baseHp >= 95 && reg.baseHp <= 120, `Warmup regular HP ${reg.baseHp}`);
+  }
+
+  const standard = pickMonstersForRun(4, 'mul_hunt', 2);
+  assert.equal(standard.length, 4);
+  assert.ok((standard.at(-1)?.baseHp ?? 0) >= 180);
+  for (const reg of standard.slice(0, -1)) {
+    assert.ok(reg.baseHp >= 100 && reg.baseHp <= 130, `Standard regular HP ${reg.baseHp}`);
+  }
+
+  const raid = pickMonstersForRun(5, 'night_deer_boss', 12);
+  assert.equal(raid.length, 5);
+  assert.equal(raid.at(-1)?.baseHp, 220);
+  for (const reg of raid.slice(0, -1)) {
+    assert.ok(reg.baseHp >= 110 && reg.baseHp <= 140, `Raid regular HP ${reg.baseHp}`);
+  }
 
   const highRun = pickMonstersForRun(12, 'custom', 55);
   const boss = highRun.at(-1);
   assert.ok(boss?.isBoss);
-  assert.ok((boss?.baseHp ?? 0) >= 210);
+  assert.ok((boss?.baseHp ?? 0) >= 215);
+
+  assert.equal(getBiomeForExpedition('sunny_warmup').id, 'day_forest');
+  assert.equal(getBiomeForExpedition('mul_hunt').id, 'emerald_cave');
+  assert.equal(getBiomeForExpedition('div_mystery').id, 'night_forest');
+  assert.equal(getBiomeForExpedition('keen_eye').id, 'crystal_castle');
+  assert.equal(getBiomeForExpedition('logic_stories').id, 'aurora_peak');
+  assert.equal(getBiomeForExpedition('night_deer_boss').id, 'lava_depths');
 });
 
 test('generates exact integer division without remainder', () => {
@@ -270,3 +298,44 @@ test('smart mix 50/30/20 blends ~30% unlocked ops/formats and custom runs keep c
     assert.ok(p.tableNumber === 7 || p.tableNumber === 8, `Got unexpected table ${p.tableNumber}`);
   }
 });
+
+test('non-milestone nights never spawn reserved milestone bosses and hide wolf_boss before Night 5', async () => {
+  const {pickBossForNight} = await import('./content/biomesAndMonsters');
+  const {BOSS_MILESTONE_BY_NIGHT} = await import('./content/bossChronicles');
+  const reserved = new Set(Object.values(BOSS_MILESTONE_BY_NIGHT).map((m) => m.bossId));
+  const nonMilestoneNights = [2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19];
+
+  for (const night of nonMilestoneNights) {
+    for (let i = 0; i < 40; i++) {
+      const boss = pickBossForNight(night, 'mul_hunt');
+      assert.ok(
+        !reserved.has(boss.id),
+        `Night ${night} spawned reserved milestone boss ${boss.id} (${boss.name})`
+      );
+      if (night < 5) {
+        assert.notEqual(
+          boss.kind,
+          'wolf_boss',
+          `Night ${night} spawned wolf_boss ${boss.id} before Night 5 milestone`
+        );
+      }
+    }
+  }
+});
+
+test('generateUniqueProblem avoids repeating recent prompts back-to-back', () => {
+  const first = generateProblem(baseConfig, {}, [], () => 0.35);
+  let calls = 0;
+  // First 3 rolls return exact same prompt as `first`, then move on
+  const riggedRng = () => {
+    calls++;
+    return calls <= 6 ? 0.35 : 0.72;
+  };
+  const second = generateUniqueProblem(baseConfig, {}, [], [first.prompt], riggedRng);
+  assert.notEqual(
+    normalizePromptKey(second.prompt),
+    normalizePromptKey(first.prompt),
+    `Expected unique prompt different from "${first.prompt}"`
+  );
+});
+
