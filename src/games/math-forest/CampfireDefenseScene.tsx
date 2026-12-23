@@ -43,6 +43,7 @@ const WEAPON_BEAM_COLORS: Record<WeaponEffectKind, string> = {
   diamond_sword: '#38bdf8',
   pickaxe: '#34d399',
   lantern: '#fbbf24',
+  bard: '#fbbf24',
 };
 
 const BOSS_LEFT_BY_ZONE: Record<BossDefenseZone, string> = {

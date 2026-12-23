@@ -1,12 +1,14 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {BookOpen, CheckCircle2, Flame, Gem, ScrollText, Sparkles, TreePine} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {CAMPFIRE_CALENDAR} from '../../quests/questGenerator';
+import {STARTER_QUEST_REWARD, getEffectiveFtueStage} from '../../state/ftue';
 import type {PlayerState, QuestInstance} from '../../types/game';
 
 interface QuestsScreenProps {
   state: PlayerState;
   onClaimQuest: (questId: string) => void;
+  onClaimStarterQuest?: () => void;
   onClaimLoginDay: (day: number) => void;
   onOpenCollection: () => void;
 }
@@ -14,12 +16,38 @@ interface QuestsScreenProps {
 export const QuestsScreen: React.FC<QuestsScreenProps> = ({
   state,
   onClaimQuest,
+  onClaimStarterQuest,
   onClaimLoginDay,
   onOpenCollection,
 }) => {
+  const [claimingIds, setClaimingIds] = useState<Set<string>>(() => new Set());
+  const triggerClaimOnce = (key: string, fn: () => void) => {
+    if (claimingIds.has(key)) return;
+    setClaimingIds((prev) => new Set(prev).add(key));
+    fn();
+    window.setTimeout(() => {
+      setClaimingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }, 650);
+  };
+  const effectiveFtue = getEffectiveFtueStage(state);
+  const showStarterQuest =
+    !state.starterQuestClaimed &&
+    (effectiveFtue === 'quests' || (state.stats?.expeditionsWon ?? 0) >= 1);
+  const [questTab, setQuestTab] = useState<'today' | 'week' | 'calendar'>('today');
   const owlQuests = state.quests.items.filter((q) => q.scope === 'owl');
   const dailyQuests = state.quests.items.filter((q) => q.scope === 'daily');
   const weeklyQuests = state.quests.items.filter((q) => q.scope === 'weekly');
+
+  const todayHasReady = [...owlQuests, ...dailyQuests].some((q) => !q.claimed && q.progress >= q.target);
+  const weekHasReady = weeklyQuests.some((q) => !q.claimed && q.progress >= q.target);
+  const calendarHasReady = CAMPFIRE_CALENDAR.some(
+    (entry) =>
+      entry.day <= state.quests.loginStreak && !state.quests.claimedLoginDays.includes(entry.day)
+  );
 
   const renderQuestCard = (q: QuestInstance, accent: string) => {
     const ready = q.progress >= q.target && !q.claimed;
@@ -56,11 +84,14 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
           ) : ready ? (
             <button
               type="button"
-              onClick={() => {
-                audioEngine.playSfx('chest');
-                onClaimQuest(q.id);
-              }}
-              className="game-btn shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 active:scale-95 transition"
+              disabled={claimingIds.has(`q:${q.id}`)}
+              onClick={() =>
+                triggerClaimOnce(`q:${q.id}`, () => {
+                  audioEngine.playSfx('chest');
+                  onClaimQuest(q.id);
+                })
+              }
+              className="game-btn btn-shimmer shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-60 active:scale-95 transition"
             >
               Забрать!
             </button>
@@ -92,7 +123,87 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
 
   return (
     <div className="w-full px-3 py-3 pb-28 max-w-4xl mx-auto space-y-5 no-scrollbar">
+      {showStarterQuest && onClaimStarterQuest && (
+        <section
+          data-testid="starter-quest-card"
+          className="rounded-3xl border-2 border-amber-300 bg-gradient-to-r from-[#3b2566] via-[#2c2159] to-[#1e2f4b] p-4 shadow-[0_0_28px_rgba(251,191,36,0.35)] space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                🌟 Первое задание Хранительницы · Выполнено!
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-black text-white mt-0.5">
+                Первая победа в Кристальной Шахте
+              </h2>
+              <p className="text-xs font-bold text-indigo-100/90 mt-0.5">
+                Отличное начало! Забери стартовую награду и открой Домик Стиля.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="claim-starter-quest-btn"
+              disabled={claimingIds.has('starter-quest')}
+              onClick={() =>
+                triggerClaimOnce('starter-quest', () => {
+                  audioEngine.playSfx('chestOpen');
+                  onClaimStarterQuest();
+                })
+              }
+              className="game-btn btn-shimmer w-full sm:w-auto shrink-0 rounded-2xl border-b-4 border-amber-600 bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-105 disabled:opacity-60 active:translate-y-0.5 transition text-center"
+            >
+              Забрать (+{STARTER_QUEST_REWARD.diamonds} 💎, +{STARTER_QUEST_REWARD.wood} 🪵)
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Clean Quests Sub-Tabs with red unclaimed dots */}
+      <div
+        data-testid="quests-tabs"
+        className="grid grid-cols-3 gap-1.5 sm:gap-2"
+        role="tablist"
+        aria-label="Разделы квестов"
+      >
+        {(
+          [
+            {id: 'today', label: 'Сегодня', badge: todayHasReady},
+            {id: 'week', label: 'Неделя', badge: weekHasReady},
+            {id: 'calendar', label: 'Календарь', badge: calendarHasReady},
+          ] as const
+        ).map((t) => {
+          const active = questTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`quests-tab-${t.id}`}
+              onClick={() => {
+                audioEngine.playSfx('tap');
+                setQuestTab(t.id);
+              }}
+              className={`game-btn relative flex min-w-0 items-center justify-center gap-1 rounded-2xl px-2 py-2.5 text-xs font-black transition ${
+                active
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'bg-[#1a1740] text-indigo-200 border border-white/10 hover:bg-indigo-900'
+              }`}
+            >
+              <span className="truncate">{t.label}</span>
+              {t.badge && (
+                <span
+                  data-testid={`quests-tab-dot-${t.id}`}
+                  className={`h-2 w-2 shrink-0 rounded-full ${active ? 'bg-rose-600' : 'bg-rose-500 animate-pulse'}`}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* 7-Day Campfire Login Calendar */}
+      {questTab === 'calendar' && (
       <section className="rounded-3xl border border-amber-400/30 bg-gradient-to-b from-[#251f4d] to-[#171436] p-4 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
@@ -125,11 +236,13 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
               <button
                 key={entry.day}
                 type="button"
-                disabled={!canClaim}
-                onClick={() => {
-                  audioEngine.playSfx('diamond');
-                  onClaimLoginDay(entry.day);
-                }}
+                disabled={!canClaim || claimingIds.has(`day:${entry.day}`)}
+                onClick={() =>
+                  triggerClaimOnce(`day:${entry.day}`, () => {
+                    audioEngine.playSfx('diamond');
+                    onClaimLoginDay(entry.day);
+                  })
+                }
                 className={`game-btn flex flex-col items-center justify-between rounded-2xl border p-2 text-center transition ${
                   claimed
                     ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
@@ -159,30 +272,35 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
           })}
         </div>
       </section>
+      )}
 
-      {/* Owl Special Quest */}
-      <section className="space-y-2">
-        <div className="flex items-center gap-2 px-1">
-          <Sparkles className="w-4 h-4 text-violet-300" />
-          <h2 className="font-display text-base font-black text-white">Совет Мудрой Совы</h2>
-        </div>
-        <div className="space-y-2.5">
-          {owlQuests.map((q) => renderQuestCard(q, '#c084fc'))}
-        </div>
-      </section>
+      {/* Owl Special Quest & Daily Quests */}
+      {questTab === 'today' && (
+        <>
+          <section className="space-y-2">
+            <div className="flex items-center gap-2 px-1">
+              <Sparkles className="w-4 h-4 text-violet-300" />
+              <h2 className="font-display text-base font-black text-white">Совет Мудрой Совы</h2>
+            </div>
+            <div className="space-y-2.5">
+              {owlQuests.map((q) => renderQuestCard(q, '#c084fc'))}
+            </div>
+          </section>
 
-      {/* Daily Quests */}
-      <section className="space-y-2">
-        <div className="flex items-center gap-2 px-1">
-          <ScrollText className="w-4 h-4 text-emerald-300" />
-          <h2 className="font-display text-base font-black text-white">Задания на сегодня</h2>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {dailyQuests.map((q) => renderQuestCard(q, '#34d399'))}
-        </div>
-      </section>
+          <section className="space-y-2">
+            <div className="flex items-center gap-2 px-1">
+              <ScrollText className="w-4 h-4 text-emerald-300" />
+              <h2 className="font-display text-base font-black text-white">Задания на сегодня</h2>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {dailyQuests.map((q) => renderQuestCard(q, '#34d399'))}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* Weekly Marathons */}
+      {questTab === 'week' && (
       <section className="space-y-2">
         <div className="flex items-center gap-2 px-1">
           <TreePine className="w-4 h-4 text-sky-300" />
@@ -192,6 +310,7 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
           {weeklyQuests.map((q) => renderQuestCard(q, '#38bdf8'))}
         </div>
       </section>
+      )}
     </div>
   );
 };

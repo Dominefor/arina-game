@@ -1,4 +1,5 @@
 import type {ArtStickerKind, PlayerState, SavedArtwork} from '../types/game';
+import {COLORING_PAGES} from './coloringPages';
 
 export interface ArtColorDef {
   id: string;
@@ -45,7 +46,7 @@ export const GRADIENT_ART_COLORS: ArtColorDef[] = [
     ],
     unlockArtSparks: 1,
     unlockCampfireLevel: 2,
-    unlockHint: 'Костёр Ур. 2 или 1 искра творчества',
+    unlockHint: 'Костёр Ур. 2 или 1 готовая картина',
   },
   {
     id: 'grad_gold',
@@ -59,7 +60,7 @@ export const GRADIENT_ART_COLORS: ArtColorDef[] = [
     ],
     unlockArtSparks: 2,
     unlockCampfireLevel: 3,
-    unlockHint: 'Костёр Ур. 3 или 2 искры творчества',
+    unlockHint: 'Костёр Ур. 3 или 2 готовые картины',
   },
   {
     id: 'grad_sunset',
@@ -73,7 +74,7 @@ export const GRADIENT_ART_COLORS: ArtColorDef[] = [
     ],
     unlockArtSparks: 3,
     unlockCampfireLevel: 4,
-    unlockHint: 'Костёр Ур. 4 или 3 искры творчества',
+    unlockHint: 'Костёр Ур. 4 или 3 готовые картины',
   },
   {
     id: 'grad_malachite',
@@ -88,7 +89,7 @@ export const GRADIENT_ART_COLORS: ArtColorDef[] = [
     ],
     unlockArtSparks: 4,
     unlockCampfireLevel: 5,
-    unlockHint: 'Костёр Ур. 5 или 4 искры творчества',
+    unlockHint: 'Костёр Ур. 5 или 4 готовые картины',
   },
 ];
 
@@ -108,7 +109,23 @@ export function getSvgFillValue(colorId: string | undefined, gradPrefix = 'art')
 }
 
 export function getTotalArtSparks(state: Pick<PlayerState, 'artStudio' | 'realLifeQuests'>): number {
-  return (state.artStudio?.artSparks ?? 0) + (state.realLifeQuests?.artSparks ?? 0);
+  return state.artStudio?.artSparks ?? 0;
+}
+
+export function getCompletedArtworksCountForPalette(
+  state: Pick<PlayerState, 'artStudio'>
+): number {
+  const artworks = state.artStudio?.artworks;
+  if (!artworks) return 0;
+  let count = 0;
+  for (const page of COLORING_PAGES) {
+    const entry = artworks[page.id];
+    if (!entry) continue;
+    if (entry.rewardClaimed || isArtworkComplete(page.regions.map((r) => r.id), entry)) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function isArtColorUnlocked(
@@ -117,8 +134,11 @@ export function isArtColorUnlocked(
 ): boolean {
   if (!color.isGradient) return true;
   const sparks = getTotalArtSparks(state);
+  const completedArtworks = getCompletedArtworksCountForPalette(state);
   const campfireLevel = Math.max(1, state.campfireLevel ?? 1);
-  if (color.unlockArtSparks !== undefined && sparks >= color.unlockArtSparks) return true;
+  if (color.unlockArtSparks !== undefined && (sparks >= color.unlockArtSparks || completedArtworks >= color.unlockArtSparks)) {
+    return true;
+  }
   if (color.unlockCampfireLevel !== undefined && campfireLevel >= color.unlockCampfireLevel) return true;
   return false;
 }

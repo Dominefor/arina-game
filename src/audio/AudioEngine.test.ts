@@ -51,6 +51,7 @@ test('weapon hit and monster defeat SFX mappers select thematic sounds', () => {
   assert.equal(getWeaponHitSfxName('diamond_sword'), 'hitSword');
   assert.equal(getWeaponHitSfxName('pickaxe'), 'hitPickaxe');
   assert.equal(getWeaponHitSfxName('lantern'), 'hitLantern');
+  assert.equal(getWeaponHitSfxName('bard'), 'hitBard');
   assert.equal(getWeaponHitSfxName(undefined), 'hitWand');
 
   assert.equal(getDefeatSfxName('slime'), 'defeatSlime');
@@ -139,7 +140,7 @@ test('playSfx schedules all SFX names cleanly with a mocked Web AudioContext', (
 
   const engine = new AudioEngineImpl(MOCK_TRACKS);
   const allSfx: SfxName[] = [
-    'tap', 'step', 'portal', 'hit', 'hitWand', 'hitSword', 'hitPickaxe', 'hitLantern',
+    'tap', 'step', 'portal', 'hit', 'hitWand', 'hitSword', 'hitPickaxe', 'hitLantern', 'hitBard',
     'crit', 'superStrike', 'miss', 'shieldBlock', 'defeatEnemy', 'defeatSlime',
     'defeatStone', 'defeatSpirit', 'bossRoar', 'bossAlarm', 'campfireWood', 'pageFlip',
     'brickDrop', 'brickPlace', 'brickWobble', 'owlHoot', 'chest', 'chestCrack',

@@ -35,6 +35,7 @@ export const WEAPON_BONUS_LABELS: Record<WeaponEffectKind, string> = {
   diamond_sword: '+10 к урону и длиннее время на крит (+1с)',
   pickaxe: '+20 пробивающего урона по броне и Боссу',
   lantern: '+1 Щит 🛡️ перед Боссом и яркие светлячки',
+  bard: '+12 урона, +1 💎 за каждые 4 ответа подряд и аккорд нот',
 };
 
 const RAW_WARDROBE_CATALOG: CatalogItem[] = [
@@ -219,6 +220,7 @@ const RAW_WARDROBE_CATALOG: CatalogItem[] = [
   {id: 'weapon_ruby_sword', category: 'weapon', variant: 'ruby_sword', name: 'Рубиновый клинок', description: 'Острый меч цвета рассвета', weaponEffect: 'diamond_sword', weaponBonus: WEAPON_BONUS_LABELS.diamond_sword, price: 510, rarity: 'legendary', previewColors: ['#fb7185', '#9f1239']},
   {id: 'weapon_diamond_sword', category: 'weapon', variant: 'diamond_sword', name: 'Алмазный меч', description: 'Легендарный клинок из алмазной шахты', weaponEffect: 'diamond_sword', weaponBonus: WEAPON_BONUS_LABELS.diamond_sword, price: 820, rarity: 'legendary', previewColors: ['#22d3ee', '#0284c7']},
   {id: 'weapon_dawn_blade', category: 'weapon', variant: 'dawn_blade', name: 'Меч 99-й Ночи', description: 'Самое светлое оружие в лесу!', weaponEffect: 'diamond_sword', weaponBonus: WEAPON_BONUS_LABELS.diamond_sword, price: 1400, rarity: 'legendary', previewColors: ['#fde047', '#34d399']},
+  {id: 'weapon_bard_guitar', category: 'weapon', variant: 'bard_guitar', name: 'Звёздная Гитара Барда', description: 'Награда за 5 занятий на гитаре в Живых Квестах', weaponEffect: 'bard', weaponBonus: WEAPON_BONUS_LABELS.bard, price: 0, rarity: 'legendary', defaultOwned: false, unlockHint: 'За 5 занятий на гитаре в Живых Квестах', previewColors: ['#fbbf24', '#c084fc']},
 
   // ======================== 9. PETS (35) ========================
   {id: 'pet_fawn', category: 'pet', variant: 'fawn', name: 'Маленький Оленёнок', description: 'Пятнистый хранитель костра', petEffect: 'shield', petBonus: EFFECT_BONUS_LABELS.shield, price: 0, rarity: 'common', defaultOwned: true, previewColors: ['#f59e0b', '#fef3c7']},

@@ -9,10 +9,13 @@ import {
   type MonsterDef,
 } from './content/monsterTypes';
 
+import {BOSS_POWER_META, type BossPowerConfig} from './content/bossPowers';
+
 interface BossDossierModalProps {
   boss: MonsterDef;
   hp?: number;
   maxHp?: number;
+  powerConfig?: BossPowerConfig;
   ctaLabel?: string;
   onConfirm: () => void;
   onClose?: () => void;
@@ -22,6 +25,7 @@ export const BossDossierModal: React.FC<BossDossierModalProps> = ({
   boss,
   hp,
   maxHp,
+  powerConfig,
   ctaLabel = '⚔️ В бой!',
   onConfirm,
   onClose,
@@ -44,6 +48,12 @@ export const BossDossierModal: React.FC<BossDossierModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Досье босса: ${boss.name}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) {
+          audioEngine.playSfx('tap');
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-[65] flex items-center justify-center bg-black/84 p-3 sm:p-4 backdrop-blur-[2px]"
     >
       <div
@@ -97,6 +107,14 @@ export const BossDossierModal: React.FC<BossDossierModalProps> = ({
               <span>{statusMeta.icon}</span>
               <span>{statusMeta.shortBadge}</span>
             </span>
+            {powerConfig && powerConfig.primary !== 'none' && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${BOSS_POWER_META[powerConfig.primary].badgeClass}`}
+              >
+                <span>{BOSS_POWER_META[powerConfig.primary].icon}</span>
+                <span>{BOSS_POWER_META[powerConfig.primary].label}</span>
+              </span>
+            )}
           </div>
 
           <div className="mt-2.5 w-full rounded-xl border border-white/15 bg-black/45 p-1.5">

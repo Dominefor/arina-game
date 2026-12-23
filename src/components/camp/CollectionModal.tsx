@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Award,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Crown,
   Gem,
   Lock,
+  Mail,
   PawPrint,
   ScrollText,
   Skull,
@@ -30,6 +31,12 @@ import {
   type ForestChronicleChapter,
   computeUnlockedChronicles,
 } from '../../data/forestChronicle';
+import {
+  OWL_LETTERS_ARCHIVE,
+  type OwlLetterEntry,
+  isOwlLetterUnlocked,
+} from '../../data/owlLetters';
+import {PROLOGUE_CHAPTERS, type PrologueChapter} from '../onboarding/prologueData';
 import {
   BOSS_MONSTERS,
   MONSTER_ANIM_LABELS,
@@ -56,11 +63,16 @@ import {
 import {UralGemIcon} from '../gems/UralGemIcon';
 import {FriendStoryModal} from './FriendStoryModal';
 import {
+  ACHIEVEMENT_FILTER_OPTIONS,
+  type AchievementFilter,
   evaluateAchievements,
+  filterAchievements,
   getTotalMedalsCount,
+  sortAchievementsForDisplay,
 } from '../../data/achievements';
 
 export type CollectionTab = 'animals' | 'medals' | 'chronicle' | 'monsters' | 'bosses' | 'gems';
+type ChronicleSubTab = 'chapters' | 'owl-mail' | 'prologue';
 
 interface CollectionModalProps {
   state: PlayerState;
@@ -69,6 +81,7 @@ interface CollectionModalProps {
   onClaimAchievement?: (achievementId: string) => void;
   onOpenPostcard?: () => void;
   onReadStory?: () => void;
+  onWatchCartoons?: () => void;
   onClose: () => void;
 }
 
@@ -79,14 +92,27 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
   onClaimAchievement,
   onOpenPostcard,
   onReadStory,
+  onWatchCartoons,
   onClose,
 }) => {
   const [tab, setTab] = useState<CollectionTab>(initialTab);
+  const [chronicleSubTab, setChronicleSubTab] = useState<ChronicleSubTab>('chapters');
   const [filterMode, setFilterMode] = useState<'all' | 'unlocked'>('all');
+  const [medalFilter, setMedalFilter] = useState<AchievementFilter>('all');
   const [activeFriend, setActiveFriend] = useState<SavedAnimalInfo | null>(null);
   const [activeMonster, setActiveMonster] = useState<MonsterDef | null>(null);
   const [activeChapter, setActiveChapter] = useState<ForestChronicleChapter | null>(null);
+  const [activePrologueChapter, setActivePrologueChapter] = useState<PrologueChapter | null>(null);
+  const [activeOwlLetter, setActiveOwlLetter] = useState<OwlLetterEntry | null>(null);
   const [activeGem, setActiveGem] = useState<UralGemDef | null>(null);
+  const [claimingMedalIds, setClaimingMedalIds] = useState<Set<string>>(() => new Set());
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [tab, chronicleSubTab, medalFilter]);
 
   const discoveredGemIds = useMemo(
     () => new Set(state.uralGems?.discoveredIds ?? []),
@@ -166,6 +192,11 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     [filterMode, unlockedChroniclesSet]
   );
 
+  const owlQuests = useMemo(
+    () => state.quests.items.filter((q) => q.scope === 'owl'),
+    [state.quests.items]
+  );
+
   const metRegularCount = useMemo(
     () => REGULAR_MONSTERS.filter((m) => metIds.has(m.id)).length,
     [metIds]
@@ -184,13 +215,10 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     () => achievementsList.filter((a) => a.unlocked && !a.claimed).length,
     [achievementsList]
   );
-  const visibleMedals = useMemo(
-    () =>
-      filterMode === 'unlocked'
-        ? achievementsList.filter((a) => a.unlocked)
-        : achievementsList,
-    [filterMode, achievementsList]
-  );
+  const visibleMedals = useMemo(() => {
+    const filtered = filterAchievements(achievementsList, medalFilter);
+    return sortAchievementsForDisplay(filtered);
+  }, [achievementsList, medalFilter]);
 
   return (
     <>
@@ -198,20 +226,27 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="Коллекция — Дневник зверят и монстров"
+        aria-label="Коллекция — Дневник Леса"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            audioEngine.playSfx('tap');
+            onClose();
+          }
+        }}
       >
-        <div className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-3xl border border-indigo-400/40 bg-[#19153d] p-4 sm:p-5 shadow-2xl">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="w-full max-w-lg max-h-[90dvh] flex flex-col rounded-3xl border border-indigo-400/40 bg-[#19153d] p-4 sm:p-5 shadow-2xl overflow-hidden">
+          {/* Clean Header (NO truncate on subtitle!) */}
+          <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/10 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/20 text-amber-300">
                 <BookOpen className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-lg font-black text-white leading-tight truncate">
+                <h2 className="font-display text-lg font-black text-white leading-tight">
                   Коллекция Леса
                 </h2>
-                <p className="text-[11px] text-indigo-200 truncate">
-                  {FOREST_CHRONICLE_CHAPTERS.length} глав, {SAVED_ANIMALS_INFO.length} друзей, {URAL_GEMS.length} самоцветов, {REGULAR_MONSTERS.length} монстров
+                <p className="text-[11px] font-semibold text-indigo-200 leading-snug">
+                  Твои награды, друзья, истории и находки
                 </p>
               </div>
             </div>
@@ -225,12 +260,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             </button>
           </div>
 
-          {/* Section Tabs (6 compact scrollable tabs for 375px comfort) */}
+          {/* 2x3 Fixed Tab Grid (shrink-0, min-h-[52px], zero horizontal scroll or squishing!) */}
           <div
-            className="flex items-stretch gap-1 mt-3 overflow-x-auto no-scrollbar pb-0.5"
+            data-testid="collection-tabs-grid"
+            className="grid grid-cols-3 gap-1.5 mt-3 shrink-0"
             role="tablist"
             aria-label="Разделы коллекции"
           >
+            {/* Row 1: Медали | Друзья | Хроника */}
             <button
               type="button"
               role="tab"
@@ -240,23 +277,27 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('medals');
               }}
-              className={`game-btn relative shrink-0 min-w-[60px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1.5 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'medals'
-                  ? 'bg-gradient-to-b from-amber-300 to-yellow-400 text-slate-950'
-                  : 'bg-indigo-950 text-amber-200'
+                  ? 'bg-gradient-to-b from-amber-300 to-yellow-400 text-slate-950 shadow'
+                  : 'bg-indigo-950 text-amber-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
               {unclaimedMedalsCount > 0 && (
-                <span className="absolute -top-1 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white shadow">
+                <span
+                  data-testid="collection-tab-medals-badge"
+                  className="absolute -top-1 -right-1 z-10 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-black text-white shadow ring-2 ring-[#19153d]"
+                >
                   {unclaimedMedalsCount}
                 </span>
               )}
-              <Award className="w-3.5 h-3.5 shrink-0" />
+              <Award className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Медали</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <span className="text-[9px] tabular-nums opacity-85">
                 {unlockedMedalsCount}/{getTotalMedalsCount()}
               </span>
             </button>
+
             <button
               type="button"
               role="tab"
@@ -266,18 +307,19 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('animals');
               }}
-              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'animals'
-                  ? 'bg-amber-400 text-slate-950'
-                  : 'bg-indigo-950 text-indigo-200'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'bg-indigo-950 text-indigo-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
-              <PawPrint className="w-3.5 h-3.5 shrink-0" />
+              <PawPrint className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Друзья</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <span className="text-[9px] tabular-nums opacity-85">
                 {unlockedFriendsSet.size}/{SAVED_ANIMALS_INFO.length}
               </span>
             </button>
+
             <button
               type="button"
               role="tab"
@@ -287,18 +329,20 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('chronicle');
               }}
-              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'chronicle'
-                  ? 'bg-violet-400 text-slate-950'
-                  : 'bg-indigo-950 text-indigo-200'
+                  ? 'bg-violet-400 text-slate-950 shadow'
+                  : 'bg-indigo-950 text-indigo-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
-              <ScrollText className="w-3.5 h-3.5 shrink-0" />
+              <ScrollText className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Хроника</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <span className="text-[9px] tabular-nums opacity-85">
                 {unlockedChroniclesSet.size}/{FOREST_CHRONICLE_CHAPTERS.length}
               </span>
             </button>
+
+            {/* Row 2: Самоцветы | Монстры | Боссы */}
             <button
               type="button"
               role="tab"
@@ -308,18 +352,19 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('gemFind');
                 setTab('gems');
               }}
-              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'gems'
-                  ? 'bg-cyan-300 text-slate-950'
-                  : 'bg-indigo-950 text-indigo-200'
+                  ? 'bg-cyan-300 text-slate-950 shadow'
+                  : 'bg-indigo-950 text-indigo-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
-              <Gem className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Камни</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <Gem className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Самоцветы</span>
+              <span className="text-[9px] tabular-nums opacity-85">
                 {discoveredGemIds.size}/{URAL_GEMS.length}
               </span>
             </button>
+
             <button
               type="button"
               role="tab"
@@ -329,18 +374,19 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('monsters');
               }}
-              className={`game-btn shrink-0 min-w-[58px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'monsters'
-                  ? 'bg-emerald-400 text-slate-950'
-                  : 'bg-indigo-950 text-indigo-200'
+                  ? 'bg-emerald-400 text-slate-950 shadow'
+                  : 'bg-indigo-950 text-indigo-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
-              <Skull className="w-3.5 h-3.5 shrink-0" />
+              <Skull className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Монстры</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <span className="text-[9px] tabular-nums opacity-85">
                 {metRegularCount}/{REGULAR_MONSTERS.length}
               </span>
             </button>
+
             <button
               type="button"
               role="tab"
@@ -350,73 +396,158 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 audioEngine.playSfx('tap');
                 setTab('bosses');
               }}
-              className={`game-btn shrink-0 min-w-[54px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 px-1 text-[9.5px] font-extrabold leading-tight ${
+              className={`game-btn min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[10.5px] font-extrabold leading-tight transition ${
                 tab === 'bosses'
-                  ? 'bg-pink-500 text-white'
-                  : 'bg-indigo-950 text-indigo-200'
+                  ? 'bg-pink-500 text-white shadow'
+                  : 'bg-indigo-950 text-indigo-200 border border-white/8 hover:bg-indigo-900/90'
               }`}
             >
-              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <Crown className="w-4 h-4 shrink-0" />
               <span className="whitespace-nowrap">Боссы</span>
-              <span className="text-[8.5px] tabular-nums opacity-85">
+              <span className="text-[9px] tabular-nums opacity-85">
                 {metBossCount}/{BOSS_MONSTERS.length}
               </span>
             </button>
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex items-center justify-between gap-2 my-2.5">
-            <div className="flex items-center gap-1.5">
+          {/* Contextual Sub-filters */}
+          {tab === 'medals' ? (
+            <div className="flex flex-wrap items-center gap-1.5 py-2 shrink-0">
+              {ACHIEVEMENT_FILTER_OPTIONS.map((opt) => {
+                const isActive = medalFilter === opt.id;
+                const badgeCount = opt.id === 'ready' ? unclaimedMedalsCount : 0;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`medals-filter-${opt.id}`}
+                    onClick={() => {
+                      audioEngine.playSfx('tap');
+                      setMedalFilter(opt.id);
+                    }}
+                    className={`game-btn shrink-0 inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[10.5px] font-extrabold whitespace-nowrap transition ${
+                      isActive
+                        ? opt.id === 'ready'
+                          ? 'bg-amber-300 text-slate-950 shadow'
+                          : 'bg-white/22 text-white'
+                        : 'bg-indigo-950/75 text-indigo-200 hover:bg-indigo-900/80'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {badgeCount > 0 && (
+                      <span className="rounded-full bg-rose-500 px-1.5 py-0 text-[9px] font-black text-white">
+                        {badgeCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : tab === 'chronicle' ? (
+            <div className="grid grid-cols-3 gap-1.5 py-2.5 shrink-0" role="tablist" aria-label="Разделы Хроники">
               <button
                 type="button"
-                data-testid="collection-filter-all"
+                role="tab"
+                aria-selected={chronicleSubTab === 'chapters'}
+                data-testid="chronicle-subtab-chapters"
                 onClick={() => {
                   audioEngine.playSfx('tap');
-                  setFilterMode('all');
+                  setChronicleSubTab('chapters');
                 }}
-                className={`game-btn rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
-                  filterMode === 'all'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-indigo-950/70 text-indigo-300 hover:bg-indigo-900/70'
+                className={`game-btn min-w-0 rounded-xl py-1.5 px-1.5 text-[10.5px] font-extrabold leading-tight transition ${
+                  chronicleSubTab === 'chapters'
+                    ? 'bg-violet-400 text-slate-950 shadow'
+                    : 'bg-indigo-950/80 text-indigo-200 hover:bg-indigo-900'
                 }`}
               >
-                Все
+                Главы ({FOREST_CHRONICLE_CHAPTERS.length})
               </button>
               <button
                 type="button"
-                data-testid="collection-filter-unlocked"
+                role="tab"
+                aria-selected={chronicleSubTab === 'owl-mail'}
+                data-testid="chronicle-subtab-owl-mail"
                 onClick={() => {
                   audioEngine.playSfx('tap');
-                  setFilterMode('unlocked');
+                  setChronicleSubTab('owl-mail');
                 }}
-                className={`game-btn rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
-                  filterMode === 'unlocked'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-indigo-950/70 text-indigo-300 hover:bg-indigo-900/70'
+                className={`game-btn min-w-0 rounded-xl py-1.5 px-1.5 text-[10.5px] font-extrabold leading-tight transition ${
+                  chronicleSubTab === 'owl-mail'
+                    ? 'bg-sky-300 text-slate-950 shadow'
+                    : 'bg-indigo-950/80 text-indigo-200 hover:bg-indigo-900'
                 }`}
               >
-                {tab === 'animals' || tab === 'chronicle' || tab === 'medals'
-                  ? 'Открытые'
-                  : tab === 'gems'
-                  ? 'Найденные'
-                  : 'Встреченные'}
+                Письма Совы
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chronicleSubTab === 'prologue'}
+                data-testid="chronicle-subtab-prologue"
+                onClick={() => {
+                  audioEngine.playSfx('tap');
+                  setChronicleSubTab('prologue');
+                }}
+                className={`game-btn min-w-0 rounded-xl py-1.5 px-1.5 text-[10.5px] font-extrabold leading-tight transition ${
+                  chronicleSubTab === 'prologue'
+                    ? 'bg-amber-300 text-slate-950 shadow'
+                    : 'bg-indigo-950/80 text-indigo-200 hover:bg-indigo-900'
+                }`}
+              >
+                Пролог ({PROLOGUE_CHAPTERS.length})
               </button>
             </div>
-            <span className="text-[10px] font-bold text-indigo-300">
-              {tab === 'medals'
-                ? `Медали Хранительницы · ${unlockedMedalsCount}/${getTotalMedalsCount()}`
-                : tab === 'animals'
-                ? `У костра ${seatedFriendsSet.size}/${MAX_CAMPFIRE_SEATED_FRIENDS} · тап — история`
-                : tab === 'chronicle'
-                ? 'Тапни — перечитать главу'
-                : tab === 'gems'
-                ? 'Тапни — факты о камне'
-                : 'Тапни — досье врага'}
-            </span>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 my-2.5 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="collection-filter-all"
+                  onClick={() => {
+                    audioEngine.playSfx('tap');
+                    setFilterMode('all');
+                  }}
+                  className={`game-btn rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
+                    filterMode === 'all'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-indigo-950/70 text-indigo-300 hover:bg-indigo-900/70'
+                  }`}
+                >
+                  Все
+                </button>
+                <button
+                  type="button"
+                  data-testid="collection-filter-unlocked"
+                  onClick={() => {
+                    audioEngine.playSfx('tap');
+                    setFilterMode('unlocked');
+                  }}
+                  className={`game-btn rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
+                    filterMode === 'unlocked'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-indigo-950/70 text-indigo-300 hover:bg-indigo-900/70'
+                  }`}
+                >
+                  {tab === 'animals'
+                    ? 'Открытые'
+                    : tab === 'gems'
+                    ? 'Найденные'
+                    : 'Встреченные'}
+                </button>
+              </div>
+              <span className="text-[10px] font-bold text-indigo-300">
+                {tab === 'animals'
+                  ? `У костра ${seatedFriendsSet.size}/${MAX_CAMPFIRE_SEATED_FRIENDS}`
+                  : tab === 'gems'
+                  ? 'Тап — факты о камне'
+                  : 'Тап — досье врага'}
+              </span>
+            </div>
+          )}
 
-          {/* Scrollable Content */}
-          <div className="flex-1 overflow-y-auto no-scrollbar pr-0.5">
+          {/* Scrollable Content with comfortable pb-6 bottom padding */}
+          <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5 pb-6">
+            {/* === ANIMALS === */}
             {tab === 'animals' && (
               visibleFriends.length === 0 ? (
                 <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
@@ -492,83 +623,165 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               )
             )}
 
-            {tab === 'chronicle' && (
-              visibleChapters.length === 0 ? (
-                <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
-                  Пройди свою первую ночь в Кристальном Лесу — откроется Глава 1 Лесной Хроники!
+            {/* === CHRONICLE (Sub-tabs: Главы (12) | Письма Совы | Пролог) === */}
+            {tab === 'chronicle' && chronicleSubTab === 'chapters' && (
+              <div className="space-y-2.5">
+                <div className="rounded-2xl border border-violet-400/25 bg-gradient-to-r from-violet-950/80 to-indigo-950/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-amber-200">
+                      Лесная Хроника: 99 Ночей
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-indigo-200">
+                      История о погасшем костре, Теневом Олене и рассвете
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-xl bg-violet-400/20 border border-violet-300/35 px-2.5 py-1 text-[11px] font-black text-violet-200 tabular-nums">
+                    {unlockedChroniclesSet.size}/{FOREST_CHRONICLE_CHAPTERS.length}
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="rounded-2xl border border-violet-400/25 bg-gradient-to-r from-violet-950/80 to-indigo-950/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-black text-amber-200">
-                        Лесная Хроника: 99 Ночей
+
+                {visibleChapters.map((ch) => {
+                  const unlocked = unlockedChroniclesSet.has(ch.night);
+                  return unlocked ? (
+                    <button
+                      key={ch.night}
+                      type="button"
+                      data-testid={`chronicle-chapter-${ch.night}`}
+                      data-unlocked="true"
+                      onClick={() => {
+                        audioEngine.playSfx('pageFlip');
+                        onReadStory?.();
+                        setActiveChapter(ch);
+                      }}
+                      className="game-btn w-full rounded-2xl border border-violet-300/40 bg-gradient-to-br from-[#281f55] to-[#19153c] p-3.5 text-left hover:border-amber-300/70 transition"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/15 border border-violet-300/30 text-2xl">
+                          {ch.emoji}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                              Глава {ch.chapter} · Ночь {ch.night}
+                            </span>
+                            <span className="text-[10px] font-bold text-violet-200 shrink-0">
+                              Читать →
+                            </span>
+                          </div>
+                          <h3 className="mt-0.5 text-sm font-black text-white leading-snug">
+                            {ch.title}
+                          </h3>
+                          <p className="mt-1 text-[11px] text-indigo-100/85 leading-relaxed line-clamp-2">
+                            {ch.text}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-[10.5px] font-semibold text-indigo-200">
-                        История о погасшем костре, Теневом Олене и возвращении рассвета
+                    </button>
+                  ) : (
+                    <div
+                      key={ch.night}
+                      data-testid={`chronicle-chapter-${ch.night}`}
+                      data-unlocked="false"
+                      className="w-full rounded-2xl border border-white/10 bg-[#120f2b]/90 p-3.5 opacity-80"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900/90 border border-white/10 text-2xl">
+                          <span className="brightness-0 opacity-65 select-none" aria-hidden="true">
+                            {ch.emoji}
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>Глава {ch.chapter} · Откроется на Ночи {ch.night}…</span>
+                          </div>
+                          <div className="mt-0.5 text-xs font-extrabold text-slate-300 leading-snug">
+                            {ch.teaser}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-xl bg-violet-400/20 border border-violet-300/35 px-2.5 py-1 text-[11px] font-black text-violet-200 tabular-nums">
-                      {unlockedChroniclesSet.size}/{FOREST_CHRONICLE_CHAPTERS.length}
-                    </span>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
 
-                  {visibleChapters.map((ch) => {
-                    const unlocked = unlockedChroniclesSet.has(ch.night);
+            {tab === 'chronicle' && chronicleSubTab === 'owl-mail' && (
+              <div className="space-y-2.5" data-testid="chronicle-owl-mail-list">
+                {owlQuests.length > 0 && (
+                  <div className="rounded-2xl border border-sky-300/35 bg-gradient-to-br from-[#1b2f52] to-[#1a1842] p-3 space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-sky-200">
+                      <Mail className="w-4 h-4" />
+                      <span>Текущее поручение Совиной Почты</span>
+                    </div>
+                    {owlQuests.map((q) => (
+                      <div key={q.id} className="rounded-xl bg-black/25 px-3 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-white">{q.title}</span>
+                          <span className="text-[10.5px] font-bold text-amber-200 tabular-nums shrink-0">
+                            {Math.min(q.target, q.progress)}/{q.target}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-indigo-200 leading-snug">
+                          {q.description}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {OWL_LETTERS_ARCHIVE.map((letter) => {
+                    const unlocked = isOwlLetterUnlocked(letter, state);
                     return unlocked ? (
                       <button
-                        key={ch.night}
+                        key={letter.id}
                         type="button"
-                        data-testid={`chronicle-chapter-${ch.night}`}
-                        data-unlocked="true"
+                        data-testid={`owl-letter-${letter.id}`}
                         onClick={() => {
                           audioEngine.playSfx('pageFlip');
-                          setActiveChapter(ch);
+                          onReadStory?.();
+                          setActiveOwlLetter(letter);
                         }}
-                        className="game-btn w-full rounded-2xl border border-violet-300/40 bg-gradient-to-br from-[#281f55] to-[#19153c] p-3.5 text-left hover:border-amber-300/70 transition"
+                        className="game-btn w-full rounded-2xl border border-sky-300/35 bg-gradient-to-br from-[#212b54] to-[#18173c] p-3 text-left hover:border-amber-300/65 transition"
                       >
                         <div className="flex items-start gap-3">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-violet-400/15 border border-violet-300/30 text-2xl">
-                            {ch.emoji}
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-400/15 border border-sky-300/30 text-xl">
+                            {letter.emoji}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                                Глава {ch.chapter} · Ночь {ch.night}
+                              <span className="text-[10px] font-black uppercase tracking-wider text-sky-300">
+                                {letter.from}
                               </span>
-                              <span className="text-[10px] font-bold text-violet-200 shrink-0">
+                              <span className="text-[10px] font-bold text-amber-200 shrink-0">
                                 Читать →
                               </span>
                             </div>
-                            <h3 className="mt-0.5 text-sm font-black text-white leading-snug">
-                              {ch.title}
-                            </h3>
-                            <p className="mt-1 text-[11px] text-indigo-100/85 leading-relaxed line-clamp-2">
-                              {ch.text}
+                            <div className="text-xs font-black text-white leading-snug mt-0.5">
+                              {letter.title}
+                            </div>
+                            <p className="text-[11px] text-indigo-100/80 line-clamp-2 mt-0.5">
+                              {letter.body}
                             </p>
                           </div>
                         </div>
                       </button>
                     ) : (
                       <div
-                        key={ch.night}
-                        data-testid={`chronicle-chapter-${ch.night}`}
-                        data-unlocked="false"
-                        className="w-full rounded-2xl border border-white/10 bg-[#120f2b]/90 p-3.5 opacity-80"
+                        key={letter.id}
+                        className="rounded-2xl border border-white/10 bg-[#120f2b]/85 p-3 opacity-75"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-900/90 border border-white/10 text-2xl">
-                            <span className="brightness-0 opacity-65 select-none" aria-hidden="true">
-                              {ch.emoji}
-                            </span>
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-900 border border-white/10 text-slate-400">
+                            <Lock className="w-4 h-4" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                              <Lock className="w-3 h-3 shrink-0" />
-                              <span>Глава {ch.chapter} · Откроется на Ночи {ch.night}…</span>
+                            <div className="text-[10px] font-black uppercase text-slate-400">
+                              Прилетит на Ночи {letter.nightRequired}
                             </div>
-                            <div className="mt-0.5 text-xs font-extrabold text-slate-300 leading-snug">
-                              {ch.teaser}
+                            <div className="text-xs font-bold text-slate-300">
+                              Письмо от {letter.from}
                             </div>
                           </div>
                         </div>
@@ -576,9 +789,55 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                     );
                   })}
                 </div>
-              )
+              </div>
             )}
 
+            {tab === 'chronicle' && chronicleSubTab === 'prologue' && (
+              <div className="space-y-2" data-testid="chronicle-prologue-list">
+                {onWatchCartoons && (
+                  <button
+                    type="button"
+                    data-testid="chronicle-watch-cartoons-btn"
+                    onClick={() => {
+                      audioEngine.unlockAudio();
+                      audioEngine.playSfx('portal');
+                      onWatchCartoons();
+                    }}
+                    className="game-btn flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/60 bg-gradient-to-r from-amber-400/25 via-orange-400/22 to-violet-500/25 px-3 py-2.5 text-xs font-black text-amber-100 shadow-[0_6px_18px_rgba(251,191,36,0.2)] hover:brightness-110 transition"
+                  >
+                    <span className="text-sm leading-none" aria-hidden="true">🎬</span>
+                    <span>Смотреть мультфильмы</span>
+                  </button>
+                )}
+                {PROLOGUE_CHAPTERS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-testid={`chronicle-prologue-item-${p.chapter}`}
+                    onClick={() => {
+                      audioEngine.playSfx('pageFlip');
+                      onReadStory?.();
+                      setActivePrologueChapter(p);
+                    }}
+                    className="game-btn w-full rounded-2xl border border-amber-300/35 bg-gradient-to-br from-[#2d2056] to-[#19153c] p-3 text-left hover:border-amber-200 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                        Пролог · Глава {p.chapter} из {PROLOGUE_CHAPTERS.length}
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-100 shrink-0">
+                        Читать →
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-sm font-black text-white leading-snug">
+                      {p.title}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* === MONSTERS === */}
             {tab === 'monsters' && (
               visibleMonsters.length === 0 ? (
                 <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
@@ -635,6 +894,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               )
             )}
 
+            {/* === BOSSES === */}
             {tab === 'bosses' && (
               visibleBosses.length === 0 ? (
                 <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
@@ -690,9 +950,10 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 </div>
               )
             )}
+
+            {/* === GEMS === */}
             {tab === 'gems' && (
               <div className="space-y-3" data-testid="ural-gems-box">
-                {/* Velvet Jewel Box Header & Set Milestones */}
                 <div className="rounded-2xl border border-amber-300/35 bg-gradient-to-br from-[#2b103f] via-[#1c1033] to-[#111936] p-3 space-y-2.5 shadow-inner">
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -713,20 +974,30 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
 
                   <div className="grid grid-cols-4 gap-1.5">
                     {GEM_SET_MILESTONES.map((m) => {
-                      const claimed = (state.uralGems?.claimedMilestones ?? []).includes(m) || discoveredGemIds.size >= m;
+                      const claimed =
+                        (state.uralGems?.claimedMilestones ?? []).includes(m) ||
+                        discoveredGemIds.size >= m;
                       return (
                         <div
                           key={m}
-                          className={`rounded-xl border px-1.5 py-1.5 text-center text-[9.5px] font-black tabular-nums ${
+                          data-testid={`gem-milestone-${m}`}
+                          className={`rounded-xl border px-1 py-1.5 text-center text-[9.5px] font-black tabular-nums leading-tight ${
                             claimed
                               ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
                               : 'border-white/10 bg-black/30 text-indigo-300'
                           }`}
                         >
                           <div>{m}/12</div>
-                          <div className="text-[8.5px] opacity-90">
-                            {m === 12 ? `+${GEM_SET_BONUS_DIAMONDS + GEM_MASTER_BONUS_DIAMONDS}💎` : `+${GEM_SET_BONUS_DIAMONDS}💎`}
-                          </div>
+                          {m === 12 ? (
+                            <div className="mt-0.5 text-[8px] opacity-95 space-y-0.5 leading-tight">
+                              <div>+{GEM_SET_BONUS_DIAMONDS} 💎</div>
+                              <div>Титул +{GEM_MASTER_BONUS_DIAMONDS}</div>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 text-[8.5px] opacity-90 leading-tight">
+                              +{GEM_SET_BONUS_DIAMONDS} 💎
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -784,6 +1055,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               </div>
             )}
 
+            {/* === MEDALS (42 achievements, ready-first sorting, single-icon Postcard button) === */}
             {tab === 'medals' && (
               <div className="space-y-2.5" data-testid="collection-medals-panel">
                 {onOpenPostcard && (
@@ -796,14 +1068,16 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                     }}
                     className="game-btn flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-300/50 bg-gradient-to-r from-amber-500/22 via-yellow-400/18 to-pink-500/22 px-3 py-2.5 text-xs font-black text-amber-100 hover:brightness-110"
                   >
-                    <Camera className="w-4 h-4 text-amber-300" />
-                    <span>📸 Открытка Хранительницы</span>
+                    <Camera className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Открытка Хранительницы</span>
                   </button>
                 )}
 
                 {visibleMedals.length === 0 ? (
                   <div className="rounded-2xl bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
-                    Продолжай приключения — скоро откроешь свою первую медаль!
+                    {medalFilter === 'ready'
+                      ? 'Все готовые награды уже собраны! Продолжай приключения!'
+                      : 'Продолжай приключения — скоро откроешь новую медаль!'}
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -815,13 +1089,19 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                           data-testid={`medal-card-${item.def.id}`}
                           className={`rounded-2xl border p-3 transition ${
                             readyToClaim
-                              ? 'border-amber-300 bg-gradient-to-r from-[#34265d] to-[#231d4c] shadow-lg'
+                              ? 'border-amber-300 bg-gradient-to-r from-[#3b2964] to-[#231d4c] shadow-lg'
                               : item.claimed
                               ? 'border-emerald-400/35 bg-emerald-950/25'
-                              : 'border-white/10 bg-indigo-950/65 opacity-85'
+                              : 'border-white/10 bg-indigo-950/65 opacity-90'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2.5">
+                          <div
+                            className={`flex gap-2.5 ${
+                              readyToClaim && onClaimAchievement
+                                ? 'flex-col sm:flex-row sm:items-start sm:justify-between'
+                                : 'items-start justify-between'
+                            }`}
+                          >
                             <div className="flex items-start gap-2.5 min-w-0">
                               <div
                                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-xl border ${
@@ -845,22 +1125,32 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                             {item.claimed ? (
                               <span className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-2 py-1 text-[10px] font-black text-emerald-300">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                Получена
+                                Получено
                               </span>
                             ) : readyToClaim && onClaimAchievement ? (
                               <button
                                 type="button"
                                 data-testid={`claim-medal-${item.def.id}`}
+                                disabled={claimingMedalIds.has(item.def.id)}
                                 onClick={() => {
+                                  if (claimingMedalIds.has(item.def.id)) return;
+                                  setClaimingMedalIds((prev) => new Set(prev).add(item.def.id));
                                   audioEngine.playSfx('victory');
                                   onClaimAchievement(item.def.id);
+                                  window.setTimeout(() => {
+                                    setClaimingMedalIds((prev) => {
+                                      const next = new Set(prev);
+                                      next.delete(item.def.id);
+                                      return next;
+                                    });
+                                  }, 650);
                                 }}
-                                className="game-btn shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-2.5 py-1.5 text-[10.5px] font-black text-slate-950 shadow"
+                                className="game-btn btn-shimmer w-full sm:w-auto shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-[10.5px] font-black text-slate-950 shadow disabled:opacity-60 whitespace-nowrap"
                               >
-                                +{item.def.rewardDiamonds} 💎
+                                Забрать +{item.def.rewardDiamonds} 💎
                               </button>
                             ) : (
-                              <span className="shrink-0 rounded-xl border border-amber-300/25 bg-black/25 px-2 py-1 text-[10px] font-black text-amber-200 tabular-nums">
+                              <span className="shrink-0 rounded-xl border border-amber-300/25 bg-black/25 px-2 py-1 text-[10px] font-black text-amber-200 tabular-nums whitespace-nowrap">
                                 +{item.def.rewardDiamonds} 💎
                               </span>
                             )}
@@ -987,6 +1277,146 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
         );
       })()}
 
+      {/* Owl Letter Reader Modal */}
+      {activeOwlLetter && (
+        <div
+          data-testid="owl-letter-reader-modal"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/84 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Письмо: ${activeOwlLetter.title}`}
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-sky-300/50 bg-gradient-to-b from-[#1f2c59] via-[#1b1a44] to-[#130f30] p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="rounded-xl bg-sky-400/15 border border-sky-300/35 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-200">
+                Совиная Почта · {activeOwlLetter.from}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveOwlLetter(null)}
+                aria-label="Закрыть письмо"
+                className="game-btn rounded-xl p-1.5 text-indigo-200 hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-center space-y-1.5">
+              <div className="text-4xl leading-none">{activeOwlLetter.emoji}</div>
+              <h3 className="font-display text-lg font-black text-white leading-snug pt-1">
+                {activeOwlLetter.title}
+              </h3>
+            </div>
+
+            <div className="rounded-2xl border border-sky-300/25 bg-[#120e2c]/75 p-4 text-[13px] font-semibold text-indigo-50 leading-relaxed space-y-2.5">
+              <p>{activeOwlLetter.body}</p>
+              <div className="rounded-xl border-l-2 border-amber-300 bg-amber-400/10 px-3 py-2 text-[11.5px] font-bold text-amber-100">
+                Совет: {activeOwlLetter.tip}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveOwlLetter(null)}
+              className="game-btn w-full rounded-2xl bg-sky-300 py-2.5 text-xs font-black text-slate-950 hover:bg-sky-200"
+            >
+              Обратно к письмам
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full 8-Chapter Prologue Reader Modal */}
+      {activePrologueChapter && (() => {
+        const curIdx = PROLOGUE_CHAPTERS.findIndex((c) => c.id === activePrologueChapter.id);
+        const prevP = curIdx > 0 ? PROLOGUE_CHAPTERS[curIdx - 1] : null;
+        const nextP =
+          curIdx >= 0 && curIdx < PROLOGUE_CHAPTERS.length - 1 ? PROLOGUE_CHAPTERS[curIdx + 1] : null;
+        const paragraphs = activePrologueChapter.litParagraphs ?? activePrologueChapter.paragraphs;
+
+        return (
+          <div
+            data-testid="chronicle-prologue-reader-modal"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/84 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Пролог, глава ${activePrologueChapter.chapter}: ${activePrologueChapter.title}`}
+          >
+            <div className="w-full max-w-sm rounded-3xl border border-amber-300/50 bg-gradient-to-b from-[#2a1f5c] via-[#1d1743] to-[#130f30] p-5 shadow-2xl space-y-3.5 max-h-[88dvh] flex flex-col">
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <span className="rounded-xl bg-amber-400/15 border border-amber-300/35 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  Пролог · Глава {activePrologueChapter.chapter} из {PROLOGUE_CHAPTERS.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePrologueChapter(null)}
+                  aria-label="Закрыть пролог"
+                  className="game-btn rounded-xl p-1.5 text-indigo-200 hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <h3 className="font-display text-lg font-black text-white leading-snug text-center shrink-0">
+                {activePrologueChapter.title}
+              </h3>
+
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar rounded-2xl border border-violet-300/25 bg-[#120e2c]/75 p-4 text-[13px] font-semibold text-indigo-50 leading-relaxed space-y-2.5">
+                {paragraphs.map((p, idx) => (
+                  <p key={idx}>{p}</p>
+                ))}
+                {activePrologueChapter.quote && (
+                  <blockquote className="rounded-xl border-l-2 border-amber-300 bg-amber-400/10 px-3 py-2 text-xs italic text-amber-100">
+                    {activePrologueChapter.quote}
+                    {activePrologueChapter.quoteSpeaker && (
+                      <footer className="mt-1 not-italic text-[10px] font-black uppercase text-amber-300">
+                        — {activePrologueChapter.quoteSpeaker}
+                      </footer>
+                    )}
+                  </blockquote>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={!prevP}
+                  aria-label="Предыдущая глава пролога"
+                  onClick={() => {
+                    if (!prevP) return;
+                    audioEngine.playSfx('pageFlip');
+                    setActivePrologueChapter(prevP);
+                  }}
+                  className="game-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-950 border border-white/10 text-indigo-200 disabled:opacity-35"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePrologueChapter(null)}
+                  className="game-btn flex-1 rounded-2xl bg-amber-400 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  К Хронике
+                </button>
+                <button
+                  type="button"
+                  disabled={!nextP}
+                  aria-label="Следующая глава пролога"
+                  onClick={() => {
+                    if (!nextP) return;
+                    audioEngine.playSfx('pageFlip');
+                    setActivePrologueChapter(nextP);
+                  }}
+                  className="game-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-950 border border-white/10 text-indigo-200 disabled:opacity-35"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Monster / Boss Dossier Modal */}
       {activeMonster && activeMonster.isBoss && (
         <BossDossierModal
@@ -1005,14 +1435,8 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
         >
           <div className="w-full max-w-xs rounded-3xl border border-indigo-400/45 bg-gradient-to-b from-[#231b4d] to-[#141030] p-5 text-center shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
-              <span
-                className={`rounded-xl px-2.5 py-0.5 text-[10px] font-black ${
-                  activeMonster.isBoss
-                    ? 'bg-pink-500/25 text-pink-200 border border-pink-400/40'
-                    : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35'
-                }`}
-              >
-                {activeMonster.isBoss ? '👑 БОСС' : 'Монстр'}
+              <span className="rounded-xl px-2.5 py-0.5 text-[10px] font-black bg-emerald-500/20 text-emerald-200 border border-emerald-400/35">
+                Монстр
               </span>
               <button
                 type="button"
@@ -1086,6 +1510,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
           </div>
         </div>
       )}
+
       {/* Ural Gem Fact Detail Modal */}
       {activeGem && (
         <div
@@ -1095,9 +1520,13 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
           aria-modal="true"
           aria-label={`Самоцвет: ${activeGem.name}`}
         >
-          <div className={`w-full max-w-xs rounded-3xl border ${GEM_RARITY_STYLES[activeGem.rarity].ring} bg-gradient-to-b from-[#2f1747] via-[#1c1033] to-[#110c24] p-5 text-center shadow-2xl space-y-3`}>
+          <div
+            className={`w-full max-w-xs rounded-3xl border ${GEM_RARITY_STYLES[activeGem.rarity].ring} bg-gradient-to-b from-[#2f1747] via-[#1c1033] to-[#110c24] p-5 text-center shadow-2xl space-y-3`}
+          >
             <div className="flex items-center justify-between">
-              <span className={`rounded-xl border px-2.5 py-0.5 text-[10px] font-black ${GEM_RARITY_STYLES[activeGem.rarity].badge}`}>
+              <span
+                className={`rounded-xl border px-2.5 py-0.5 text-[10px] font-black ${GEM_RARITY_STYLES[activeGem.rarity].badge}`}
+              >
                 {GEM_RARITY_LABELS[activeGem.rarity]}
               </span>
               <button

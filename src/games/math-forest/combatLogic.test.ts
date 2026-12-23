@@ -64,15 +64,15 @@ test('getPetShortLabel returns concrete animal nouns for all 35 pets (never bare
   }
 });
 
-test('getWeaponShortLabel returns crisp short weapon nouns for all 20 weapons', () => {
+test('getWeaponShortLabel returns crisp short weapon nouns for all 21 weapons', () => {
   const weapons = WARDROBE_CATALOG.filter((i) => i.category === 'weapon');
-  assert.equal(weapons.length, 20);
+  assert.equal(weapons.length, 21);
   for (const w of weapons) {
     const short = getWeaponShortLabel(w.name, w.id);
     assert.ok(short.length >= 3, `Too short weapon label for ${w.id}: "${short}"`);
   }
   assert.equal(Object.keys(PET_SHORT_BADGE).length, 8);
-  assert.equal(Object.keys(WEAPON_SHORT_BADGE).length, 4);
+  assert.equal(Object.keys(WEAPON_SHORT_BADGE).length, 5);
 });
 
 test('calculatePlayerAttack computes round numbers, armor pierce, frost bonus, and carryover', () => {
@@ -90,6 +90,20 @@ test('calculatePlayerAttack computes round numbers, armor pierce, frost bonus, a
   });
   assert.equal(norm.damage, 30);
   assert.equal(norm.carryoverDamage, 0);
+
+  // Bard guitar: 30 + 12 = 42
+  const bardHit = calculatePlayerAttack({
+    isCrit: false,
+    isSuper: false,
+    isBoss: false,
+    weaponEffect: 'bard',
+    petEffect: 'shield',
+    streak: 4,
+    statusGroup: 'prize',
+    enemyArmorPips: 0,
+    enemyCurrentHp: 50,
+  });
+  assert.equal(bardHit.damage, 42);
 
   // Crit + diamond sword + crit pet: 45 + 10 + 10 = 65; vs 30 HP => 35 overkill => 17 carryover
   const critSword = calculatePlayerAttack({

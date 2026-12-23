@@ -195,6 +195,8 @@ export function getBiomeForExpedition(
       return BIOMES[4]; // Пик Полярного Сияния
     case 'night_deer_boss':
       return BIOMES[5]; // Огненные Недра
+    case 'order_ops':
+      return BIOMES[3]; // Замок Кристаллов
     default: {
       const idx = Math.abs(Math.floor(randomSeed)) % BIOMES.length;
       return BIOMES[idx];

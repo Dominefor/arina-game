@@ -44,7 +44,7 @@ export type PetEffectKind =
   | 'diamonds'
   | 'crit';
 
-export type WeaponEffectKind = 'wand' | 'diamond_sword' | 'pickaxe' | 'lantern';
+export type WeaponEffectKind = 'wand' | 'diamond_sword' | 'pickaxe' | 'lantern' | 'bard';
 
 export interface CatalogItem {
   id: string;
@@ -61,12 +61,19 @@ export interface CatalogItem {
   weaponEffect?: WeaponEffectKind;
   variant?: string;
   seasonalExclusive?: boolean;
+  unlockHint?: string;
 }
 
 export type SeasonalThemeSetting = 'auto' | 'default' | 'new_year';
 
 export type MathOperation = '+' | '-' | '×' | '÷';
-export type QuestionFormat = 'classic' | 'missing' | 'find-operator' | 'true-false' | 'logic-life';
+export type QuestionFormat =
+  | 'classic'
+  | 'missing'
+  | 'find-operator'
+  | 'true-false'
+  | 'logic-life'
+  | 'order-ops';
 export type AnswerMode = 'crystals' | 'keypad' | 'mix';
 export type TempoMode = 'cozy' | 'crit-bonus' | 'extreme';
 
@@ -78,6 +85,7 @@ export interface ExpeditionConfig {
   addSubRange: 20 | 100 | 1000;
   formats: QuestionFormat[];
   answerMode: AnswerMode;
+  isManualAnswerMode?: boolean;
   tempo: TempoMode;
   waveCount: 3 | 4 | 5 | 6 | 8 | 12 | 15 | 20;
   contentPackId?: string;
@@ -208,6 +216,10 @@ export interface WordTowerState {
   unlockAllMechanics?: boolean;
   announcedMechanics?: WordTowerMechanic[];
   wordTowerIntroSeen?: boolean;
+  ambientDateKey?: string;
+  ambientCaughtToday?: number;
+  ambientCaughtTotal?: number;
+  cleanFloorsCount?: number;
 }
 
 export type ArtStickerKind =
@@ -324,8 +336,11 @@ export interface DailyUsageState {
   bonusMinutes: number;
   todayRuns: number;
   todayEarnedDiamonds: number;
+  todayEarnedWood?: number;
+  todayProblemsSolved?: number;
   mathRunsToday?: number;
   wordFloorsToday?: number;
+  focusRunsToday?: number;
 }
 
 export interface DailySynergyState {
@@ -335,6 +350,8 @@ export interface DailySynergyState {
   focusDone: boolean;
   bonusClaimed: boolean;
 }
+
+export type FtueStage = 'mine' | 'quests' | 'wardrobe' | 'complete';
 
 export interface PlayerState {
   version: number;
@@ -353,7 +370,7 @@ export interface PlayerState {
   lastBattleOutfitHash: string;
   outfitChangedSinceLastBattle: boolean;
   factStats: Record<string, FactStat>;
-  opStats: Record<MathOperation | 'attention', OpStat>;
+  opStats: Record<MathOperation | 'attention', OpStat> & {'order-ops'?: OpStat};
   contentPacks: ContentPack[];
   quests: {
     dailyDateKey: string;
@@ -377,6 +394,12 @@ export interface PlayerState {
   artStudioIntroSeen?: boolean;
   hubTourDone?: boolean;
   welcomeGiftClaimed?: boolean;
+  ftueStage?: FtueStage;
+  starterQuestClaimed?: boolean;
+  starterWardrobeGiftClaimed?: boolean;
+  uniquePlayDates?: string[];
+  unlockAllLocations?: boolean;
+  artStudioUnlockedNotified?: boolean;
   announcedUnlocks?: string[];
   unlockAllModes?: boolean;
   recentBossIds?: string[];
@@ -392,10 +415,13 @@ export interface PlayerState {
   dailySynergy?: DailySynergyState;
   realLifeQuests?: {
     guitarCount?: number;
+    /** @deprecated Сохраняется только для обратной совместимости старых сохранений */
     artSparks?: number;
+    /** @deprecated Сохраняется только для обратной совместимости старых сохранений */
     walkSportCount?: number;
   };
   bossesDefeatedCount?: number;
+  bossEnragedWinCount?: number;
   seasonalTheme?: SeasonalThemeSetting;
   newYearGiftClaimed?: boolean;
   srsFacts?: Record<string, SrsFactEntry>;
@@ -411,6 +437,13 @@ export interface PlayerState {
   parentPassword?: string;
   parentPasswordHint?: string;
   parentPasswordNumeric?: boolean;
+  birthdayDate?: string; // local MM-DD format
+  lastBirthdayClaimedYear?: number;
+  bossPowersEnabled?: boolean;
+  seenBossPowers?: string[];
+  parentLockEnabled?: boolean;
+  parentLockReason?: string;
+  parentLockUntil?: number | null;
   stats: {
     totalProblemsSolved: number;
     bestStreak: number;

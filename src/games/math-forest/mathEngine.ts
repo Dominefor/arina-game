@@ -25,6 +25,11 @@ export interface MathProblem {
   hintExplanation: string;
   visualGrid?: {rows: number; cols: number};
   divisionVisual?: {dividend: number; divisor: number; quotient: number};
+  orderOpsSteps?: {
+    ruleNote: string;
+    step1: string;
+    step2: string;
+  };
   isRevanche?: boolean;
 }
 
@@ -183,6 +188,260 @@ export interface SmartMixContext {
   preferAttentionChance?: number;
   srsFacts?: Record<string, SrsFactEntry>;
   todayKey?: string;
+  nightsSurvived?: number;
+  allowOrderOpsMix?: boolean;
+}
+
+function buildOrderOpsChoices(
+  correct: number,
+  mandatoryTrap: number | undefined,
+  extraTraps: number[],
+  rng: () => number
+): string[] {
+  const chosen = new Set<number>([correct]);
+  if (
+    mandatoryTrap !== undefined &&
+    Number.isInteger(mandatoryTrap) &&
+    mandatoryTrap > 0 &&
+    mandatoryTrap !== correct
+  ) {
+    chosen.add(mandatoryTrap);
+  }
+
+  for (const val of extraTraps) {
+    if (chosen.size >= 4) break;
+    if (Number.isInteger(val) && val > 0 && val !== correct) {
+      chosen.add(val);
+    }
+  }
+
+  const offsets = [2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 10, -10, 1, -1, 8, -8, 12];
+  for (const off of offsets) {
+    if (chosen.size >= 4) break;
+    const candidate = correct + off;
+    if (candidate > 0 && candidate !== correct) {
+      chosen.add(candidate);
+    }
+  }
+
+  let fallback = 1;
+  while (chosen.size < 4) {
+    if (!chosen.has(fallback) && fallback > 0) {
+      chosen.add(fallback);
+    }
+    fallback++;
+  }
+
+  const arr = Array.from(chosen).map(String);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function generateOrderOpsProblem(
+  nightsSurvived = 1,
+  rng: () => number = Math.random
+): MathProblem {
+  const templateCount = nightsSurvived >= 20 ? 6 : 5;
+  const tpl = Math.floor(rng() * templateCount);
+
+  // 1. a + b × c (b, c in [2..9], a in [5..45])
+  if (tpl === 0) {
+    const b = 2 + Math.floor(rng() * 8);
+    const c = 2 + Math.floor(rng() * 8);
+    const a = 5 + Math.floor(rng() * 41);
+    const prod = b * c;
+    const answer = a + prod;
+    const naiveTrap = (a + b) * c;
+    return {
+      id: makeProblemId(rng),
+      prompt: `${a} + ${b} × ${c} = ?`,
+      format: 'order-ops',
+      operation: '×',
+      isAttention: false,
+      factKey: 'order:add_mul',
+      correctAnswer: String(answer),
+      choices: buildOrderOpsChoices(
+        answer,
+        naiveTrap,
+        [answer + 2, answer - 2, prod + b, a + b + c],
+        rng
+      ),
+      inputKind: 'number',
+      hintTitle: 'Порядок действий',
+      hintExplanation: `Сначала умножаем: ${b} × ${c} = ${prod}, затем складываем: ${a} + ${prod} = ${answer}.`,
+      orderOpsSteps: {
+        ruleNote: 'Сначала выполняем умножение (×) или деление (÷), а потом сложение (+) и вычитание (−)!',
+        step1: `1) ${b} × ${c} = ${prod}`,
+        step2: `2) ${a} + ${prod} = ${answer}`,
+      },
+    };
+  }
+
+  // 2. a − b × c (guaranteed a > b × c, result in [2..60])
+  if (tpl === 1) {
+    const b = 2 + Math.floor(rng() * 8);
+    const c = 2 + Math.floor(rng() * 8);
+    const prod = b * c;
+    const answer = 2 + Math.floor(rng() * 59); // 2..60
+    const a = prod + answer;
+    const naiveTrap = a > b ? (a - b) * c : undefined;
+    return {
+      id: makeProblemId(rng),
+      prompt: `${a} − ${b} × ${c} = ?`,
+      format: 'order-ops',
+      operation: '×',
+      isAttention: false,
+      factKey: 'order:sub_mul',
+      correctAnswer: String(answer),
+      choices: buildOrderOpsChoices(
+        answer,
+        naiveTrap,
+        [answer + 4, answer - 4, answer + 10, Math.max(2, a - b - c)],
+        rng
+      ),
+      inputKind: 'number',
+      hintTitle: 'Порядок действий',
+      hintExplanation: `Сначала умножаем: ${b} × ${c} = ${prod}, затем вычитаем: ${a} − ${prod} = ${answer}.`,
+      orderOpsSteps: {
+        ruleNote: 'Сначала выполняем умножение (×) или деление (÷), а потом сложение (+) и вычитание (−)!',
+        step1: `1) ${b} × ${c} = ${prod}`,
+        step2: `2) ${a} − ${prod} = ${answer}`,
+      },
+    };
+  }
+
+  // 3. a + b ÷ c (exact division: b = c × q, c, q in [2..9], a in [5..45])
+  if (tpl === 2) {
+    const c = 2 + Math.floor(rng() * 8);
+    const q = 2 + Math.floor(rng() * 8);
+    const b = c * q;
+    const a = 5 + Math.floor(rng() * 41);
+    const answer = a + q;
+    const leftSum = a + b;
+    const naiveExact = leftSum % c === 0 ? Math.floor(leftSum / c) : undefined;
+    return {
+      id: makeProblemId(rng),
+      prompt: `${a} + ${b} ÷ ${c} = ?`,
+      format: 'order-ops',
+      operation: '÷',
+      isAttention: false,
+      factKey: 'order:add_div',
+      correctAnswer: String(answer),
+      choices: buildOrderOpsChoices(
+        answer,
+        naiveExact,
+        [answer + c, Math.max(2, answer - 2), a + c, answer + 10],
+        rng
+      ),
+      inputKind: 'number',
+      hintTitle: 'Порядок действий',
+      hintExplanation: `Сначала делим: ${b} ÷ ${c} = ${q}, затем складываем: ${a} + ${q} = ${answer}.`,
+      orderOpsSteps: {
+        ruleNote: 'Сначала выполняем умножение (×) или деление (÷), а потом сложение (+) и вычитание (−)!',
+        step1: `1) ${b} ÷ ${c} = ${q}`,
+        step2: `2) ${a} + ${q} = ${answer}`,
+      },
+    };
+  }
+
+  // 4. (a + b) × c (a + b in [4..12], c in [2..9])
+  if (tpl === 3) {
+    const sum = 4 + Math.floor(rng() * 9); // 4..12
+    const a = 1 + Math.floor(rng() * (sum - 2));
+    const b = sum - a;
+    const c = 2 + Math.floor(rng() * 8);
+    const answer = sum * c;
+    const noParenTrap = a + b * c;
+    return {
+      id: makeProblemId(rng),
+      prompt: `(${a} + ${b}) × ${c} = ?`,
+      format: 'order-ops',
+      operation: '×',
+      isAttention: false,
+      factKey: 'order:paren_add_mul',
+      correctAnswer: String(answer),
+      choices: buildOrderOpsChoices(
+        answer,
+        noParenTrap,
+        [answer + c, Math.max(2, answer - c), a * c + b, answer + 2],
+        rng
+      ),
+      inputKind: 'number',
+      hintTitle: 'Скобки — главные!',
+      hintExplanation: `Сначала считаем в скобках: ${a} + ${b} = ${sum}, затем умножаем: ${sum} × ${c} = ${answer}.`,
+      orderOpsSteps: {
+        ruleNote: 'Сначала выполняем действие в (скобках), а потом умножение (×) или деление (÷)!',
+        step1: `1) ${a} + ${b} = ${sum}`,
+        step2: `2) ${sum} × ${c} = ${answer}`,
+      },
+    };
+  }
+
+  // 5. (a − b) × c (a − b in [2..10], c in [2..9])
+  if (tpl === 4) {
+    const diff = 2 + Math.floor(rng() * 9); // 2..10
+    const b = 2 + Math.floor(rng() * 13);
+    const a = b + diff;
+    const c = 2 + Math.floor(rng() * 8);
+    const answer = diff * c;
+    const extraTrap = a * c - b;
+    return {
+      id: makeProblemId(rng),
+      prompt: `(${a} − ${b}) × ${c} = ?`,
+      format: 'order-ops',
+      operation: '×',
+      isAttention: false,
+      factKey: 'order:paren_sub_mul',
+      correctAnswer: String(answer),
+      choices: buildOrderOpsChoices(
+        answer,
+        undefined,
+        [answer + c, Math.max(2, answer - c), extraTrap, answer + 4],
+        rng
+      ),
+      inputKind: 'number',
+      hintTitle: 'Скобки — главные!',
+      hintExplanation: `Сначала считаем в скобках: ${a} − ${b} = ${diff}, затем умножаем: ${diff} × ${c} = ${answer}.`,
+      orderOpsSteps: {
+        ruleNote: 'Сначала выполняем действие в (скобках), а потом умножение (×) или деление (÷)!',
+        step1: `1) ${a} − ${b} = ${diff}`,
+        step2: `2) ${diff} × ${c} = ${answer}`,
+      },
+    };
+  }
+
+  // 6. Night 20+: (a + b) ÷ c (exact division: a + b = c × q, c, q in [2..9])
+  const c = 2 + Math.floor(rng() * 8);
+  const q = 2 + Math.floor(rng() * 8);
+  const sum = c * q;
+  const a = 1 + Math.floor(rng() * (sum - 2));
+  const b = sum - a;
+  return {
+    id: makeProblemId(rng),
+    prompt: `(${a} + ${b}) ÷ ${c} = ?`,
+    format: 'order-ops',
+    operation: '÷',
+    isAttention: false,
+    factKey: 'order:paren_add_div',
+    correctAnswer: String(q),
+    choices: buildOrderOpsChoices(
+      q,
+      undefined,
+      [q + 2, Math.max(2, q - 1), c, q + 4],
+      rng
+    ),
+    inputKind: 'number',
+    hintTitle: 'Скобки — главные!',
+    hintExplanation: `Сначала считаем в скобках: ${a} + ${b} = ${sum}, затем делим: ${sum} ÷ ${c} = ${q}.`,
+    orderOpsSteps: {
+      ruleNote: 'Сначала выполняем действие в (скобках), а потом умножение (×) или деление (÷)!',
+      step1: `1) ${a} + ${b} = ${sum}`,
+      step2: `2) ${sum} ÷ ${c} = ${q}`,
+    },
+  };
 }
 
 function getWeakFactors(
@@ -415,6 +674,27 @@ export function generateProblem(
     } else if (mixContext.unlockedFormats.includes('missing')) {
       format = 'missing';
     }
+  }
+
+  // Explicit or mixed order-ops format handling
+  const onlyOrderOps = baseFormats.length === 1 && baseFormats[0] === 'order-ops';
+  if (onlyOrderOps) {
+    return generateOrderOpsProblem(mixContext?.nightsSurvived ?? 1, rng);
+  }
+
+  // Once Порядок действий (Hall 7) is unlocked, smoothly mix into general runs (~15%, capped in BattleArena)
+  if (
+    enableSmartMix &&
+    mixContext?.allowOrderOpsMix &&
+    mixContext.unlockedFormats.includes('order-ops') &&
+    config.presetId !== 'logic_stories' &&
+    rng() < 0.15
+  ) {
+    return generateOrderOpsProblem(mixContext.nightsSurvived ?? 1, rng);
+  }
+
+  if (format === 'order-ops') {
+    return generateOrderOpsProblem(mixContext?.nightsSurvived ?? 1, rng);
   }
 
   if (format === 'logic-life') {
@@ -687,4 +967,80 @@ export function scheduleRevanche(
   const insertAt = Math.min(copy.length, 2);
   copy.splice(insertAt, 0, revancheProblem);
   return copy;
+}
+
+/**
+ * Smooth automatic progression from 4 crystals to manual keypad in story expeditions:
+ * - Nights 1-3 (<3 wins): 0% keypad
+ * - Nights 4-6 (3-5 wins): 20% keypad
+ * - Nights 7-14 (6-14 wins): 35% keypad
+ * - Night 15+ (15+ wins): 50% keypad
+ */
+export function getStoryKeypadTargetRatio(nightsSurvived: number, totalWins: number): number {
+  const nights = Math.max(1, nightsSurvived || 1);
+  const wins = Math.max(0, totalWins || 0);
+  if (nights <= 3 && wins < 3) return 0;
+  if (nights <= 6 && wins < 6) return 0.2;
+  if (nights <= 14 && wins < 15) return 0.35;
+  return 0.5;
+}
+
+function hashString01(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+export function shouldUseKeypadForProblem(
+  problem: Pick<MathProblem, 'id' | 'prompt' | 'inputKind' | 'isWordProblem' | 'operation' | 'format'> | undefined,
+  config: Pick<ExpeditionConfig, 'answerMode' | 'isManualAnswerMode' | 'presetId'>,
+  nightsSurvived: number,
+  totalWins: number,
+  isBossStage: boolean
+): boolean {
+  if (!problem || problem.inputKind !== 'number' || problem.isWordProblem) {
+    return false;
+  }
+
+  // Respect explicit player choice in "Настроить" 100%
+  if (config.isManualAnswerMode) {
+    if (config.answerMode === 'keypad') return true;
+    if (config.answerMode === 'crystals') return false;
+    return isBossStage;
+  }
+
+  const ratio = getStoryKeypadTargetRatio(nightsSurvived, totalWins);
+  if (ratio <= 0) return false;
+  if (config.answerMode === 'keypad') return true;
+
+  const isPriorityOp =
+    problem.operation === '×' ||
+    problem.operation === '÷' ||
+    problem.format === 'order-ops';
+
+  let effectiveThreshold = ratio;
+  if (ratio === 0.2) {
+    effectiveThreshold = isPriorityOp ? 0.24 : 0.1;
+  } else if (ratio === 0.35) {
+    effectiveThreshold = isPriorityOp ? 0.42 : 0.22;
+  } else {
+    // Night 15+ (50%+): prioritize × / ÷ / order-ops and guarantee >= 50% on boss
+    effectiveThreshold = isBossStage
+      ? isPriorityOp
+        ? 0.62
+        : 0.52
+      : isPriorityOp
+      ? 0.55
+      : 0.4;
+  }
+
+  if (isBossStage && ratio >= 0.35 && config.presetId === 'night_deer_boss') {
+    effectiveThreshold = Math.max(effectiveThreshold, 0.55);
+  }
+
+  const roll = hashString01(`${problem.id}|${problem.prompt}`);
+  return roll < effectiveThreshold;
 }

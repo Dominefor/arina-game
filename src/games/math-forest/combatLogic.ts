@@ -39,6 +39,7 @@ export const WEAPON_SHORT_BADGE: Record<WeaponEffectKind, string> = {
   diamond_sword: '+10 ⚔️ · +1с',
   pickaxe: '+20 броня/босс',
   lantern: '+1 🛡️ босс',
+  bard: '+12 ⚔️ · +1 💎 / 4',
 };
 
 const PET_SHORT_NAME_BY_ID: Record<string, string> = {
@@ -100,6 +101,7 @@ const WEAPON_SHORT_NAME_BY_ID: Record<string, string> = {
   weapon_ruby_sword: 'Клинок',
   weapon_diamond_sword: 'Меч',
   weapon_dawn_blade: 'Меч Зари',
+  weapon_bard_guitar: 'Гитара',
 };
 
 const LEADING_ADJECTIVES = new Set([
@@ -252,7 +254,9 @@ export function calculatePlayerAttack(input: AttackCalcInput): AttackCalcResult 
   } else {
     const baseDmg = isCrit ? 45 : 30;
     const weaponDmg =
-      (weaponEffect === 'diamond_sword' ? 10 : 0) + (pickaxeApplies ? 20 : 0);
+      (weaponEffect === 'diamond_sword' ? 10 : 0) +
+      (weaponEffect === 'bard' ? 12 : 0) +
+      (pickaxeApplies ? 20 : 0);
     const petDmg =
       (petEffect === 'dragon' ? 10 : 0) +
       (petEffect === 'damage' ? 5 : 0) +

@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildNumberDistractors,
+  generateOrderOpsProblem,
   generateProblem,
   generateUniqueProblem,
+  getStoryKeypadTargetRatio,
   normalizePromptKey,
   parseCustomPackLines,
   pickSmartTables,
   scheduleRevanche,
+  shouldUseKeypadForProblem,
 } from './mathEngine';
+import {parseFactKey} from './srsLogic';
 import {getBiomeForExpedition, pickMonstersForRun} from './content/biomesAndMonsters';
 import {LOGIC_PROBLEMS_BANK} from './content/logicProblems';
 import type {ExpeditionConfig} from '../../types/game';
@@ -166,7 +170,7 @@ test('progressive mode unlock ladder unlocks trails by wins/nights and respects 
   assert.ok(s10.unlockedFormats.includes('logic-life'));
 
   const bypassed = getUnlockState({nightsSurvived: 1, stats: {expeditionsWon: 0} as any, unlockAllModes: true});
-  assert.equal(bypassed.unlockedPresets.length, 6);
+  assert.equal(bypassed.unlockedPresets.length, 7);
   assert.equal(bypassed.maxTable, 9);
 
   const freshUnlocks = getNewlyUnlockedItems({
@@ -338,4 +342,115 @@ test('generateUniqueProblem avoids repeating recent prompts back-to-back', () =>
     `Expected unique prompt different from "${first.prompt}"`
   );
 });
+
+test('generateOrderOpsProblem covers all templates safely, unlocks tpl 6 at Night 20+, and stays out of SRS grid', () => {
+  const seenKeysBefore20 = new Set<string>();
+  for (let tpl = 0; tpl < 5; tpl++) {
+    let calls = 0;
+    const rng = () => {
+      calls++;
+      if (calls === 1) return (tpl + 0.1) / 5;
+      return 0.4;
+    };
+    const p = generateOrderOpsProblem(10, rng);
+    assert.equal(p.format, 'order-ops');
+    assert.ok(p.factKey?.startsWith('order:'));
+    assert.equal(parseFactKey(p.factKey!), null);
+    assert.ok(p.orderOpsSteps?.ruleNote && p.orderOpsSteps?.step1 && p.orderOpsSteps?.step2);
+    const ans = Number(p.correctAnswer);
+    assert.ok(Number.isInteger(ans) && ans > 0, `Invalid answer ${p.correctAnswer} for ${p.prompt}`);
+    assert.equal(p.choices.length, 4);
+    assert.equal(new Set(p.choices).size, 4);
+    assert.ok(p.choices.includes(p.correctAnswer));
+    for (const c of p.choices) {
+      assert.ok(Number.isInteger(Number(c)) && Number(c) > 0, `Choice ${c} must be positive integer`);
+    }
+    seenKeysBefore20.add(p.factKey!);
+  }
+  assert.equal(seenKeysBefore20.size, 5);
+  assert.equal(seenKeysBefore20.has('order:paren_add_div'), false);
+
+  // Verify mandatory naive left-to-right distractor (a + b) × c on a + b × c
+  let c0 = 0;
+  const tpl0 = generateOrderOpsProblem(5, () => {
+    c0++;
+    if (c0 === 1) return 0.01; // tpl 0
+    return 0.25;
+  });
+  const m = tpl0.prompt.match(/^(\d+) \+ (\d+) × (\d+) = \?$/);
+  assert.ok(m, `Expected a + b × c prompt, got ${tpl0.prompt}`);
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const naive = String((a + b) * c);
+  assert.ok(tpl0.choices.includes(naive), `Expected naive trap ${naive} in ${tpl0.choices.join(', ')}`);
+
+  // Night 20+ unlocks 6th template (a + b) ÷ c with exact integer quotient
+  let c6 = 0;
+  const tpl6 = generateOrderOpsProblem(20, () => {
+    c6++;
+    if (c6 === 1) return 0.99; // tpl 5
+    return 0.5;
+  });
+  assert.equal(tpl6.factKey, 'order:paren_add_div');
+  assert.ok(Number.isInteger(Number(tpl6.correctAnswer)) && Number(tpl6.correctAnswer) >= 2);
+});
+
+test('story keypad auto-transition ratios and manual override work as specified', () => {
+  assert.equal(getStoryKeypadTargetRatio(1, 0), 0);
+  assert.equal(getStoryKeypadTargetRatio(3, 2), 0);
+  assert.equal(getStoryKeypadTargetRatio(4, 2), 0.2);
+  assert.equal(getStoryKeypadTargetRatio(1, 3), 0.2);
+  assert.equal(getStoryKeypadTargetRatio(7, 5), 0.35);
+  assert.equal(getStoryKeypadTargetRatio(15, 10), 0.5);
+  assert.equal(getStoryKeypadTargetRatio(8, 15), 0.5);
+
+  const sampleProblem = {
+    id: 'p_123',
+    prompt: '7 × 8 = ?',
+    inputKind: 'number' as const,
+    operation: '×' as const,
+    format: 'classic' as const,
+  };
+
+  // Manual override is respected 100%
+  assert.equal(
+    shouldUseKeypadForProblem(sampleProblem, {answerMode: 'crystals', isManualAnswerMode: true}, 25, 30, true),
+    false
+  );
+  assert.equal(
+    shouldUseKeypadForProblem(sampleProblem, {answerMode: 'keypad', isManualAnswerMode: true}, 1, 0, false),
+    true
+  );
+
+  // Story Nights 1-3 never use keypad
+  for (let i = 0; i < 40; i++) {
+    assert.equal(
+      shouldUseKeypadForProblem(
+        {...sampleProblem, id: `n1_${i}`, prompt: `3 × ${2 + (i % 8)} = ?`},
+        {answerMode: 'crystals', isManualAnswerMode: false},
+        2,
+        1,
+        true
+      ),
+      false
+    );
+  }
+
+  // Story Night 15+ boss uses keypad >= 50% of the time on priority ops
+  let keypadHits = 0;
+  for (let i = 0; i < 100; i++) {
+    if (
+      shouldUseKeypadForProblem(
+        {...sampleProblem, id: `n20_${i}`, prompt: `${2 + (i % 8)} × ${2 + ((i * 3) % 8)} = ?`},
+        {answerMode: 'crystals', isManualAnswerMode: false},
+        20,
+        20,
+        true
+      )
+    ) {
+      keypadHits++;
+    }
+  }
+  assert.ok(keypadHits >= 45 && keypadHits <= 80, `Expected ~62% keypad hits on boss at Night 20, got ${keypadHits}`);
+});
+
 

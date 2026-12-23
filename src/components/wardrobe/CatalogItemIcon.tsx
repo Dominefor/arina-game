@@ -282,6 +282,20 @@ export const CatalogItemIcon: React.FC<{item: CatalogItem; className?: string}> 
               <line x1="24" y1="14" x2="24" y2="50" stroke="#fff" strokeWidth="1.5" />
               <line x1="16" y1="32" x2="46" y2="32" stroke={c2} strokeWidth="2.5" />
             </>
+          ) : v === 'bard_guitar' ? (
+            <g transform="rotate(28 32 32)">
+              <rect x="29.5" y="10" width="5" height="22" rx="1.8" fill="#451a03" />
+              <rect x="27.5" y="7" width="9" height="6" rx="2" fill={c2} stroke="#1e1b4b" strokeWidth="1.5" />
+              <ellipse cx="32" cy="34" rx="9" ry="7.5" fill={c1} stroke="#451a03" strokeWidth="2" />
+              <ellipse cx="32" cy="44" rx="11.5" ry="9" fill={c1} stroke="#451a03" strokeWidth="2" />
+              <circle cx="32" cy="39" r="3.8" fill="#312e81" stroke="#fde047" strokeWidth="1.2" />
+              <polygon
+                points="32,36 32.9,38.1 35.1,38.3 33.4,39.8 33.9,41.9 32,40.7 30.1,41.9 30.6,39.8 28.9,38.3 31.1,38.1"
+                fill="#fef08a"
+              />
+              <line x1="30.5" y1="11" x2="30.5" y2="48" stroke="#fff7ed" strokeWidth="1" opacity="0.9" />
+              <line x1="33.5" y1="11" x2="33.5" y2="48" stroke="#fff7ed" strokeWidth="1" opacity="0.9" />
+            </g>
           ) : (
             <g transform="rotate(25 32 32)">
               <rect x="29" y="24" width="6" height="28" rx="2" fill={c1} />

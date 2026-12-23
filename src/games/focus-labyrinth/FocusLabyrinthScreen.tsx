@@ -11,10 +11,12 @@ import {
   Zap,
 } from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
+import {useWakeLock} from '../../hooks/useWakeLock';
 import {ArinaAvatar, PetSprite} from '../../components/avatar/ArinaAvatar';
+import {getPortalChargesStatus} from '../../data/dailyLimits';
 import {getLocalDateKey} from '../../quests/questGenerator';
 import {recordWeeklyActivity} from '../math-forest/srsLogic';
-import type {FocusRuleKind, FocusTubeId, PlayerState} from '../../types/game';
+import type {FocusRuleKind, FocusTubeId, PlayerState, ScreenId} from '../../types/game';
 import {FocusOnboarding} from './FocusOnboarding';
 import {
   FOCUS_RULE_META,
@@ -56,6 +58,7 @@ interface FocusLabyrinthScreenProps {
   }) => void;
   onBackToHub: () => void;
   onActiveModeChange: (active: boolean) => void;
+  onNavigateWorld?: (screen: ScreenId) => void;
 }
 
 const GATE_TIMER_SECONDS = 10;
@@ -102,6 +105,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
   onCompleteRunReward,
   onBackToHub,
   onActiveModeChange,
+  onNavigateWorld,
 }) => {
   const todayKey = getLocalDateKey();
   const flState = useMemo(
@@ -166,6 +170,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
     }
   }, []);
 
+  useWakeLock(mode === 'playing');
   useEffect(() => {
     onActiveModeChange(mode === 'playing');
     return () => onActiveModeChange(false);
@@ -807,7 +812,7 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
               type="button"
               data-testid="focus-start-btn"
               onClick={() => startRun(selectedStage)}
-              className="game-btn rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-300 to-orange-300 px-6 py-3.5 text-sm font-black text-slate-950 shadow-[0_6px_22px_rgba(251,191,36,0.5)] hover:brightness-105"
+              className="game-btn btn-shimmer rounded-2xl bg-gradient-to-r from-amber-300 via-yellow-300 to-orange-300 px-6 py-3.5 text-sm font-black text-slate-950 shadow-[0_6px_22px_rgba(251,191,36,0.5)] hover:brightness-105"
             >
               Погнали!
             </button>
@@ -1080,6 +1085,28 @@ export const FocusLabyrinthScreen: React.FC<FocusLabyrinthScreenProps> = ({
               Этап {selectedStage + 1} →
             </button>
           </div>
+          {onNavigateWorld && (() => {
+            const charges = getPortalChargesStatus(state, todayKey);
+            const nextWorld = charges.math.hasFullCharge
+              ? {screen: 'expedition-setup' as ScreenId, label: 'Кристальных Шахтах', icon: '⚔️'}
+              : charges.word.hasFullCharge
+              ? {screen: 'word-tower' as ScreenId, label: 'Башне Слов', icon: '🗼'}
+              : null;
+            if (!nextWorld) return null;
+            return (
+              <button
+                type="button"
+                data-testid="fl-triad-bridge-btn"
+                onClick={() => {
+                  audioEngine.playSfx('portal');
+                  onNavigateWorld(nextWorld.screen);
+                }}
+                className="game-btn w-full rounded-2xl border border-amber-300/45 bg-amber-400/18 px-3 py-2.5 text-[11px] font-black text-amber-100 hover:bg-amber-400/28 transition"
+              >
+                {nextWorld.icon} Сегодня ещё 100% награда в {nextWorld.label} →
+              </button>
+            );
+          })()}
         </div>
       </div>
     );

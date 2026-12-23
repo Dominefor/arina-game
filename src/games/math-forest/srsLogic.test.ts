@@ -145,13 +145,13 @@ describe('weekly log and summary', () => {
 });
 
 describe('Word Tower and Focus Park anti-repeat upgrades', () => {
-  it('keeps sliding recentWordIds capped at 25 and avoids wind-gust avoidIds', () => {
+  it('keeps sliding recentWordIds capped at RECENT_WORD_IDS_LIMIT and avoids wind-gust avoidIds', () => {
     let ids: string[] = [];
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 110; i++) {
       ids = pushRecentWordIds(ids, `ml_${i}`);
     }
     assert.equal(ids.length, RECENT_WORD_IDS_LIMIT);
-    assert.equal(ids[0], 'ml_39');
+    assert.equal(ids[0], 'ml_109');
 
     const wt = createInitialWordTowerState();
     const blocked = WORD_BANK_BY_MECHANIC['missing-letter'].slice(0, 10).map((t) => t.id);

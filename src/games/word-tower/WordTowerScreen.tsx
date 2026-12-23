@@ -1,7 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, Gem, HelpCircle, Home, Lock, Sparkles, Wind} from 'lucide-react';
 import {BG_WORD_TOWER} from '../../assets/backgrounds';
-import {audioEngine} from '../../audio/AudioEngine';
+import {audioEngine, type SfxName} from '../../audio/AudioEngine';
+import {useWakeLock} from '../../hooks/useWakeLock';
 import {
   DAILY_SYNERGY_REWARD,
   applyPortalMultiplier,
@@ -12,10 +13,12 @@ import {
 import {URAL_GEMS, rollGemDrop} from '../../data/uralGems';
 import {getLocalDateKey} from '../../quests/questGenerator';
 import {recordWeeklyActivity} from '../math-forest/srsLogic';
-import type {PlayerState, WordTowerMechanic} from '../../types/game';
+import type {PlayerState, ScreenId, WordTowerMechanic} from '../../types/game';
 import type {WordTowerTask} from './content/wordBank';
 import {TOWER_DECOR_CATALOG, type TowerDecorItem} from './content/decorCatalog';
+import {FullTowerModal} from './components/FullTowerModal';
 import {TaskPlayfield} from './components/TaskPlayfield';
+import {TowerAmbientEvents, type AmbientCreatureKind} from './components/TowerAmbientEvents';
 import {TowerRoomsModal} from './components/TowerRoomsModal';
 import {type TowerBuildStage, TowerVisual} from './components/TowerVisual';
 import {WordTowerOnboarding} from './components/WordTowerOnboarding';
@@ -34,6 +37,7 @@ import {
   isWindGustFloor,
   normalizeWordTowerState,
   pushRecentWordIds,
+  recordAmbientEventCatch,
   toggleDecorItem,
 } from './wordTowerEngine';
 
@@ -55,6 +59,7 @@ interface WordTowerScreenProps {
   onActiveModeChange?: (isPlaying: boolean) => void;
   onTriadCompleted?: (extraLabel: string) => void;
   onOpenArtStudio?: () => void;
+  onNavigateWorld?: (screen: ScreenId) => void;
 }
 
 function getHangingRiddleLabel(task?: WordTowerTask): string | null {
@@ -92,11 +97,14 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
   onActiveModeChange,
   onTriadCompleted,
   onOpenArtStudio,
+  onNavigateWorld,
 }) => {
   const wt = normalizeWordTowerState(state.wordTower);
   const unlockedMechanics = getUnlockedMechanics(wt);
   const nextDecor = getNextDecorTarget(wt.highestFloor, wt.decorUnlocked);
   const currentFloorWind = isWindGustFloor(wt.floor);
+  const lobbyBricks = getFloorTargetBricks(wt.floor);
+  const lobbyReward = getFloorCompletionReward(wt.floor);
 
   const [mode, setMode] = useState<'lobby' | 'playing'>('lobby');
   const [showOnboarding, setShowOnboarding] = useState<boolean>(
@@ -104,6 +112,7 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
   );
   const [selectedFocus, setSelectedFocus] = useState<WordTowerMechanic | 'mix'>('mix');
   const [roomsOpen, setRoomsOpen] = useState(false);
+  const [fullTowerOpen, setFullTowerOpen] = useState(false);
 
   // Active floor state
   const [tasks, setTasks] = useState<WordTowerTask[]>([]);
@@ -136,6 +145,10 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
 
   const timersRef = useRef<number[]>([]);
   const bonusToastTimerRef = useRef<number | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
+  const [idleNudgeMsg, setIdleNudgeMsg] = useState<string | null>(null);
+
+  useWakeLock(mode === 'playing');
 
   const clearBuildTimers = () => {
     for (const tid of timersRef.current) {
@@ -144,10 +157,48 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
     timersRef.current = [];
   };
 
-  // Notify App.tsx when entering/exiting active construction mode (hides bottom nav!)
+  // Notify App.tsx when entering/exiting active construction or full-tower modal (hides bottom nav!)
   useEffect(() => {
-    onActiveModeChange?.(mode === 'playing' || showOnboarding);
-  }, [mode, showOnboarding, onActiveModeChange]);
+    onActiveModeChange?.(mode === 'playing' || showOnboarding || fullTowerOpen);
+  }, [mode, showOnboarding, fullTowerOpen, onActiveModeChange]);
+
+  // 18-second gentle Idle Nudge during active word building
+  useEffect(() => {
+    const clearIdle = () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+    clearIdle();
+    setIdleNudgeMsg(null);
+    if (mode !== 'playing' || buildStage !== 'idle' || summary || showOnboarding || fullTowerOpen || roomsOpen) {
+      return undefined;
+    }
+    const nudges = [
+      'Не спеши, я в тебя верю! 🦉',
+      'Попробуй произнести слово вслух ✨',
+      'Если трудно — всё равно попробуй! 💪',
+    ];
+    const schedule = () => {
+      clearIdle();
+      idleTimerRef.current = window.setTimeout(() => {
+        setIdleNudgeMsg(nudges[Math.floor(Math.random() * nudges.length)]);
+      }, 18000);
+    };
+    const onAct = () => {
+      setIdleNudgeMsg(null);
+      schedule();
+    };
+    schedule();
+    window.addEventListener('pointerdown', onAct, {passive: true});
+    window.addEventListener('keydown', onAct, {passive: true});
+    return () => {
+      clearIdle();
+      window.removeEventListener('pointerdown', onAct);
+      window.removeEventListener('keydown', onAct);
+    };
+  }, [mode, taskIdx, buildStage, summary, showOnboarding, fullTowerOpen, roomsOpen]);
 
   useEffect(() => {
     return () => {
@@ -226,6 +277,53 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
     }));
   };
 
+  const handleCatchAmbientCreature = (
+    sfx: SfxName,
+    speech: string,
+    _kind: AmbientCreatureKind
+  ): {awardedDiamonds: number} => {
+    audioEngine.playSfx(sfx);
+    const todayKey = getLocalDateKey();
+    const curWt = normalizeWordTowerState(state.wordTower);
+    const res = recordAmbientEventCatch(curWt, todayKey);
+    const awarded = res.awardedDiamonds;
+
+    setOwlTone('cheer');
+    if (awarded > 0) {
+      setRewardPopup(`+${awarded} 💎`);
+      setOwlMsg(`${speech} Поймала гостя Башни! +${awarded} 💎`);
+    } else {
+      setOwlMsg(`${speech} Какой весёлый гость Башни!`);
+    }
+    if (bonusToastTimerRef.current) window.clearTimeout(bonusToastTimerRef.current);
+    bonusToastTimerRef.current = window.setTimeout(() => {
+      setRewardPopup(null);
+    }, 1200);
+
+    onUpdateState((prev) => {
+      const prevWt = normalizeWordTowerState(prev.wordTower);
+      const inner = recordAmbientEventCatch(prevWt, todayKey);
+      return {
+        ...prev,
+        diamonds: prev.diamonds + inner.awardedDiamonds,
+        wordTower: inner.nextWt,
+        quests:
+          inner.awardedDiamonds > 0
+            ? {
+                ...prev.quests,
+                items: prev.quests.items.map((q) =>
+                  !q.claimed && q.metric === 'collect_diamonds'
+                    ? {...q, progress: Math.min(q.target, q.progress + inner.awardedDiamonds)}
+                    : q
+                ),
+              }
+            : prev.quests,
+      };
+    });
+
+    return {awardedDiamonds: awarded};
+  };
+
   const startFloor = (focus: WordTowerMechanic | 'mix' = selectedFocus) => {
     clearBuildTimers();
     audioEngine.playSfx('portal');
@@ -253,7 +351,7 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
     setOwlTone('calm');
     setOwlMsg(
       !training && isWindGustFloor(wt.floor)
-        ? 'Порыв ветра! 4 подряд укрепят крышу!'
+        ? `Порыв ветра! ${count} подряд укрепят крышу!`
         : 'Выбирай ответ — кирпичик опустится!'
     );
     setMode('playing');
@@ -298,17 +396,18 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
 
     if (!isTrainingRun && isWindGustFloor(activeFloorNum) && builtBricks > 0) {
       const avoidIds = tasks.map((t) => t.id);
+      const windCount = getFloorTargetBricks(activeFloorNum);
       setBuiltBricks(0);
       setTaskIdx(0);
       setTasks(
         buildFloorTasks(wt, {
           focusMechanic: 'mix',
           floorOverride: activeFloorNum,
-          countOverride: getFloorTargetBricks(activeFloorNum),
+          countOverride: windCount,
           avoidIds,
         })
       );
-      setOwlMsg(`Ветерок сдул ряд — попробуем 4 подряд! ${rule.slice(0, 48)}`);
+      setOwlMsg(`Ветерок сдул ряд — попробуем ${windCount} подряд! ${rule.slice(0, 48)}`);
     }
   };
 
@@ -322,7 +421,7 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
     const todaySnap = getLocalDateKey();
     const wordChargeSnap = getPortalChargesStatus(state, todaySnap).word;
     const brickDiamonds = applyPortalMultiplier(
-      getBrickRewardDiamonds(hadMistakeOnCurrent),
+      getBrickRewardDiamonds(hadMistakeOnCurrent, activeFloorNum),
       wordChargeSnap.multiplier,
       1
     );
@@ -339,10 +438,8 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
     setOwlTone('cheer');
     setOwlMsg(
       hadMistakeOnCurrent
-        ? `Исправила! Кирпичик летит на башню!`
-        : nextCombo >= 3
-        ? `КОМБО ×${nextCombo}! Кирпичик сияет!`
-        : `Верно! Кирпичик летит на место!`
+        ? 'Исправила! Кирпичик летит на башню.'
+        : 'Верно! Кирпичик летит на место.'
     );
     audioEngine.playSfx('tap');
 
@@ -449,7 +546,8 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             brickDiamonds + bonusD + synDiamonds + gemBonusD,
             todayKey,
             1,
-            'word'
+            'word',
+            {addWood: bonusW + synWood + gemBonusW}
           )
         : prev.dailyUsage;
 
@@ -483,6 +581,9 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
           completedWordsCount: cur.completedWordsCount + 1,
           totalAttempts: cur.totalAttempts + 1,
           correctFirstTry: cur.correctFirstTry + (hadMistakeOnCurrent ? 0 : 1),
+          cleanFloorsCount:
+            (cur.cleanFloorsCount ?? 0) +
+            (isFloorFinished && !isTrainingRun && nextClean >= targetCount ? 1 : 0),
           recentTaskIds: nextRecent,
           topicStats: {
             ...cur.topicStats,
@@ -502,14 +603,14 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
       };
     });
 
-    // Step 2 (0.35s): cloud releases brick & drops into target slot
+    // Step 2 (0.55s): calm read pause on solved word, then cloud releases brick
     timersRef.current.push(
       window.setTimeout(() => {
         setBuildStage('dropping');
-      }, 350)
+      }, 550)
     );
 
-    // Step 3 (0.80s): squash & stretch landing + dust puffs + diamond float-up
+    // Step 3 (0.95s): squash & stretch landing + dust puffs + single calm diamond pill to the right
     timersRef.current.push(
       window.setTimeout(() => {
         setBuiltBricks(nextBuilt);
@@ -517,27 +618,24 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
         setBrickPulseKey((k) => k + 1);
         setSparkKey((k) => k + 1);
         setLandingDiamonds(brickDiamonds);
-        setRewardPopup(`+${brickDiamonds} 💎`);
         setOwlMsg(
           hadMistakeOnCurrent
-            ? `Исправила! +${brickDiamonds} 💎`
-            : nextCombo >= 3
-            ? `КОМБО ×${nextCombo}! Башня сияет! +${brickDiamonds} 💎`
-            : `Кирпичик на месте! +${brickDiamonds} 💎`
+            ? 'Исправила! Кирпичик на месте.'
+            : 'Кирпичик на месте!'
         );
         audioEngine.playSfx('brickDrop', nextCombo);
-      }, 800)
+      }, 950)
     );
 
     if (isFloorFinished) {
-      // Step 4A (1.05s): 5-brick wave glow + golden windows + roof bounce + skyward camera pan + fireworks (~1.8s)
+      // Step 4A (1.2s): 5-brick wave glow + golden windows + roof bounce + fireworks
       timersRef.current.push(
         window.setTimeout(() => {
           setBuildStage('floor-celebrate');
           setFloorCompleteKey((k) => k + 1);
           setOwlMsg(`Этаж ${activeFloorNum} сияет! Башня стала выше!`);
           audioEngine.playSfx('victory');
-        }, 1050)
+        }, 1200)
       );
       timersRef.current.push(
         window.setTimeout(() => {
@@ -552,12 +650,12 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             newlyUnlockedDecor: freshDecorSnapshot,
           });
           setLockedNext(false);
-        }, 2850)
+        }, 3000)
       );
       return;
     }
 
-    // Step 4B (1.45s): brief settle pause, then cloud glides down with next brick
+    // Step 4B (2.05s): calm settle pause so word (~1.2s) & +💎 pill (~1.1s) finish gracefully
     timersRef.current.push(
       window.setTimeout(() => {
         setBuildStage('idle');
@@ -565,10 +663,9 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
         setTaskIdx((i) => i + 1);
         setHadMistakeOnCurrent(false);
         setLockedNext(false);
-        setRewardPopup(null);
         setOwlTone('calm');
         setOwlMsg('Следующий кирпичик уже летит!');
-      }, 1450)
+      }, 2050)
     );
   };
 
@@ -682,6 +779,12 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             onCatchBonus={handleCatchBonusPlane}
             artStudio={state.artStudio}
             onOpenArtStudio={onOpenArtStudio}
+            ambientOverlay={
+              <TowerAmbientEvents
+                floor={activeFloorNum}
+                onCatchCreature={handleCatchAmbientCreature}
+              />
+            }
           />
 
           {/* Compact Wise Owl Bar */}
@@ -689,7 +792,9 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             data-testid="wt-owl-bubble"
             role="status"
             className={`flex shrink-0 items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-[11.5px] font-extrabold leading-tight shadow-sm ${
-              owlTone === 'cheer'
+              idleNudgeMsg
+                ? 'animate-idle-nudge-bob border-amber-300/80 bg-[#3d255e]/95 text-amber-100'
+                : owlTone === 'cheer'
                 ? 'border-emerald-300 bg-[#ecfdf5] text-emerald-950'
                 : owlTone === 'rule'
                 ? 'border-amber-300/45 bg-[#371f54]/95 text-amber-100'
@@ -697,7 +802,7 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             }`}
           >
             <WiseOwlSvg mood={owlTone} className="w-7 h-7 shrink-0" />
-            <span className="flex-1 truncate">{owlMsg}</span>
+            <span className="flex-1 truncate">{idleNudgeMsg || owlMsg}</span>
             {rewardPopup && (
               <span className="animate-wt-spark-pop shrink-0 rounded-lg bg-amber-300 px-1.5 py-0.5 text-[10.5px] font-black text-slate-950">
                 {rewardPopup}
@@ -707,14 +812,26 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
 
           {/* Compact Playfield Card — ALL buttons guaranteed visible without scroll */}
           <div className="shrink-0 rounded-3xl border border-amber-200/35 bg-[#331c4f]/95 p-3 shadow-2xl">
-            <div className="mb-1.5 flex items-center justify-between text-[10.5px] font-extrabold tabular-nums">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-[10.5px] font-extrabold tabular-nums">
               <span className="text-amber-200">
                 Кирпичик {Math.min(builtBricks + 1, tasks.length)}/{tasks.length}
               </span>
-              <span className="text-violet-200">
-                {getMechanicDescriptor(currentTask.mechanic).title}
-                {sessionCombo >= 2 ? ` · Серия ×${sessionCombo}` : ''}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="truncate text-violet-200">
+                  {getMechanicDescriptor(currentTask.mechanic).title}
+                </span>
+                <span
+                  key={sessionCombo}
+                  data-testid="wt-combo-pill"
+                  className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] font-black tabular-nums transition-colors ${
+                    sessionCombo >= 2
+                      ? 'animate-wt-combo-pop border-amber-300/80 bg-gradient-to-r from-amber-300/25 to-orange-400/25 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.28)]'
+                      : 'border-white/10 bg-white/5 text-violet-300/55'
+                  }`}
+                >
+                  🔥 ×{Math.max(1, sessionCombo)}
+                </span>
+              </div>
             </div>
 
             <TaskPlayfield
@@ -825,6 +942,30 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
                   {summary.isTraining ? 'Ещё раз!' : 'Следующий этаж!'}
                 </button>
               </div>
+              {onNavigateWorld && (() => {
+                const charges = getPortalChargesStatus(state, getLocalDateKey());
+                const nextWorld = charges.focus.hasFullCharge
+                  ? {screen: 'focus-labyrinth' as ScreenId, label: 'Парке Приключений', icon: '🎢'}
+                  : charges.math.hasFullCharge
+                  ? {screen: 'expedition-setup' as ScreenId, label: 'Кристальных Шахтах', icon: '⚔️'}
+                  : null;
+                if (!nextWorld) return null;
+                return (
+                  <button
+                    type="button"
+                    data-testid="wt-triad-bridge-btn"
+                    onClick={() => {
+                      audioEngine.playSfx('portal');
+                      setSummary(null);
+                      setMode('lobby');
+                      onNavigateWorld(nextWorld.screen);
+                    }}
+                    className="game-btn w-full rounded-2xl border border-emerald-300/45 bg-emerald-500/20 px-3 py-2.5 text-[11px] font-black text-emerald-100 hover:bg-emerald-500/30 transition"
+                  >
+                    {nextWorld.icon} Сегодня ещё 100% награда в {nextWorld.label} →
+                  </button>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -902,16 +1043,24 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
           floor={wt.floor}
           highestFloor={wt.highestFloor}
           builtBricks={0}
-          targetBricks={getFloorTargetBricks(wt.floor)}
+          targetBricks={lobbyBricks}
           decorEnabled={wt.decorEnabled}
           isWindGust={currentFloorWind}
           brickPulseKey={brickPulseKey}
           swingErrorKey={swingErrorKey}
           sparkKey={sparkKey}
           owlTone="calm"
+          showHangingBrick={false}
           onCatchBonus={handleCatchBonusPlane}
           artStudio={state.artStudio}
           onOpenArtStudio={onOpenArtStudio}
+          onOpenFullTower={() => setFullTowerOpen(true)}
+          ambientOverlay={
+            <TowerAmbientEvents
+              floor={wt.floor}
+              onCatchCreature={handleCatchAmbientCreature}
+            />
+          }
         />
 
         {/* Compact Portal Charge Status for Word Tower */}
@@ -959,8 +1108,8 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
               </h1>
               <p className="text-xs font-semibold text-violet-200/90 mt-0.5">
                 {currentFloorWind
-                  ? '4 верных ответа подряд укрепят крышу: +25 💎 и +2 🪵!'
-                  : '5 словесных кирпичиков · +15 💎 и +1 🪵 за этаж'}
+                  ? `${lobbyBricks} верных ответов подряд укрепят крышу: +${lobbyReward.diamonds} 💎 и +${lobbyReward.wood} 🪵!`
+                  : `${lobbyBricks} словесных кирпичиков · +${lobbyReward.diamonds} 💎 и +${lobbyReward.wood} 🪵 за этаж`}
               </p>
             </div>
             {currentFloorWind && (
@@ -974,7 +1123,7 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
             type="button"
             data-testid="wt-start-floor-btn"
             onClick={() => startFloor('mix')}
-            className="game-btn min-h-[54px] w-full rounded-2xl border-b-4 border-amber-600 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 text-base font-black text-slate-950 shadow-lg hover:brightness-105 active:translate-y-0.5"
+            className="game-btn btn-shimmer min-h-[54px] w-full rounded-2xl border-b-4 border-amber-600 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 text-base font-black text-slate-950 shadow-lg hover:brightness-105 active:translate-y-0.5"
           >
             {currentFloorWind ? `Укрепить Этаж ${wt.floor}!` : `Строить Этаж ${wt.floor}!`}
           </button>
@@ -1082,6 +1231,17 @@ export const WordTowerScreen: React.FC<WordTowerScreenProps> = ({
           onOpenArtStudio={onOpenArtStudio}
           onToggleDecor={handleToggleDecor}
           onClose={() => setRoomsOpen(false)}
+        />
+      )}
+
+      {/* Full Tower Scroll View Modal */}
+      {fullTowerOpen && (
+        <FullTowerModal
+          currentFloor={wt.floor}
+          highestFloor={wt.highestFloor}
+          decorEnabled={wt.decorEnabled}
+          artStudio={state.artStudio}
+          onClose={() => setFullTowerOpen(false)}
         />
       )}
 

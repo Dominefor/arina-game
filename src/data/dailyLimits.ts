@@ -23,8 +23,11 @@ export function createInitialDailyUsage(todayKey: string): DailyUsageState {
     bonusMinutes: 0,
     todayRuns: 0,
     todayEarnedDiamonds: 0,
+    todayEarnedWood: 0,
+    todayProblemsSolved: 0,
     mathRunsToday: 0,
     wordFloorsToday: 0,
+    focusRunsToday: 0,
   };
 }
 
@@ -55,6 +58,18 @@ export function normalizeDailyUsage(
       raw.todayEarnedDiamonds > 0
         ? Math.floor(raw.todayEarnedDiamonds)
         : 0,
+    todayEarnedWood:
+      typeof raw.todayEarnedWood === 'number' &&
+      Number.isFinite(raw.todayEarnedWood) &&
+      raw.todayEarnedWood > 0
+        ? Math.floor(raw.todayEarnedWood)
+        : 0,
+    todayProblemsSolved:
+      typeof raw.todayProblemsSolved === 'number' &&
+      Number.isFinite(raw.todayProblemsSolved) &&
+      raw.todayProblemsSolved > 0
+        ? Math.floor(raw.todayProblemsSolved)
+        : 0,
     mathRunsToday:
       typeof raw.mathRunsToday === 'number' && Number.isFinite(raw.mathRunsToday) && raw.mathRunsToday > 0
         ? Math.floor(raw.mathRunsToday)
@@ -64,6 +79,12 @@ export function normalizeDailyUsage(
       Number.isFinite(raw.wordFloorsToday) &&
       raw.wordFloorsToday > 0
         ? Math.floor(raw.wordFloorsToday)
+        : 0,
+    focusRunsToday:
+      typeof raw.focusRunsToday === 'number' &&
+      Number.isFinite(raw.focusRunsToday) &&
+      raw.focusRunsToday > 0
+        ? Math.floor(raw.focusRunsToday)
         : 0,
   };
 }
@@ -142,7 +163,8 @@ export function recordDailyRunSummary(
   addDiamonds: number,
   todayKey: string,
   addRuns = 1,
-  world?: 'math' | 'word' | 'focus'
+  world?: 'math' | 'word' | 'focus',
+  extras?: {addWood?: number; addProblemsSolved?: number}
 ): DailyUsageState {
   const base = normalizeDailyUsage(raw, todayKey);
   const inc = Math.max(0, Math.floor(addRuns));
@@ -150,8 +172,12 @@ export function recordDailyRunSummary(
     ...base,
     todayRuns: base.todayRuns + inc,
     todayEarnedDiamonds: base.todayEarnedDiamonds + Math.max(0, Math.floor(addDiamonds)),
+    todayEarnedWood: (base.todayEarnedWood ?? 0) + Math.max(0, Math.floor(extras?.addWood ?? 0)),
+    todayProblemsSolved:
+      (base.todayProblemsSolved ?? 0) + Math.max(0, Math.floor(extras?.addProblemsSolved ?? 0)),
     mathRunsToday: (base.mathRunsToday ?? 0) + (world === 'math' ? inc : 0),
     wordFloorsToday: (base.wordFloorsToday ?? 0) + (world === 'word' ? inc : 0),
+    focusRunsToday: (base.focusRunsToday ?? 0) + (world === 'focus' ? inc : 0),
   };
 }
 

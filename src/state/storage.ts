@@ -19,6 +19,14 @@ import {getLocalDateKey, refreshQuestsIfNeeded} from '../quests/questGenerator';
 import {normalizeSeasonalThemeSetting} from '../theme/seasons';
 import {normalizeSrsFacts, normalizeWeeklyLog} from '../games/math-forest/srsLogic';
 import {normalizeParentPasswordFields} from './parentPassword';
+import {normalizeParentLockFields} from './parentLock';
+import {normalizeBirthdayDate} from '../data/birthday';
+import {
+  isArtStudioUnlocked,
+  isValidFtueStage,
+  mergeUniquePlayDates,
+  resolveInitialFtueStage,
+} from './ftue';
 import type {ArtStudioState, AvatarConfig, PlayerState, UralGemsState} from '../types/game';
 
 export function createInitialArtStudioState(): ArtStudioState {
@@ -199,6 +207,7 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
       '×': {attempts: 0, correct: 0},
       '÷': {attempts: 0, correct: 0},
       attention: {attempts: 0, correct: 0},
+      'order-ops': {attempts: 0, correct: 0},
     },
     contentPacks: [
       {
@@ -246,6 +255,12 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     artStudioIntroSeen: false,
     hubTourDone: false,
     welcomeGiftClaimed: false,
+    ftueStage: 'mine',
+    starterQuestClaimed: false,
+    starterWardrobeGiftClaimed: false,
+    uniquePlayDates: [todayKey],
+    unlockAllLocations: false,
+    artStudioUnlockedNotified: false,
     announcedUnlocks: ['sunny_warmup'],
     unlockAllModes: false,
     recentBossIds: [],
@@ -260,6 +275,7 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     dailyUsage: createInitialDailyUsage(todayKey),
     dailySynergy: createInitialDailySynergy(todayKey),
     bossesDefeatedCount: 0,
+    bossEnragedWinCount: 0,
     seasonalTheme: 'auto',
     newYearGiftClaimed: false,
     srsFacts: {},
@@ -272,7 +288,9 @@ export function createInitialPlayerState(now: Date = new Date()): PlayerState {
     lastSleepyEveningDate: '',
     owlLettersReadCount: 0,
     completedGuitarMelodies: [],
+    bossPowersEnabled: true,
     ...normalizeParentPasswordFields({}),
+    ...normalizeParentLockFields(undefined, now.getTime()),
     stats: {
       totalProblemsSolved: 0,
       bestStreak: 0,
@@ -329,6 +347,12 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
   }
 
   const chestReset = state.quests.chestLastDate !== todayKey;
+  const uniquePlayDates = mergeUniquePlayDates(
+    state.uniquePlayDates,
+    [state.quests.lastLoginDate, ...Object.keys(state.weeklyLog || {})],
+    todayKey
+  );
+  const resolvedFtueStage = resolveInitialFtueStage(state);
 
   return {
     ...state,
@@ -338,6 +362,12 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     campfireFriends: Array.isArray(state.campfireFriends)
       ? state.campfireFriends.filter((id): id is string => typeof id === 'string').slice(0, 5)
       : undefined,
+    ftueStage: resolvedFtueStage,
+    starterQuestClaimed: Boolean(state.starterQuestClaimed),
+    starterWardrobeGiftClaimed: Boolean(state.starterWardrobeGiftClaimed),
+    uniquePlayDates,
+    unlockAllLocations: Boolean(state.unlockAllLocations),
+    artStudioUnlockedNotified: Boolean(state.artStudioUnlockedNotified),
     announcedUnlocks: Array.isArray(state.announcedUnlocks)
       ? state.announcedUnlocks
       : ['sunny_warmup'],
@@ -360,6 +390,7 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     dailyUsage: normalizeDailyUsage(state.dailyUsage, todayKey),
     dailySynergy: normalizeDailySynergy(state.dailySynergy, todayKey),
     bossesDefeatedCount: Math.max(0, state.bossesDefeatedCount ?? 0),
+    bossEnragedWinCount: Math.max(0, Math.floor(state.bossEnragedWinCount ?? 0)),
     seasonalTheme: normalizeSeasonalThemeSetting(state.seasonalTheme),
     newYearGiftClaimed: Boolean(state.newYearGiftClaimed),
     claimedAchievements: Array.isArray(state.claimedAchievements)
@@ -374,7 +405,9 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
     completedGuitarMelodies: Array.isArray(state.completedGuitarMelodies)
       ? Array.from(new Set(state.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
       : [],
+    bossPowersEnabled: state.bossPowersEnabled ?? true,
     ...normalizeParentPasswordFields(state),
+    ...normalizeParentLockFields(state, now.getTime()),
     quests: {
       ...state.quests,
       ...refreshed,
@@ -421,6 +454,30 @@ export function loadPlayerState(): PlayerState {
       artStudioIntroSeen: parsed.artStudioIntroSeen ?? false,
       hubTourDone: parsed.hubTourDone ?? false,
       welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
+      ftueStage: isValidFtueStage(parsed.ftueStage)
+        ? parsed.ftueStage
+        : resolveInitialFtueStage(parsed as Partial<PlayerState>),
+      starterQuestClaimed: Boolean(parsed.starterQuestClaimed),
+      starterWardrobeGiftClaimed: Boolean(parsed.starterWardrobeGiftClaimed),
+      uniquePlayDates: mergeUniquePlayDates(
+        parsed.uniquePlayDates,
+        [parsed.quests?.lastLoginDate, ...Object.keys(parsed.weeklyLog || {})],
+        getLocalDateKey()
+      ),
+      unlockAllLocations: Boolean(parsed.unlockAllLocations),
+      artStudioUnlockedNotified:
+        parsed.artStudioUnlockedNotified !== undefined
+          ? Boolean(parsed.artStudioUnlockedNotified)
+          : parsed.ftueStage === undefined &&
+            isArtStudioUnlocked({
+              unlockAllLocations: Boolean(parsed.unlockAllLocations),
+              uniquePlayDates: mergeUniquePlayDates(
+                parsed.uniquePlayDates,
+                [parsed.quests?.lastLoginDate, ...Object.keys(parsed.weeklyLog || {})],
+                getLocalDateKey()
+              ),
+              nightsSurvived: parsed.nightsSurvived ?? 1,
+            }),
       announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
         ? parsed.announcedUnlocks
         : undefined,
@@ -440,6 +497,7 @@ export function loadPlayerState(): PlayerState {
       dailyUsage: normalizeDailyUsage(parsed.dailyUsage, getLocalDateKey()),
       dailySynergy: normalizeDailySynergy(parsed.dailySynergy, getLocalDateKey()),
       bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
+      bossEnragedWinCount: Math.max(0, Math.floor(parsed.bossEnragedWinCount ?? 0)),
       seasonalTheme: normalizeSeasonalThemeSetting(parsed.seasonalTheme),
       newYearGiftClaimed: Boolean(parsed.newYearGiftClaimed),
       srsFacts: normalizeSrsFacts(parsed.srsFacts),
@@ -456,14 +514,23 @@ export function loadPlayerState(): PlayerState {
       completedGuitarMelodies: Array.isArray(parsed.completedGuitarMelodies)
         ? Array.from(new Set(parsed.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
         : [],
+      bossPowersEnabled: parsed.bossPowersEnabled ?? true,
       ...normalizeParentPasswordFields(parsed),
+      ...normalizeParentLockFields(parsed),
       quests: {
         ...fallback.quests,
         ...(parsed.quests || {}),
       },
-      ownedItems: Array.isArray(parsed.ownedItems)
-        ? Array.from(new Set([...getDefaultOwnedIds(), ...parsed.ownedItems]))
-        : fallback.ownedItems,
+      ownedItems: Array.from(
+        new Set([
+          ...(Array.isArray(parsed.ownedItems)
+            ? [...getDefaultOwnedIds(), ...parsed.ownedItems]
+            : fallback.ownedItems),
+          ...(Math.max(0, Math.floor(parsed.realLifeQuests?.guitarCount ?? 0)) >= 5
+            ? ['weapon_bard_guitar']
+            : []),
+        ])
+      ),
       savedAnimals: Array.isArray(parsed.savedAnimals)
         ? parsed.savedAnimals
         : fallback.savedAnimals,
@@ -531,6 +598,30 @@ function buildMergedImportedState(parsed: Partial<PlayerState>): PlayerState {
     artStudioIntroSeen: parsed.artStudioIntroSeen ?? false,
     hubTourDone: parsed.hubTourDone ?? false,
     welcomeGiftClaimed: parsed.welcomeGiftClaimed ?? false,
+    ftueStage: isValidFtueStage(parsed.ftueStage)
+      ? parsed.ftueStage
+      : resolveInitialFtueStage(parsed as Partial<PlayerState>),
+    starterQuestClaimed: Boolean(parsed.starterQuestClaimed),
+    starterWardrobeGiftClaimed: Boolean(parsed.starterWardrobeGiftClaimed),
+    uniquePlayDates: mergeUniquePlayDates(
+      parsed.uniquePlayDates,
+      [parsed.quests?.lastLoginDate, ...Object.keys(parsed.weeklyLog || {})],
+      todayKey
+    ),
+    unlockAllLocations: Boolean(parsed.unlockAllLocations),
+    artStudioUnlockedNotified:
+      parsed.artStudioUnlockedNotified !== undefined
+        ? Boolean(parsed.artStudioUnlockedNotified)
+        : parsed.ftueStage === undefined &&
+          isArtStudioUnlocked({
+            unlockAllLocations: Boolean(parsed.unlockAllLocations),
+            uniquePlayDates: mergeUniquePlayDates(
+              parsed.uniquePlayDates,
+              [parsed.quests?.lastLoginDate, ...Object.keys(parsed.weeklyLog || {})],
+              todayKey
+            ),
+            nightsSurvived: parsed.nightsSurvived ?? 1,
+          }),
     announcedUnlocks: Array.isArray(parsed.announcedUnlocks)
       ? parsed.announcedUnlocks
       : undefined,
@@ -550,6 +641,7 @@ function buildMergedImportedState(parsed: Partial<PlayerState>): PlayerState {
     dailyUsage: normalizeDailyUsage(parsed.dailyUsage, todayKey),
     dailySynergy: normalizeDailySynergy(parsed.dailySynergy, todayKey),
     bossesDefeatedCount: Math.max(0, parsed.bossesDefeatedCount ?? 0),
+    bossEnragedWinCount: Math.max(0, Math.floor(parsed.bossEnragedWinCount ?? 0)),
     seasonalTheme: normalizeSeasonalThemeSetting(parsed.seasonalTheme),
     newYearGiftClaimed: Boolean(parsed.newYearGiftClaimed),
     srsFacts: normalizeSrsFacts(parsed.srsFacts),
@@ -566,7 +658,15 @@ function buildMergedImportedState(parsed: Partial<PlayerState>): PlayerState {
     completedGuitarMelodies: Array.isArray(parsed.completedGuitarMelodies)
       ? Array.from(new Set(parsed.completedGuitarMelodies.filter((id): id is string => typeof id === 'string')))
       : [],
+    bossPowersEnabled: parsed.bossPowersEnabled ?? true,
     ...normalizeParentPasswordFields(parsed),
+    ...normalizeParentLockFields(parsed),
+    birthdayDate: normalizeBirthdayDate(parsed.birthdayDate),
+    lastBirthdayClaimedYear:
+      typeof parsed.lastBirthdayClaimedYear === 'number' &&
+      Number.isFinite(parsed.lastBirthdayClaimedYear)
+        ? Math.floor(parsed.lastBirthdayClaimedYear)
+        : undefined,
     quests: {
       ...fallback.quests,
       ...(parsed.quests || {}),

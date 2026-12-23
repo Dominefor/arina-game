@@ -1,8 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {Paintbrush} from 'lucide-react';
 import {BG_WORD_TOWER, getBiomeBackground} from '../../../assets/backgrounds';
-import {TOWER_DECOR_CATALOG} from '../content/decorCatalog';
-import {getFloorPalette, getSkyBiomeForFloor} from '../wordTowerEngine';
+import {getFloorPalette, getFloorWindowScenes, getSkyBiomeForFloor} from '../wordTowerEngine';
 import {WiseOwlSvg, renderRoomDecorSvg} from './TowerRoomSvgs';
 import {getColoringPageById} from '../../../data/coloringPages';
 import {ColoringCanvasSvg} from '../../../components/art/ColoringCanvasSvg';
@@ -35,14 +34,13 @@ interface TowerVisualProps {
   owlMessage?: string | null;
   owlTone?: 'calm' | 'rule' | 'cheer';
   fillHeight?: boolean;
+  showHangingBrick?: boolean;
   onCatchBonus?: () => void;
   artStudio?: ArtStudioState;
   onOpenArtStudio?: () => void;
+  onOpenFullTower?: () => void;
+  ambientOverlay?: React.ReactNode;
 }
-
-const DEFAULT_LEFT_SCENES = ['bookshelf', 'tea_table', 'music_box', 'hanging_lanterns'];
-const DEFAULT_RIGHT_SCENES = ['telescope', 'window_kitten', 'magic_globe', 'cloud_rug'];
-const DEFAULT_CENTER_SCENES = ['cozy_fireplace', 'crystal_chandelier', 'owl_throne', 'cloud_rug'];
 
 /**
  * Rich multi-story animated SVG illustration of the Wise Owl's Word Tower
@@ -68,19 +66,20 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
   earnedDiamondsPreview = null,
   owlTone = 'calm',
   fillHeight = false,
+  showHangingBrick = true,
   onCatchBonus,
   artStudio,
   onOpenArtStudio,
+  onOpenFullTower,
+  ambientOverlay,
 }) => {
   const sky = getSkyBiomeForFloor(floor);
   const framedPage = getColoringPageById(artStudio?.framedPageId);
   const framedArtwork = framedPage ? artStudio?.artworks[framedPage.id] : undefined;
   const hasDecor = (id: string) => decorEnabled.includes(id);
-  const enabledItems = TOWER_DECOR_CATALOG.filter((item) => hasDecor(item.id));
-  const showGarland = hasDecor('star_garland') || hasDecor('hanging_lanterns');
-  const showMoonVane = hasDecor('weathervane_gold');
-  const showIvyLedge = hasDecor('ivy_balcony');
-  const showWindowCat = hasDecor('window_kitten');
+  const showGarland = hasDecor('star_garland') || hasDecor('lantern_glow');
+  const showMoonVane = hasDecor('moon_weathervane') || hasDecor('weathervane_gold');
+  const showIvyLedge = hasDecor('hanging_ivy') || hasDecor('flower_boxes');
 
   // Determine up to 3 lower completed floors to stack visibly underneath the active floor
   const maxBuiltVisible = fillHeight ? 3 : 2;
@@ -102,7 +101,6 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
       setPlaneKey((k) => k + 1);
       setPlaneVisible(true);
     }, 17000);
-    // Gentle early flyby after 6 seconds so players discover it quickly
     const firstTimer = window.setTimeout(() => {
       setPlaneKey((k) => k + 1);
       setPlaneVisible(true);
@@ -115,16 +113,11 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
 
   const brickSlots = Array.from({length: targetBricks}, (_, i) => i < builtBricks);
 
-  // Pick decorative SVG mini-scenes for active floor windows
-  const activeLeftId =
-    enabledItems.find((d) => d.slot === 'window-left')?.id ??
-    DEFAULT_LEFT_SCENES[(floor - 1) % DEFAULT_LEFT_SCENES.length];
-  const activeRightId =
-    enabledItems.find((d) => d.slot === 'window-right')?.id ??
-    (showWindowCat ? 'window_kitten' : DEFAULT_RIGHT_SCENES[(floor - 1) % DEFAULT_RIGHT_SCENES.length]);
-  const activeCenterId =
-    enabledItems.find((d) => d.slot === 'center')?.id ??
-    DEFAULT_CENTER_SCENES[(floor - 1) % DEFAULT_CENTER_SCENES.length];
+  // Non-repeating 32+ window scenes for active floor
+  const activeScenes = getFloorWindowScenes(floor);
+  const activeLeftId = activeScenes.left;
+  const activeRightId = activeScenes.right;
+  const activeCenterId = hasDecor('fireplace_window') ? 'fireplace_window' : 'aquarium';
 
   const stageBgSrc = sky.showAurora
     ? getBiomeBackground('aurora_peak') ?? BG_WORD_TOWER
@@ -295,6 +288,9 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
         </svg>
       )}
 
+      {/* Live interactive background easter-egg events */}
+      {ambientOverlay}
+
       {/* Top-left compact sky & floor badge */}
       <div className="pointer-events-none absolute left-2.5 top-2.5 z-20 flex flex-col rounded-2xl border border-amber-200/35 bg-[#1e1233]/78 px-2.5 py-1 backdrop-blur-sm shadow-md">
         <span className="text-[9.5px] font-bold text-amber-200/90 leading-tight">
@@ -308,14 +304,40 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
         </span>
       </div>
 
+      {/* Optional Full-Tower tap hint pill in lobby */}
+      {onOpenFullTower && (
+        <button
+          type="button"
+          data-testid="wt-open-full-tower-btn"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            onOpenFullTower();
+          }}
+          className="game-btn absolute right-2.5 top-2.5 z-30 inline-flex items-center gap-1 rounded-2xl border border-amber-300/60 bg-[#231342]/88 px-2.5 py-1.5 text-[11px] font-black text-amber-100 shadow-lg backdrop-blur-sm hover:bg-[#331c5e]"
+        >
+          <span>↕️ Вся башня</span>
+        </button>
+      )}
+
       {/* Center Multi-Story Live Tower (smoothly pans downward on floor completion!) */}
       <div
         className={`relative z-10 mx-auto flex h-full w-full max-w-[260px] flex-col items-center justify-end px-2 transition-transform duration-700 ease-out ${
           buildStage === 'floor-celebrate' ? 'translate-y-7' : 'translate-y-0'
         }`}
       >
-        {/* Hanging Cloud & Real Construction Brick on Golden Rope */}
-        {(builtBricks < targetBricks || buildStage === 'flying' || buildStage === 'dropping') && (
+        {onOpenFullTower && (
+          <button
+            type="button"
+            aria-label="Открыть всю башню целиком"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              onOpenFullTower();
+            }}
+            className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
+          />
+        )}
+        {/* Hanging Cloud & Real Construction Brick on Golden Rope (only shown during active play) */}
+        {showHangingBrick && (builtBricks < targetBricks || buildStage === 'flying' || buildStage === 'dropping') && (
           <div
             key={`rope-${swingErrorKey}-${buildStage === 'idle' ? builtBricks : 'act'}`}
             className={`pointer-events-none relative z-30 flex flex-col items-center -mb-1 ${
@@ -349,13 +371,14 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
               }`}
             />
 
-            {/* Hanging Brick (switches to golden solved brick & drops downward on release) */}
+            {/* Hanging Brick (switches to calm warm emerald-gold solved brick & drops downward on release) */}
             <div
+              data-testid="wt-hanging-brick"
               className={`relative flex min-w-[92px] items-center justify-center rounded-lg border-2 px-2.5 py-1 text-[11px] font-black tracking-wide shadow-lg ${
                 buildStage === 'dropping'
-                  ? 'animate-wt-hanging-drop border-amber-600 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-500 text-slate-950 shadow-[0_0_16px_rgba(253,224,71,0.85)]'
+                  ? 'animate-wt-hanging-drop border-emerald-300 bg-gradient-to-b from-emerald-200 via-amber-200 to-amber-300 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.55)]'
                   : buildStage === 'flying'
-                    ? 'animate-wt-answer-arc border-emerald-300 bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-400 text-slate-950 shadow-[0_0_18px_rgba(253,224,71,0.9)]'
+                    ? 'animate-wt-answer-arc border-emerald-300 bg-gradient-to-b from-emerald-200 via-amber-200 to-amber-300 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.5)]'
                     : 'border-amber-700/80 bg-gradient-to-b from-[#fcd34d] to-[#d97706] text-slate-950'
               }`}
             >
@@ -373,32 +396,34 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
           </div>
         )}
 
-        {/* Golden Spark Burst, Dust Puffs, Floating +💎 & Fireworks on landing / floor completion */}
+        {/* Single calm +💎 pill rising to the right of the brick toward the diamond counter */}
+        {earnedDiamondsPreview !== null && earnedDiamondsPreview > 0 && (
+          <div
+            key={`reward-${sparkKey}`}
+            data-testid="wt-floating-reward"
+            className="animate-wt-diamond-rise pointer-events-none absolute left-[62%] top-[34%] z-40 whitespace-nowrap rounded-full border border-amber-200 bg-amber-300 px-2.5 py-0.5 font-mono-nums text-xs font-black text-slate-950 shadow-[0_4px_14px_rgba(251,191,36,0.55)]"
+            aria-hidden="true"
+          >
+            +{earnedDiamondsPreview} 💎
+          </div>
+        )}
+
+        {/* Soft Dust Puffs & Floor Fireworks on landing / floor completion (no overlapping text popups) */}
         {(sparkKey > 0 || buildStage === 'landed' || buildStage === 'floor-celebrate') && (
           <div
             key={`burst-${sparkKey}-${buildStage}`}
-            className="pointer-events-none absolute left-1/2 top-[30%] z-40 -translate-x-1/2 flex flex-col items-center"
+            className="pointer-events-none absolute left-1/2 top-[38%] z-30 -translate-x-1/2 flex flex-col items-center"
             aria-hidden="true"
           >
-            {earnedDiamondsPreview !== null && earnedDiamondsPreview > 0 && (
-              <div className="animate-wt-diamond-fly mb-1 whitespace-nowrap rounded-full border border-amber-200 bg-amber-300 px-2.5 py-0.5 font-mono-nums text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(253,224,71,0.95)]">
-                +{earnedDiamondsPreview} 💎
-              </div>
-            )}
-            {comboCount >= 3 && (
-              <div className="animate-wt-combo-trail mb-1 whitespace-nowrap rounded-full bg-gradient-to-r from-pink-400 via-amber-300 to-emerald-300 px-3 py-0.5 font-display text-xs font-black text-slate-950 shadow-lg">
-                КОМБО ×{comboCount}!
-              </div>
-            )}
             <div className="relative flex items-center gap-2">
               <span
                 style={{'--dx': '-28px'} as React.CSSProperties}
-                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-white/90 blur-[1px]"
+                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-white/85 blur-[1px]"
               />
               <span className="animate-wt-spark-pop text-base">✨</span>
               <span
                 style={{'--dx': '28px'} as React.CSSProperties}
-                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-amber-100/90 blur-[1px]"
+                className="animate-wt-dust-puff h-4 w-4 rounded-full bg-amber-100/85 blur-[1px]"
               />
             </div>
 
@@ -494,19 +519,26 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
               className="pointer-events-none absolute -top-2 inset-x-0 flex justify-around text-[10px] leading-none"
               aria-hidden="true"
             >
-              <span className="animate-twinkle">{hasDecor('hanging_lanterns') ? '🏮' : '✨'}</span>
+              <span className="animate-twinkle">{hasDecor('lantern_glow') ? '🏮' : '✨'}</span>
               <span className="animate-twinkle" style={{animationDelay: '0.4s'}}>
                 {hasDecor('star_garland') ? '⭐' : '🏮'}
               </span>
               <span className="animate-twinkle" style={{animationDelay: '0.8s'}}>
-                {hasDecor('hanging_lanterns') ? '🏮' : '✨'}
+                {hasDecor('lantern_glow') ? '🏮' : '✨'}
               </span>
             </div>
           )}
 
-          {/* 5 Masonry Brick Slots — target slot pulses dashed; filled bricks land with Squash & Stretch & wave-glow on floor complete! */}
+          {/* Masonry Brick Slots — supports 5 (1x5), 7 (1x7), or 10 (2x5 brick masonry) */}
           <div
-            className="mb-1.5 mt-0.5 flex items-center justify-center gap-1"
+            data-testid="wt-brick-slots"
+            className={`mb-1.5 mt-0.5 grid gap-1 ${
+              targetBricks >= 10
+                ? 'grid-cols-5'
+                : targetBricks === 7
+                  ? 'grid-cols-7'
+                  : 'grid-cols-5'
+            }`}
             aria-label={`Построено ${builtBricks} из ${targetBricks}`}
           >
             {brickSlots.map((filled, idx) => {
@@ -517,7 +549,7 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
                 <div
                   key={`${idx}-${filled ? 'on' : 'off'}`}
                   style={isCelebrating ? {animationDelay: `${idx * 90}ms`} : undefined}
-                  className={`h-3 flex-1 rounded-[3px] border transition-all ${
+                  className={`${targetBricks >= 10 ? 'h-2.5' : 'h-3'} rounded-[3px] border transition-all ${
                     isCelebrating
                       ? 'animate-wt-wave-glow border-yellow-200 bg-gradient-to-b from-amber-100 via-yellow-300 to-amber-500'
                       : isJustLanded
@@ -624,13 +656,12 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
         {/* Stacked Already-Built Lower Floors (creates real upward growth!) */}
         {builtFloorsToShow.map((fNum, stackIdx) => {
           const pal = getFloorPalette(fNum);
-          const leftScene = DEFAULT_LEFT_SCENES[(fNum - 1) % DEFAULT_LEFT_SCENES.length];
-          const rightScene = DEFAULT_RIGHT_SCENES[(fNum - 1) % DEFAULT_RIGHT_SCENES.length];
+          const scenes = getFloorWindowScenes(fNum);
           const floorWidth = 140 + stackIdx * 6;
           return (
             <div
               key={`built-floor-${fNum}`}
-              className="relative -mt-[2px] border-x-2 border-b-2 px-2 py-1 shadow-md flex items-center justify-between gap-1.5"
+              className="relative -mt-[2px] border-x-2 border-b-2 px-2 py-1 shadow-md flex items-center justify-between gap-1.5 overflow-hidden"
               style={{
                 width: `${floorWidth}px`,
                 background: `linear-gradient(180deg, ${pal.wallTop} 0%, ${pal.wallBottom} 100%)`,
@@ -650,7 +681,7 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
                 style={{backgroundColor: pal.trim}}
               />
               <div className="relative z-10 h-6 w-8 overflow-hidden rounded-t-full border border-amber-900/75 bg-amber-200/90">
-                {renderRoomDecorSvg(leftScene)}
+                {renderRoomDecorSvg(scenes.left)}
               </div>
               <span
                 className="relative z-10 rounded-md bg-black/25 px-1.5 py-0.5 text-[9px] font-black text-amber-50 tabular-nums"
@@ -659,13 +690,16 @@ export const TowerVisual: React.FC<TowerVisualProps> = ({
                 Эт.{fNum}
               </span>
               <div className="relative z-10 h-6 w-8 overflow-hidden rounded-t-full border border-amber-900/75 bg-amber-200/90">
-                {renderRoomDecorSvg(rightScene)}
+                {renderRoomDecorSvg(scenes.right)}
               </div>
               {pal.hasIvy && (
-                <span
+                <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -right-1 bottom-0.5 h-3 w-2 rounded-full bg-emerald-500/90"
-                />
+                  className="pointer-events-none absolute right-1.5 bottom-0.5 flex gap-0.5"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/85" />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{backgroundColor: pal.flowerColor}} />
+                </div>
               )}
             </div>
           );

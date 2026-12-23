@@ -11,6 +11,7 @@ export type SfxName =
   | 'hitSword'
   | 'hitPickaxe'
   | 'hitLantern'
+  | 'hitBard'
   | 'crit'
   | 'superStrike'
   | 'miss'
@@ -39,7 +40,25 @@ export type SfxName =
   | 'splash'
   | 'ropeBounce'
   | 'ruleBell'
-  | 'foamPlop';
+  | 'foamPlop'
+  | 'creatureFrog'
+  | 'creatureUfo'
+  | 'creatureSpider'
+  | 'creatureBird'
+  | 'creatureDragon'
+  | 'creatureChime'
+  | 'introHarp'
+  | 'shadowHorn'
+  | 'sparkFlight'
+  | 'sparkSpiral'
+  | 'logoFanfare'
+  | 'slimePop'
+  | 'thunder'
+  | 'quake'
+  | 'iceCrack'
+  | 'fogWhoosh'
+  | 'shuffleTick'
+  | 'veilPop';
 
 export const PENTATONIC_COMBO_FREQS = [
   523.25, // C5
@@ -71,6 +90,8 @@ export function getWeaponHitSfxName(weaponEffect?: WeaponEffectKind): SfxName {
       return 'hitPickaxe';
     case 'lantern':
       return 'hitLantern';
+    case 'bard':
+      return 'hitBard';
     case 'wand':
     default:
       return 'hitWand';
@@ -344,8 +365,19 @@ export class AudioEngineImpl {
     });
   }
 
+  private ensurePlaybackAudioSession(): void {
+    if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+      try {
+        (navigator as unknown as {audioSession: {type: string}}).audioSession.type = 'playback';
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
+  }
+
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    this.ensurePlaybackAudioSession();
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -379,6 +411,7 @@ export class AudioEngineImpl {
   }
 
   private async resumeAudioContext(): Promise<void> {
+    this.ensurePlaybackAudioSession();
     const ctx = this.getContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
@@ -744,6 +777,21 @@ export class AudioEngineImpl {
         playComboChime(0.045, 0.55);
         break;
       }
+      case 'hitBard': {
+        const v = this.nextTimbreVariant('hitBard', 3);
+        const j = jitter();
+        const root = (v === 1 ? 392 : v === 2 ? 440 : 330) * j;
+        const fifth = root * 1.498;
+        const third = root * 1.26;
+        const octave = root * 2;
+        playNoiseBurst(1800 * j, 900 * j, 0.08, 'bandpass', 0, 0.28, 1.6);
+        playTone(root, root * 0.99, 0.26, 'triangle', 0, 0.72);
+        playTone(third, third * 0.99, 0.26, 'triangle', 0.028, 0.66);
+        playTone(fifth, fifth * 0.99, 0.28, 'sine', 0.056, 0.64);
+        playTone(octave, octave * 1.01, 0.24, 'sine', 0.084, 0.48);
+        playComboChime(0.06, 0.55);
+        break;
+      }
       case 'crit': {
         const j = jitter();
         playNoiseBurst(3400 * j, 950 * j, 0.16, 'highpass', 0, 0.82);
@@ -921,6 +969,137 @@ export class AudioEngineImpl {
         playNoiseBurst(680 * j, 260 * j, 0.12, 'lowpass', 0, 0.44, 1.8);
         playTone(290 * j, 150 * j, 0.13, 'sine', 0, 0.65);
         playTone(195 * j, 135 * j, 0.11, 'triangle', 0.06, 0.42);
+        break;
+      }
+      case 'creatureFrog': {
+        // Two-syllable playful frog "kva-kva!" ribbit
+        playTone(185, 340, 0.075, 'triangle', 0, 0.72);
+        playTone(220, 410, 0.095, 'triangle', 0.09, 0.76);
+        break;
+      }
+      case 'creatureUfo': {
+        // Warbling sci-fi saucer "beep-boop-wee!"
+        playTone(620, 1180, 0.09, 'sine', 0, 0.6);
+        playTone(1180, 520, 0.11, 'sine', 0.09, 0.6);
+        playTone(760, 1420, 0.12, 'triangle', 0.2, 0.55);
+        break;
+      }
+      case 'creatureSpider': {
+        // Tiny playful silk-drop squeak + bounce
+        playTone(980, 1560, 0.06, 'sine', 0, 0.52);
+        playTone(1240, 880, 0.07, 'triangle', 0.065, 0.46);
+        break;
+      }
+      case 'creatureBird': {
+        // Cheerful titmouse double chirp
+        playTone(1480, 2120, 0.06, 'sine', 0, 0.55);
+        playTone(1640, 2360, 0.075, 'sine', 0.085, 0.58);
+        break;
+      }
+      case 'creatureDragon': {
+        // Tiny fiery puff + bright chime
+        playNoiseBurst(700, 2600, 0.14, 'bandpass', 0, 0.48, 1.4);
+        playTone(320, 680, 0.11, 'triangle', 0.02, 0.6);
+        break;
+      }
+      case 'creatureChime': {
+        // Twinkling starlight chime
+        playTone(1046.5, 1318.5, 0.11, 'sine', 0, 0.56);
+        playTone(1567.98, 2093, 0.14, 'sine', 0.055, 0.52);
+        break;
+      }
+      case 'introHarp': {
+        // Warm golden sunlit harp arpeggio (C major 9)
+        [261.63, 329.63, 392.0, 493.88, 587.33, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          playTone(f, f * 1.003, 0.95, 'triangle', idx * 0.11, 0.34);
+          playTone(f * 2, f * 2, 0.55, 'sine', idx * 0.11, 0.11);
+        });
+        break;
+      }
+      case 'shadowHorn': {
+        // Soft low mysterious forest horn + gentle dusk wind
+        playNoiseBurst(260, 720, 1.35, 'bandpass', 0, 0.24, 1.3);
+        playTone(110.0, 103.83, 1.65, 'sawtooth', 0.08, 0.11);
+        playTone(164.81, 155.56, 1.55, 'triangle', 0.14, 0.19);
+        playTone(82.41, 77.78, 1.8, 'sine', 0.05, 0.26);
+        break;
+      }
+      case 'sparkFlight': {
+        // Soaring crystalline melody following the golden spark arc
+        playNoiseBurst(1600, 4200, 0.75, 'bandpass', 0, 0.18, 2.4);
+        [523.25, 659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98].forEach((f, idx) => {
+          playTone(f, f * 1.015, 0.42, idx % 2 === 0 ? 'sine' : 'triangle', idx * 0.13, 0.34);
+        });
+        break;
+      }
+      case 'thunder': {
+        // Safe, velvety distant storm rumble + gentle crisp spark
+        playNoiseBurst(2600, 520, 0.22, 'bandpass', 0, 0.26, 1.5);
+        playNoiseBurst(420, 75, 0.78, 'lowpass', 0.04, 0.75, 0.9);
+        playTone(92, 46, 0.65, 'triangle', 0.05, 0.55);
+        break;
+      }
+      case 'quake': {
+        // Heavy footstep thud + tumbling stone pebbles
+        playTone(112, 38, 0.28, 'triangle', 0, 0.9);
+        playTone(76, 34, 0.34, 'sine', 0.06, 0.78);
+        playNoiseBurst(620, 140, 0.32, 'lowpass', 0.02, 0.68, 1.2);
+        playNoiseBurst(1600, 700, 0.14, 'bandpass', 0.16, 0.32, 2.0);
+        break;
+      }
+      case 'iceCrack': {
+        // Crisp sparkling frost shatter
+        playNoiseBurst(3800, 6200, 0.09, 'highpass', 0, 0.45, 2.2);
+        playTone(1396.9, 1760, 0.09, 'sine', 0, 0.52);
+        playTone(2093, 1568, 0.11, 'triangle', 0.04, 0.44);
+        break;
+      }
+      case 'fogWhoosh': {
+        // Airy velvet mist sweep
+        playNoiseBurst(320, 1100, 0.52, 'bandpass', 0, 0.34, 1.6);
+        playTone(246.9, 196.0, 0.38, 'sine', 0.04, 0.22);
+        break;
+      }
+      case 'shuffleTick': {
+        // Playful soft wooden swap click
+        playTone(520, 680, 0.07, 'triangle', 0, 0.5);
+        playTone(740, 560, 0.07, 'triangle', 0.08, 0.5);
+        break;
+      }
+      case 'veilPop': {
+        // Soft shimmering reveal pop
+        playNoiseBurst(1400, 3200, 0.1, 'bandpass', 0, 0.4, 2.4);
+        playTone(587.3, 1046.5, 0.16, 'sine', 0, 0.58);
+        playTone(880, 1318.5, 0.18, 'triangle', 0.05, 0.45);
+        break;
+      }
+      case 'sparkSpiral': {
+        // Rising golden shimmer bells as the spark spirals around Arina
+        [440, 554.37, 659.25, 880, 1108.73, 1318.51, 1760].forEach((f, idx) => {
+          playTone(f, f * 1.01, 0.62, 'sine', idx * 0.1, 0.32);
+        });
+        playTone(220, 440, 0.9, 'triangle', 0, 0.14);
+        break;
+      }
+      case 'logoFanfare': {
+        // Celebratory warm glowing chord + twinkle dust
+        playNoiseBurst(2200, 5400, 0.55, 'highpass', 0.1, 0.2);
+        [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          playTone(f, f * 1.005, 1.2, idx < 3 ? 'triangle' : 'sine', idx * 0.055, 0.32);
+        });
+        [1318.51, 1567.98, 2093].forEach((f, idx) => {
+          playTone(f, f * 1.01, 0.48, 'sine', 0.38 + idx * 0.09, 0.22);
+        });
+        break;
+      }
+      case 'slimePop': {
+        // Playful cartoon "бульк!" pop into sparkling loot
+        playTone(210, 620, 0.11, 'sine', 0, 0.58);
+        playTone(540, 190, 0.12, 'triangle', 0.06, 0.42);
+        playNoiseBurst(900, 2800, 0.09, 'bandpass', 0.04, 0.3, 2.2);
+        [1046.5, 1318.51, 1567.98].forEach((f, idx) => {
+          playTone(f, f * 1.02, 0.24, 'sine', 0.11 + idx * 0.045, 0.3);
+        });
         break;
       }
     }

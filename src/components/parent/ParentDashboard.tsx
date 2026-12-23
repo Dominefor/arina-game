@@ -8,13 +8,17 @@ import {
   Eye,
   EyeOff,
   Gift,
+  Lock,
   Palette,
   Plus,
   RefreshCw,
   Send,
+  Settings,
+  Target,
   Trash2,
   Upload,
   Volume2,
+  Wrench,
 } from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {
@@ -22,7 +26,9 @@ import {
   addDailyBonusMinutes,
   formatMinutesRu,
   getDailyLimitStatus,
+  normalizeDailyUsage,
 } from '../../data/dailyLimits';
+import {MONTHS_RU, formatBirthdayRu} from '../../data/birthday';
 import {
   getFocusRuleAccuracyBreakdown,
   normalizeFocusLabyrinthState,
@@ -57,11 +63,15 @@ import {
   getEffectiveParentPasswordHint,
 } from '../../state/parentPassword';
 import {isRunningStandalone} from '../pwa/PWAInstallBanner';
+import {ParentLockControlCard} from './ParentLockControlCard';
 import {ParentPasswordModal} from './ParentPasswordModal';
+
+export type ParentDashboardTab = 'progress' | 'daily' | 'tasks' | 'system';
 
 interface ParentDashboardProps {
   state: PlayerState;
   initialUnlocked?: boolean;
+  initialTab?: ParentDashboardTab;
   onUpdateState: (updater: (prev: PlayerState) => PlayerState) => void;
   onBack: () => void;
   onOpenStory?: () => void;
@@ -93,9 +103,17 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+let lastParentUnlockAt = 0;
+const PARENT_UNLOCK_TTL_MS = 3 * 60 * 1000;
+
+function isParentUnlockCacheValid(): boolean {
+  return lastParentUnlockAt > 0 && Date.now() - lastParentUnlockAt < PARENT_UNLOCK_TTL_MS;
+}
+
 export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   state,
   initialUnlocked = false,
+  initialTab = 'progress',
   onUpdateState,
   onBack,
   onOpenStory,
@@ -104,9 +122,14 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   onPreviewNewYearGift,
   onTrainTrickyFacts,
 }) => {
-  const [unlocked, setUnlocked] = useState(initialUnlocked);
+  const [unlocked, setUnlocked] = useState(
+    () => initialUnlocked || isParentUnlockCacheValid()
+  );
 
-  const [tab, setTab] = useState<'stats' | 'packs' | 'push'>('stats');
+  const [tab, setTab] = useState<ParentDashboardTab>(initialTab);
+  React.useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [pendingImport, setPendingImport] = useState<ImportBackupPreview | null>(null);
@@ -180,7 +203,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           title="Вход для родителей"
           subtitle="Введите родительский пароль для доступа к настройкам"
           cancelLabel="Вернуться в лагерь"
-          onSuccess={() => setUnlocked(true)}
+          onSuccess={() => {
+            lastParentUnlockAt = Date.now();
+            setUnlocked(true);
+          }}
           onCancel={onBack}
         />
       </div>
@@ -363,13 +389,29 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             Прогресс Арины · Свои задания · Напоминалки iPhone
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="game-btn rounded-xl border border-indigo-400/30 bg-indigo-950 px-3.5 py-2 text-xs font-bold text-white"
-        >
-          Вернуться в игру
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="parent-lock-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              lastParentUnlockAt = 0;
+              setUnlocked(false);
+              onBack();
+            }}
+            className="game-btn inline-flex items-center gap-1 rounded-xl border border-amber-300/35 bg-amber-500/15 px-3 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Заблокировать</span>
+          </button>
+          <button
+            type="button"
+            onClick={onBack}
+            className="game-btn rounded-xl border border-indigo-400/30 bg-indigo-950 px-3.5 py-2 text-xs font-bold text-white"
+          >
+            В игру
+          </button>
+        </div>
       </div>
 
       {statusMsg && (
@@ -378,42 +420,76 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* 4 Crisp Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="tablist" aria-label="Разделы родительской панели">
         <button
           type="button"
-          onClick={() => setTab('stats')}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold ${
-            tab === 'stats' ? 'bg-indigo-500 text-white' : 'bg-[#1a1740] text-indigo-200'
+          role="tab"
+          aria-selected={tab === 'progress'}
+          data-testid="parent-tab-progress"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setTab('progress');
+          }}
+          className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold whitespace-nowrap ${
+            tab === 'progress' ? 'bg-indigo-500 text-white shadow' : 'bg-[#1a1740] text-indigo-200'
           }`}
         >
-          <BarChart3 className="w-4 h-4" />
-          Статистика
+          <BarChart3 className="w-4 h-4 shrink-0" />
+          <span className="truncate">Успехи</span>
         </button>
         <button
           type="button"
-          onClick={() => setTab('packs')}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold ${
-            tab === 'packs' ? 'bg-indigo-500 text-white' : 'bg-[#1a1740] text-indigo-200'
+          role="tab"
+          aria-selected={tab === 'daily'}
+          data-testid="parent-tab-daily"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setTab('daily');
+          }}
+          className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold whitespace-nowrap ${
+            tab === 'daily' ? 'bg-indigo-500 text-white shadow' : 'bg-[#1a1740] text-indigo-200'
           }`}
         >
-          <BookOpen className="w-4 h-4" />
-          Задания
+          <Target className="w-4 h-4 shrink-0" />
+          <span className="truncate">Дела и Время</span>
         </button>
         <button
           type="button"
-          onClick={() => setTab('push')}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold ${
-            tab === 'push' ? 'bg-indigo-500 text-white' : 'bg-[#1a1740] text-indigo-200'
+          role="tab"
+          aria-selected={tab === 'tasks'}
+          data-testid="parent-tab-tasks"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setTab('tasks');
+          }}
+          className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold whitespace-nowrap ${
+            tab === 'tasks' ? 'bg-indigo-500 text-white shadow' : 'bg-[#1a1740] text-indigo-200'
           }`}
         >
-          <Bell className="w-4 h-4" />
-          Пуши
+          <Wrench className="w-4 h-4 shrink-0" />
+          <span className="truncate">Задания</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'system'}
+          data-testid="parent-tab-system"
+          onClick={() => {
+            audioEngine.playSfx('tap');
+            setTab('system');
+          }}
+          className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold whitespace-nowrap ${
+            tab === 'system' ? 'bg-indigo-500 text-white shadow' : 'bg-[#1a1740] text-indigo-200'
+          }`}
+        >
+          <Settings className="w-4 h-4 shrink-0" />
+          <span className="truncate">Система</span>
         </button>
       </div>
 
-      {/* TAB 1: Stats & Multiplication Heatmap + Audio */}
-      {tab === 'stats' && (
+      {/* TAB 1: Успехи (Weekly Summary + Heatmap + WT + FL Stats) */}
+      {tab === 'progress' && (
         <div className="space-y-4">
           {/* Weekly Summary Card: Неделя Арины */}
           {(() => {
@@ -526,7 +602,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             );
           })()}
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             {(
               [
                 ['+', 'Сложение'],
@@ -534,13 +610,15 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 ['×', 'Умножение'],
                 ['÷', 'Деление'],
                 ['attention', 'Внимательность'],
-              ] as Array<[MathOperation | 'attention', string]>
+                ['order-ops', 'Порядок'],
+              ] as Array<[MathOperation | 'attention' | 'order-ops', string]>
             ).map(([key, label]) => {
               const st = state.opStats[key] || {attempts: 0, correct: 0};
               const pct = st.attempts > 0 ? Math.round((st.correct / st.attempts) * 100) : null;
               return (
                 <div
                   key={key}
+                  data-testid={`parent-opstat-${key}`}
                   className="rounded-2xl border border-indigo-400/20 bg-[#1a1740] p-3 text-center"
                 >
                   <div className="text-[11px] font-bold text-indigo-300">{label}</div>
@@ -702,7 +780,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       className="rounded-2xl bg-black/25 border border-white/10 p-2.5 text-center"
                     >
                       <div className="text-[10.5px] font-bold text-sky-100 truncate">
-                        {entry.icon} {entry.shortLabel}
+                        {entry.icon} {entry.kind === 'stroop' ? 'Цвет букв (Струп)' : entry.shortLabel}
                       </div>
                       <div className="font-mono-nums text-base font-black text-white mt-0.5">
                         {entry.pct !== null ? `${entry.pct}%` : '—'}
@@ -717,6 +795,17 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             );
           })()}
 
+        </div>
+      )}
+
+      {/* TAB 2: Дела и Время (Parent Lock + Daily Limit + Strength Summary + Sleep Schedule) */}
+      {tab === 'daily' && (
+        <div className="space-y-4">
+          <ParentLockControlCard
+            state={state}
+            onUpdateState={onUpdateState}
+            onStatus={showStatus}
+          />
           {/* Daily Screen Time Limit Card */}
           {(() => {
             const todayKey = getLocalDateKey();
@@ -790,7 +879,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       }));
                       showStatus('Добавлено +15 минут на сегодня!');
                     }}
-                    className="game-btn rounded-2xl bg-emerald-400 py-2.5 text-xs font-black text-slate-950"
+                    className="game-btn min-w-0 rounded-2xl bg-emerald-400 px-2.5 py-2.5 text-xs font-black text-slate-950 leading-tight"
                   >
                     +15 мин на сегодня
                   </button>
@@ -805,7 +894,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       }));
                       showStatus('Добавлено +30 минут на сегодня!');
                     }}
-                    className="game-btn rounded-2xl bg-amber-400 py-2.5 text-xs font-black text-slate-950"
+                    className="game-btn min-w-0 rounded-2xl bg-amber-400 px-2.5 py-2.5 text-xs font-black text-slate-950 leading-tight"
                   >
                     +30 мин на сегодня
                   </button>
@@ -814,6 +903,136 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             );
           })()}
 
+          {/* Single-Quest Living Quest Card: Guitar only */}
+          {(() => {
+            const guitarCount = Math.max(0, Math.floor(state.realLifeQuests?.guitarCount ?? 0));
+            const milestoneProgress = Math.min(5, guitarCount);
+            const milestoneDone = guitarCount >= 5;
+            return (
+              <div
+                data-testid="parent-live-quests-card"
+                className="rounded-3xl border border-amber-300/35 bg-gradient-to-br from-[#2d1e47] via-[#1f1842] to-[#1a1740] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-black text-amber-200">
+                    Живые квесты
+                  </h2>
+                  <span className="text-[11px] font-extrabold text-amber-100 tabular-nums">
+                    +60 💎, +3 🪵
+                  </span>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-indigo-950/70 p-3 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-white">
+                        🎸 Гитара (10–15 мин)
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-bold text-indigo-200/90 tabular-nums">
+                        {milestoneProgress}/5 → Звёздная Гитара Барда
+                        {milestoneDone && guitarCount > 5 ? ` · всего занятий: ${guitarCount}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-xl px-2 py-1 text-[10.5px] font-black tabular-nums ${
+                        milestoneDone
+                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                          : 'bg-amber-400/20 text-amber-200 border border-amber-300/35'
+                      }`}
+                    >
+                      {milestoneDone ? 'Открыто ✓' : `${milestoneProgress}/5`}
+                    </span>
+                  </div>
+
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-300"
+                      style={{width: `${Math.min(100, (milestoneProgress / 5) * 100)}%`}}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="parent-guitar-quest-btn"
+                    onClick={() => {
+                      const nextCount = guitarCount + 1;
+                      audioEngine.playSfx(nextCount === 5 ? 'victory' : 'diamond');
+                      onUpdateState((prev) => {
+                        const updatedGuitarCount =
+                          Math.max(0, Math.floor(prev.realLifeQuests?.guitarCount ?? 0)) + 1;
+                        const nextOwned =
+                          updatedGuitarCount >= 5
+                            ? Array.from(new Set([...prev.ownedItems, 'weapon_bard_guitar']))
+                            : prev.ownedItems;
+                        return {
+                          ...prev,
+                          diamonds: prev.diamonds + 60,
+                          wood: prev.wood + 3,
+                          ownedItems: nextOwned,
+                          realLifeQuests: {
+                            ...(prev.realLifeQuests || {}),
+                            guitarCount: updatedGuitarCount,
+                          },
+                        };
+                      });
+                      showStatus(
+                        nextCount === 5
+                          ? '🎸 5/5! Звёздная Гитара Барда открыта! (+60 💎, +3 🪵)'
+                          : `Занятие на гитаре засчитано (${Math.min(5, nextCount)}/5): +60 💎, +3 🪵!`
+                      );
+                    }}
+                    className="game-btn w-full rounded-2xl bg-gradient-to-r from-amber-300 to-yellow-400 py-2.5 text-xs font-black text-slate-950 shadow hover:brightness-105"
+                  >
+                    Засчитать занятие 🎸 (+60 💎, +3 🪵)
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Compact Today's Strength Card */}
+          {(() => {
+            const todayUsage = normalizeDailyUsage(state.dailyUsage, getLocalDateKey());
+            return (
+              <div
+                data-testid="parent-today-strength-card"
+                className="rounded-3xl border border-amber-300/30 bg-gradient-to-br from-[#231d47] to-[#1a1740] p-4 space-y-2.5"
+              >
+                <div className="text-sm font-black text-amber-200">
+                  ✨ Сегодня Арина стала сильнее на:
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-2xl bg-indigo-950/75 border border-white/10 p-2.5">
+                    <div className="text-[10.5px] font-bold text-indigo-200">Дрова</div>
+                    <div className="font-mono-nums text-base font-black text-orange-300">
+                      +{todayUsage.todayEarnedWood} 🪵
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-indigo-950/75 border border-white/10 p-2.5">
+                    <div className="text-[10.5px] font-bold text-indigo-200">Задачки</div>
+                    <div className="font-mono-nums text-base font-black text-emerald-300">
+                      +{todayUsage.todayProblemsSolved}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-indigo-950/75 border border-white/10 p-2.5">
+                    <div className="text-[10.5px] font-bold text-indigo-200">Парк</div>
+                    <div className="font-mono-nums text-base font-black text-sky-300">
+                      {todayUsage.focusRunsToday}
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-indigo-300/20 bg-indigo-950/60 px-3 py-2 text-[11px] font-bold text-indigo-100/90">
+                  🌙 Сонный Костёр: с 20:00 до 07:30 лагерь мягко переходит в вечерний уютный ритм и напоминает Арине отдохнуть.
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* TAB 4: Система — Theme, Birthday, Audio, Password */}
+      {tab === 'system' && (
+        <div className="space-y-4">
           {/* Seasonal Forest Theme Card */}
           {(() => {
             const setting = normalizeSeasonalThemeSetting(state.seasonalTheme);
@@ -848,7 +1067,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                           }));
                           showStatus(`Оформление леса: ${opt.label}.`);
                         }}
-                        className={`game-btn rounded-xl px-2 py-2.5 text-[11px] font-black transition leading-tight ${
+                        className={`game-btn min-w-0 rounded-xl px-1.5 py-2.5 text-[11px] font-black transition leading-tight ${
                           isSelected
                             ? 'bg-sky-400 text-slate-950'
                             : 'bg-indigo-950/80 text-indigo-100 border border-white/10'
@@ -863,20 +1082,82 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 <p className="text-[11px] text-indigo-200/80 leading-relaxed">
                   В режиме «Авто по дате» новогодний снег, гирлянда и ёлочка включаются с 20 декабря по 10 января, а с 11 января автоматически возвращается обычный лес.
                 </p>
-                {onPreviewNewYearGift && (
-                  <button
-                    type="button"
-                    data-testid="parent-preview-ny-gift-btn"
-                    onClick={() => {
-                      audioEngine.playSfx('tap');
-                      onPreviewNewYearGift();
+              </div>
+            );
+          })()}
+
+          {/* Local Birthday Secret Card */}
+          {(() => {
+            const [bMonth = '', bDay = ''] = (state.birthdayDate ?? '').split('-');
+            const selectedMonthMeta = MONTHS_RU.find((m) => m.value === bMonth);
+            const maxDays = selectedMonthMeta?.days ?? 31;
+            const updateBirthday = (mm: string, dd: string) => {
+              if (!mm || !dd) {
+                onUpdateState((prev) => ({...prev, birthdayDate: undefined}));
+                showStatus('День рождения очищен.');
+                return;
+              }
+              const clampedDay = String(Math.min(Number(dd), MONTHS_RU.find((m) => m.value === mm)?.days ?? 31)).padStart(2, '0');
+              const value = `${mm}-${clampedDay}`;
+              onUpdateState((prev) => ({...prev, birthdayDate: value}));
+              showStatus(`Сохранено: День рождения — ${formatBirthdayRu(value)} 🎂`);
+            };
+            return (
+              <div
+                data-testid="parent-birthday-card"
+                className="rounded-3xl border border-pink-300/30 bg-gradient-to-br from-[#2d1c48] to-[#1a1740] p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-black text-white">
+                    <span>🎂</span>
+                    <span>Секретный «День Рождения»</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-pink-200">
+                    {formatBirthdayRu(state.birthdayDate)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <select
+                    data-testid="parent-birthday-month"
+                    value={bMonth}
+                    onChange={(e) => {
+                      const nextM = e.target.value;
+                      if (!nextM) {
+                        updateBirthday('', '');
+                      } else {
+                        updateBirthday(nextM, bDay || '01');
+                      }
                     }}
-                    className="game-btn inline-flex items-center justify-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-2.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 w-full sm:w-auto"
+                    className="rounded-xl border border-white/15 bg-indigo-950/90 px-2.5 py-2 font-bold text-white"
                   >
-                    <Gift className="w-4 h-4" />
-                    <span>Предпросмотр Новогоднего подарка</span>
-                  </button>
-                )}
+                    <option value="">Месяц…</option>
+                    {MONTHS_RU.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    data-testid="parent-birthday-day"
+                    value={bDay}
+                    disabled={!bMonth}
+                    onChange={(e) => updateBirthday(bMonth, e.target.value)}
+                    className="rounded-xl border border-white/15 bg-indigo-950/90 px-2.5 py-2 font-bold text-white disabled:opacity-45"
+                  >
+                    <option value="">День…</option>
+                    {Array.from({length: maxDays}, (_, idx) => {
+                      const dVal = String(idx + 1).padStart(2, '0');
+                      return (
+                        <option key={dVal} value={dVal}>
+                          {idx + 1}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <p className="text-[11px] text-indigo-200/80 leading-relaxed">
+                  Хранится только локально на устройстве и в резервной копии `.json`. В этот день в Лагере появится торт со свечами (+100 💎 и +5 🪵 раз в год!).
+                </p>
               </div>
             );
           })()}
@@ -1051,11 +1332,46 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </p>
           </form>
 
-          {/* Story Replay, Tour Replay & Safe Reset */}
+        </div>
+      )}
+
+      {/* TAB 3: Задания — Unlocks, New Year Gift Preview, Content Packs */}
+      {tab === 'tasks' && (
+        <div className="space-y-4">
+          {/* Unlock toggles */}
           <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
             <div className="text-sm font-black text-white">
-              Обучение и управление прогрессом
+              Доступ к локациям и играм
             </div>
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-pink-400/30 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white">
+                  Открыть все локации / Мастерскую сразу
+                </div>
+                <div className="text-[11px] text-indigo-200/85">
+                  Открывает Башню Слов, Парк Приключений и Творческую Мастерскую (раскраски и гитару) без ожидания 5-го дня.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="parent-unlock-all-locations-toggle"
+                checked={Boolean(state.unlockAllLocations)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  audioEngine.playSfx('tap');
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    unlockAllLocations: checked,
+                  }));
+                  showStatus(
+                    checked
+                      ? 'Все локации и Творческая Мастерская открыты!'
+                      : 'Восстановлено открытие локаций по шагам и на День 5.'
+                  );
+                }}
+                className="h-5 w-5 shrink-0 accent-pink-400 cursor-pointer"
+              />
+            </label>
             <label className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
               <div className="min-w-0">
                 <div className="text-xs font-black text-white">
@@ -1123,7 +1439,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   Открыть все правила Парка Приключений
                 </div>
                 <div className="text-[11px] text-indigo-200/85">
-                  Сразу открывает все 6 правил: Цвет/Форма, Струп, Числа, Слова, Память и Двойное.
+                  Сразу открывает все 6 правил: Цвет/Форма, Цвет букв (Струп), Числа, Слова, Память и Два правила.
                 </div>
               </div>
               <input
@@ -1149,6 +1465,60 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 className="h-5 w-5 shrink-0 accent-sky-400 cursor-pointer"
               />
             </label>
+            <label className="flex items-center justify-between gap-3 rounded-2xl border border-rose-300/25 bg-indigo-950/70 px-3.5 py-2.5 cursor-pointer">
+              <div className="min-w-0">
+                <div className="text-xs font-black text-white">
+                  Особые способности боссов
+                </div>
+                <div className="text-[11px] text-indigo-200/85">
+                  Мягкие с Ночи 25, сложные с Ночи 40
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                data-testid="parent-boss-powers-toggle"
+                checked={state.bossPowersEnabled ?? true}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  audioEngine.playSfx('tap');
+                  onUpdateState((prev) => ({
+                    ...prev,
+                    bossPowersEnabled: checked,
+                  }));
+                  showStatus(
+                    checked
+                      ? 'Способности боссов включены (мягкие с Ночи 25, сложные с Ночи 40).'
+                      : 'Способности боссов временно отключены.'
+                  );
+                }}
+                className="h-5 w-5 shrink-0 accent-rose-400 cursor-pointer"
+              />
+            </label>
+            {onPreviewNewYearGift && (
+              <button
+                type="button"
+                data-testid="parent-preview-ny-gift-btn"
+                onClick={() => {
+                  audioEngine.playSfx('tap');
+                  onPreviewNewYearGift();
+                }}
+                className="game-btn inline-flex items-center justify-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-2.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 w-full sm:w-auto"
+              >
+                <Gift className="w-4 h-4" />
+                <span>Предпросмотр Новогоднего подарка</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4 continued: Story Replay, Tour Replay & Safe Reset */}
+      {tab === 'system' && (
+        <div className="space-y-4">
+          <div className="rounded-3xl border border-indigo-400/20 bg-[#1a1740] p-4 space-y-3">
+            <div className="text-sm font-black text-white">
+              Обучение и управление прогрессом
+            </div>
             <div className="flex flex-wrap gap-2">
               {onOpenStory && (
                 <button
@@ -1175,7 +1545,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   className="game-btn inline-flex items-center gap-1.5 rounded-2xl bg-indigo-900 px-3.5 py-2.5 text-xs font-extrabold text-sky-200 hover:bg-indigo-800"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  Повторить обучение
+                  Пройти обучение заново (для проверки)
                 </button>
               )}
               {onResetGame && (
@@ -1200,8 +1570,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         </div>
       )}
 
-      {/* TAB 2: Content Packs + Backup + Updates */}
-      {tab === 'packs' && (
+      {/* TAB 3 continued: Content Packs */}
+      {tab === 'tasks' && (
         <div className="space-y-4">
           <form
             onSubmit={handleCreatePack}
@@ -1322,6 +1692,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                       ['find-operator', 'Найди знак'],
                       ['true-false', 'Правда / Ложь'],
                       ['logic-life', 'Логика и жизнь'],
+                      ['order-ops', 'Порядок действий'],
                     ] as Array<[QuestionFormat, string]>
                   ).map(([fmt, lbl]) => (
                     <button
@@ -1383,7 +1754,12 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      )}
 
+      {/* TAB 4 continued: Backup & App Updates */}
+      {tab === 'system' && (
+        <div className="space-y-4">
           {/* Backup & App Updates */}
           <div
             data-testid="parent-backup-card"
@@ -1463,8 +1839,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         </div>
       )}
 
-      {/* TAB 3: Push Reminders */}
-      {tab === 'push' && (
+      {/* TAB 4 continued: Push Reminders */}
+      {tab === 'system' && (
         <div className="rounded-3xl border border-indigo-400/25 bg-[#1a1740] p-4 space-y-4">
           <div
             className={`rounded-2xl border p-3 text-xs font-bold ${

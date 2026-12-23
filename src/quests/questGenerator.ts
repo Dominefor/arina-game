@@ -287,7 +287,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     id: 'fl_stroop_clean_daily',
     scope: 'daily',
     title: () => 'Ловушка цвета пройдена!',
-    description: (_, t) => `Обойди ${t} ловушек цвета (Струп) без ошибок в Парке Приключений`,
+    description: (_, t) => `Обойди ${t} ловушек цвета без ошибок в Парке Приключений`,
     metric: 'fl_stroop_clean',
     targets: [3, 5],
     rewardDiamonds: (t) => Math.min(40, Math.max(25, 18 + t * 4)),

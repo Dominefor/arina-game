@@ -18,9 +18,10 @@ import {
   getWeaponHitSfxName,
 } from '../../audio/AudioEngine';
 import {getCampfirePerks} from '../../data/campfireProgress';
+import {useWakeLock} from '../../hooks/useWakeLock';
 import {getItemById} from '../../data/wardrobeCatalog';
 import {getLocalDateKey} from '../../quests/questGenerator';
-import type {ExpeditionConfig, MathOperation, PlayerState} from '../../types/game';
+import type {ExpeditionConfig, MathOperation, PlayerState, QuestionFormat} from '../../types/game';
 import {ArinaAvatar} from '../../components/avatar/ArinaAvatar';
 import {MonsterSprite} from '../../components/monsters/MonsterSprite';
 import {BG_BOSS_DEFENSE} from '../../assets/backgrounds';
@@ -50,10 +51,19 @@ import {
 import {getBiomeForExpedition, pickMonstersForRun} from './content/biomesAndMonsters';
 import {getMilestoneForNight} from './content/bossChronicles';
 import {
+  BOSS_POWER_META,
+  type BossPowerConfig,
+  type BossPowerId,
+  getBossPowerConfig,
+  pickBossPowerForQuestion,
+  swapChoiceIndices,
+} from './content/bossPowers';
+import {
   type MathProblem,
   type SmartMixContext,
   generateUniqueProblem,
   scheduleRevanche,
+  shouldUseKeypadForProblem,
 } from './mathEngine';
 import {getUnlockState} from './progression';
 
@@ -67,12 +77,14 @@ export interface BattleResultSummary {
   firefliesCaught: number;
   revanchesWon: number;
   bossDefeated: boolean;
+  bossEnragedWin?: boolean;
   bossId?: string;
   milestoneNight?: number;
   encounteredMonsterIds: string[];
   factEvents: Array<{
     factKey?: string;
     operation: MathOperation;
+    format?: QuestionFormat;
     isAttention: boolean;
     tableNumber?: number;
     correct: boolean;
@@ -108,8 +120,15 @@ const ENTER_ANIM_CLASS: Record<EnemyEnterAnimKind, string> = {
 
 function renderMathPrompt(prompt: string, isWordProblem?: boolean): React.ReactNode {
   if (isWordProblem) return prompt;
-  const parts = prompt.split(/(\[\?\]|\?|[+\-−×÷=])/g);
+  const parts = prompt.split(/(\[\?\]|\?|[+\-−×÷=()])/g);
   return parts.map((part, idx) => {
+    if (part === '(' || part === ')') {
+      return (
+        <span key={idx} className="inline-block mx-0.5 text-cyan-200 font-black">
+          {part}
+        </span>
+      );
+    }
     if (part === '+' || part === '-' || part === '−' || part === '×' || part === '÷') {
       return (
         <span
@@ -171,6 +190,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     [state.campfireLevel]
   );
 
+  const isDedicatedOrderOps = config.presetId === 'order_ops' || config.formats.includes('order-ops');
+  const mixedOrderOpsCapRef = useRef<number>(2 + Math.floor(Math.random() * 2)); // 2 or 3 max per run
+  const mixedOrderOpsCountRef = useRef<number>(0);
+
   const mixContext = useMemo<SmartMixContext>(() => {
     const unlock = getUnlockState(state);
     const isCustom = !config.presetId || config.title === 'Свой заход';
@@ -184,8 +207,10 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       maxTable: unlock.maxTable,
       srsFacts: state.srsFacts,
       todayKey: getLocalDateKey(),
+      nightsSurvived: state.nightsSurvived,
+      allowOrderOpsMix: !isCustom && !isStrictWarmup && !isDedicatedOrderOps,
     };
-  }, [config.presetId, config.title, state]);
+  }, [config.presetId, config.title, state, isDedicatedOrderOps]);
 
   // Pick from 130 regular monsters + Night-milestone Boss from 40-boss roster (avoiding repeats)
   const monsters = useMemo(
@@ -205,19 +230,33 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     return undefined;
   }, [state.nightsSurvived, runBoss?.id]);
 
-  // Pre-build initial buffer of unique problems (no consecutive duplicates!)
+  // Pre-build initial buffer of unique problems (no consecutive duplicates, cap mixed order-ops at 2-3!)
   const initialQueue = useMemo(() => {
     const q: MathProblem[] = [];
+    let mixedOrderOpsUsed = 0;
+    const cap = mixedOrderOpsCapRef.current;
     for (let i = 0; i < totalStages + 6; i++) {
       const m = monsters[Math.min(i, monsters.length - 1)];
       const statusGrp = m ? getMonsterStatusMeta(m.trait).id : 'prize';
+      const allowMixNow = Boolean(mixContext.allowOrderOpsMix && mixedOrderOpsUsed < cap);
+      const baseCtx: SmartMixContext = {...mixContext, allowOrderOpsMix: allowMixNow};
       const ctx: SmartMixContext =
-        statusGrp === 'trickster' ? {...mixContext, preferAttentionChance: 0.65} : mixContext;
+        statusGrp === 'trickster' ? {...baseCtx, preferAttentionChance: 0.65} : baseCtx;
       const avoid = q.slice(-3).map((item) => item.prompt);
-      q.push(generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx));
+      const generated = generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx);
+      if (!isDedicatedOrderOps && generated.format === 'order-ops') {
+        mixedOrderOpsUsed++;
+      }
+      q.push(generated);
     }
     return q;
-  }, [config, state.factStats, state.contentPacks, totalStages, mixContext, monsters]);
+  }, [config, state.factStats, state.contentPacks, totalStages, mixContext, monsters, isDedicatedOrderOps]);
+
+  useEffect(() => {
+    if (!isDedicatedOrderOps) {
+      mixedOrderOpsCountRef.current = initialQueue.filter((p) => p.format === 'order-ops').length;
+    }
+  }, [initialQueue, isDedicatedOrderOps]);
 
   const firstMonster = monsters[0];
   const firstStatus = getMonsterStatusMeta(firstMonster.trait);
@@ -286,6 +325,21 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   );
   const [hintModal, setHintModal] = useState<MathProblem | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [consecutiveWrong, setConsecutiveWrong] = useState(0);
+  const [owlBreathPhase, setOwlBreathPhase] = useState<'idle' | 'inhale' | 'exhale' | 'done'>('idle');
+  const [idleNudgeMsg, setIdleNudgeMsg] = useState<string | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
+
+  // Boss power interactive states (reset cleanly per question)
+  const [bossChoicesOverride, setBossChoicesOverride] = useState<string[] | null>(null);
+  const [frozenIdx, setFrozenIdx] = useState<number | null>(null);
+  const [hiddenIdx, setHiddenIdx] = useState<number | null>(null);
+  const [foggyIndices, setFoggyIndices] = useState<number[]>([]);
+  const [shuffleFlash, setShuffleFlash] = useState(false);
+  const [quakeActive, setQuakeActive] = useState(false);
+  const [stormFlash, setStormFlash] = useState(false);
+
+  useWakeLock(true);
 
   // Keypad input buffer
   const [typedInput, setTypedInput] = useState('');
@@ -348,6 +402,117 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     [config.presetId, config.title, randomBiomeSeed]
   );
 
+  const useKeypad = useMemo(
+    () =>
+      shouldUseKeypadForProblem(
+        currentProblem,
+        config,
+        state.nightsSurvived,
+        state.stats?.expeditionsWon ?? 0,
+        isBossStage
+      ),
+    [currentProblem, config, state.nightsSurvived, state.stats?.expeditionsWon, isBossStage]
+  );
+
+  const bossPowerConfig = useMemo<BossPowerConfig>(() => {
+    if (!isBossStage) {
+      return {primary: 'none', secondary: null, isTutorialCalm: false};
+    }
+    return getBossPowerConfig(currentMonster, {
+      milestoneNight: milestoneInfo?.night,
+      nightsSurvived: state.nightsSurvived,
+      bossPowersEnabled: state.bossPowersEnabled ?? true,
+    });
+  }, [isBossStage, currentMonster, milestoneInfo?.night, state.nightsSurvived, state.bossPowersEnabled]);
+
+  const activeBossPower: BossPowerId = useMemo(() => {
+    if (!isBossStage || !currentProblem || bossPowerConfig.primary === 'none') {
+      return 'none';
+    }
+    return pickBossPowerForQuestion(bossPowerConfig, turnCounter);
+  }, [isBossStage, currentProblem, bossPowerConfig, turnCounter]);
+
+  // Apply gentle boss obstruction power per question when unlocked (Night 25+ soft, Night 40+ hard)
+  useEffect(() => {
+    setBossChoicesOverride(null);
+    setFrozenIdx(null);
+    setHiddenIdx(null);
+    setFoggyIndices([]);
+    setShuffleFlash(false);
+    setQuakeActive(false);
+    setStormFlash(false);
+
+    if (
+      !currentProblem ||
+      phase !== 'combat' ||
+      !isBossStage ||
+      bossAlarmActive ||
+      bossDossierOpen ||
+      bossIntroOpen ||
+      activeBossPower === 'none'
+    ) {
+      return undefined;
+    }
+
+    const timers: number[] = [];
+    const choiceLen = currentProblem.choices.length;
+
+    if (activeBossPower === 'quake') {
+      setQuakeActive(true);
+      timers.push(window.setTimeout(() => setQuakeActive(false), 450));
+    } else if (activeBossPower === 'storm') {
+      const triggerStorm = () => {
+        setStormFlash(true);
+        timers.push(window.setTimeout(() => setStormFlash(false), 900));
+      };
+      timers.push(window.setTimeout(triggerStorm, 1200));
+      const iv = window.setInterval(triggerStorm, 7000);
+      return () => {
+        window.clearInterval(iv);
+        for (const t of timers) window.clearTimeout(t);
+      };
+    } else if (!useKeypad && choiceLen >= 2) {
+      if (activeBossPower === 'frost') {
+        setFrozenIdx(Math.floor(Math.random() * choiceLen));
+      } else if (activeBossPower === 'hide_one') {
+        const distractors = currentProblem.choices
+          .map((c, idx) => ({c, idx}))
+          .filter((item) => item.c !== currentProblem.correctAnswer);
+        if (distractors.length > 0 && currentProblem.inputKind === 'number') {
+          setHiddenIdx(distractors[Math.floor(Math.random() * distractors.length)].idx);
+        }
+      } else if (activeBossPower === 'fog') {
+        const i1 = Math.floor(Math.random() * choiceLen);
+        const i2 = choiceLen >= 4 ? (i1 + 1 + Math.floor(Math.random() * (choiceLen - 1))) % choiceLen : -1;
+        setFoggyIndices(i2 >= 0 && i2 !== i1 ? [i1, i2] : [i1]);
+        timers.push(window.setTimeout(() => setFoggyIndices([]), 1650));
+      } else if (activeBossPower === 'shuffle' && choiceLen >= 3) {
+        setShuffleFlash(true);
+        const idxA = Math.floor(Math.random() * choiceLen);
+        const idxB = (idxA + 1 + Math.floor(Math.random() * (choiceLen - 1))) % choiceLen;
+        timers.push(
+          window.setTimeout(() => {
+            setBossChoicesOverride(swapChoiceIndices(currentProblem.choices, idxA, idxB));
+            setShuffleFlash(false);
+          }, 520)
+        );
+      }
+    }
+
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, [
+    currentProblem,
+    phase,
+    isBossStage,
+    bossAlarmActive,
+    bossDossierOpen,
+    bossIntroOpen,
+    activeBossPower,
+    useKeypad,
+  ]);
+
   // Switch music when reaching final boss
   useEffect(() => {
     if (phase === 'combat') {
@@ -409,6 +574,55 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProblem?.id, phase, hintModal, helpOpen, bossIntroOpen, bossDossierOpen, isTransitioning, bossAlarmActive]);
 
+  // 18-second gentle Idle Nudge (no timer pressure, dismissed on any tap/keypress)
+  useEffect(() => {
+    const clearIdle = () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+    clearIdle();
+    setIdleNudgeMsg(null);
+
+    if (
+      !currentProblem ||
+      phase !== 'combat' ||
+      hintModal ||
+      helpOpen ||
+      bossIntroOpen ||
+      bossDossierOpen ||
+      isTransitioning ||
+      bossAlarmActive
+    ) {
+      return undefined;
+    }
+
+    const nudges = [
+      'Не спеши, я в тебя верю! 🦉',
+      'Посмотри внимательно на знак ✨',
+      'Если трудно — всё равно попробуй! 💪',
+    ];
+    const scheduleIdle = () => {
+      clearIdle();
+      idleTimerRef.current = window.setTimeout(() => {
+        setIdleNudgeMsg(nudges[Math.floor(Math.random() * nudges.length)]);
+      }, 18000);
+    };
+    const handleActivity = () => {
+      setIdleNudgeMsg(null);
+      scheduleIdle();
+    };
+    scheduleIdle();
+    window.addEventListener('pointerdown', handleActivity, {passive: true});
+    window.addEventListener('keydown', handleActivity, {passive: true});
+    return () => {
+      clearIdle();
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+    };
+  }, [currentProblem?.id, phase, hintModal, helpOpen, bossIntroOpen, bossDossierOpen, isTransitioning, bossAlarmActive]);
+
   const showPopup = (text: string, color = '#fde047') => {
     const id = Date.now() + Math.random();
     setDamagePopup({id, text, color});
@@ -431,21 +645,51 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     lastShownPrompt?: string
   ): MathProblem[] => {
     const next = [...arr];
-    const ctx: SmartMixContext =
-      targetStatusGroup === 'trickster'
-        ? {...mixContext, preferAttentionChance: 0.65}
-        : mixContext;
+    const makeCtx = (extra?: Partial<SmartMixContext>): SmartMixContext => {
+      const allowMixNow = Boolean(
+        mixContext.allowOrderOpsMix && mixedOrderOpsCountRef.current < mixedOrderOpsCapRef.current
+      );
+      const base: SmartMixContext = {
+        ...mixContext,
+        allowOrderOpsMix: allowMixNow,
+        ...(targetStatusGroup === 'trickster' ? {preferAttentionChance: 0.65} : {}),
+        ...(extra || {}),
+      };
+      return base;
+    };
     while (next.length < 5) {
       const avoid = [
         ...(lastShownPrompt ? [lastShownPrompt] : []),
         ...next.slice(-3).map((p) => p.prompt),
       ];
-      next.push(generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx));
+      const generated = generateUniqueProblem(
+        config,
+        state.factStats,
+        state.contentPacks,
+        avoid,
+        Math.random,
+        makeCtx()
+      );
+      if (!isDedicatedOrderOps && generated.format === 'order-ops') {
+        mixedOrderOpsCountRef.current++;
+      }
+      next.push(generated);
     }
     // Never let the immediately upcoming prompt match the one just answered
     if (lastShownPrompt && next[0] && !next[0].isRevanche && next[0].prompt === lastShownPrompt) {
       const avoid = [lastShownPrompt, ...next.slice(1, 4).map((p) => p.prompt)];
-      next[0] = generateUniqueProblem(config, state.factStats, state.contentPacks, avoid, Math.random, ctx);
+      const replacement = generateUniqueProblem(
+        config,
+        state.factStats,
+        state.contentPacks,
+        avoid,
+        Math.random,
+        makeCtx()
+      );
+      if (!isDedicatedOrderOps && replacement.format === 'order-ops') {
+        mixedOrderOpsCountRef.current++;
+      }
+      next[0] = replacement;
     }
     // If transitioning onto a Trickster enemy, ensure the active prompt reflects trickster style when possible
     if (
@@ -458,14 +702,18 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         ...(lastShownPrompt ? [lastShownPrompt] : []),
         ...next.slice(1, 4).map((p) => p.prompt),
       ];
-      next[0] = generateUniqueProblem(
+      const replacement = generateUniqueProblem(
         config,
         state.factStats,
         state.contentPacks,
         avoid,
         Math.random,
-        {...mixContext, preferAttentionChance: 0.75}
+        makeCtx({preferAttentionChance: 0.75})
       );
+      if (!isDedicatedOrderOps && replacement.format === 'order-ops') {
+        mixedOrderOpsCountRef.current++;
+      }
+      next[0] = replacement;
     }
     return next;
   };
@@ -494,6 +742,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       firefliesCaught,
       revanchesWon,
       bossDefeated: didWin,
+      bossEnragedWin: didWin && (isBossEnraged || bossEnragedAnnounced),
       bossId: runBoss?.id,
       milestoneNight: didWin && milestoneInfo ? milestoneInfo.night : undefined,
       encounteredMonsterIds,
@@ -507,6 +756,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     isRevanche?: boolean;
     isAttentionClear?: boolean;
     wandBonusTriggered?: boolean;
+    bardBonusTriggered?: boolean;
     consumeQuestion: boolean;
     nextStreak: number;
   }) => {
@@ -538,7 +788,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
     // Crystal rewards + Prize double + Swift crit bonus
     let earnedHere = opts.isSuper ? 0 : 1;
-    if (opts.wandBonusTriggered) earnedHere += 1;
+    if (opts.wandBonusTriggered || opts.bardBonusTriggered) earnedHere += 1;
     if (opts.isCrit && !opts.isSuper) earnedHere += 1;
     if (isBossStage && !opts.isSuper) earnedHere += 1;
 
@@ -621,6 +871,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       showPopup(`ОРЛИНЫЙ ГЛАЗ! 👁 -${calc.damage}${gemTag}`, '#a78bfa');
     } else if (opts.wandBonusTriggered) {
       showPopup(`ПАЛОЧКА! -${calc.damage}${gemTag}`, '#f9a8d4');
+    } else if (opts.bardBonusTriggered) {
+      showPopup(`АККОРД БАРДА! ♪ -${calc.damage}${gemTag}`, '#fde047');
     } else if (opts.isCrit) {
       showPopup(`КРИТ! -${calc.damage}${gemTag}`, '#fde047');
     } else {
@@ -816,6 +1068,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       {
         factKey: currentProblem.factKey,
         operation: currentProblem.operation,
+        format: currentProblem.format,
         isAttention: currentProblem.isAttention,
         tableNumber: currentProblem.tableNumber,
         correct: isCorrect,
@@ -828,6 +1081,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       const critThresholdMs = getCritWindowMs(weaponEffect, statusMeta.id);
       const isCrit = config.tempo !== 'cozy' && elapsedMs < critThresholdMs;
       setStreak(nextStreak);
+      setConsecutiveWrong(0);
+      setIdleNudgeMsg(null);
       setBestStreak((b) => Math.max(b, nextStreak));
       setCorrectCount((c) => c + 1);
       setSuperCharge((s) => Math.min(superMax, s + 1));
@@ -838,6 +1093,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       }
 
       const wandBonusTriggered = weaponEffect === 'wand' && nextStreak > 0 && nextStreak % 5 === 0;
+      const bardBonusTriggered = weaponEffect === 'bard' && nextStreak > 0 && nextStreak % 4 === 0;
       const isAttentionClear =
         currentProblem.isAttention && currentProblem.format !== 'logic-life';
 
@@ -852,11 +1108,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         isRevanche: currentProblem.isRevanche,
         isAttentionClear,
         wandBonusTriggered,
+        bardBonusTriggered,
         consumeQuestion: true,
         nextStreak,
       });
     } else {
       setStreak(0);
+      setConsecutiveWrong((c) => c + 1);
+      setOwlBreathPhase('idle');
+      setIdleNudgeMsg(null);
       setSuperCharge(0);
       setMonsterShielded(true);
 
@@ -945,10 +1205,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }
   };
 
-  const useKeypad =
-    currentProblem?.inputKind === 'number' &&
-    !currentProblem.isWordProblem &&
-    (config.answerMode === 'keypad' || (config.answerMode === 'mix' && isBossStage));
+  const displayedChoices = bossChoicesOverride ?? currentProblem?.choices ?? [];
 
   // Victory Chest Screen (zero-scroll 100dvh)
   if (phase === 'chest') {
@@ -1026,9 +1283,20 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             ? 'border-rose-400/55 shadow-[0_0_26px_rgba(244,63,94,0.28)]'
             : 'border-white/15 shadow-xl'
         } p-2 sm:p-3 transition-transform ${
-          playerAnim === 'hurt' || bossAlarmActive ? 'animate-hit-shake' : ''
+          playerAnim === 'hurt' || bossAlarmActive
+            ? 'animate-hit-shake'
+            : quakeActive
+            ? 'animate-arena-quake'
+            : ''
         }`}
       >
+        {/* Soft Lightning Flash for Boss 'storm' power (Night 25+) */}
+        {stormFlash && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-25 bg-sky-200/25 animate-lightning-soft"
+          />
+        )}
         {/* Dramatic Dark Vignette Flash during cinematic boss entrance (~1.2s) */}
         {bossAlarmActive && (
           <div
@@ -1082,9 +1350,20 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               )}
             </div>
 
-            <div className="min-w-0 flex-1 text-center font-black text-white truncate px-1 text-xs">
+            <div className="min-w-0 flex-1 text-center font-black text-white truncate px-1 text-xs flex items-center justify-center gap-1.5">
               {isBossStage ? (
-                <span className="text-amber-300">Босс!</span>
+                <>
+                  <span className="text-amber-300">Босс!</span>
+                  {activeBossPower !== 'none' && (
+                    <span
+                      data-testid="active-boss-power-badge"
+                      className={`inline-flex items-center gap-0.5 rounded-lg border px-1.5 py-0.5 text-[10px] font-black ${BOSS_POWER_META[activeBossPower].badgeClass}`}
+                    >
+                      <span>{BOSS_POWER_META[activeBossPower].icon}</span>
+                      <span>{BOSS_POWER_META[activeBossPower].shortLabel}</span>
+                    </span>
+                  )}
+                </>
               ) : (
                 <span className="tabular-nums text-white/95">
                   Враг {stageIdx + 1}/{totalStages}
@@ -1179,16 +1458,26 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 useKeypad ? 'min-h-[120px] sm:min-h-[156px]' : 'min-h-[146px] sm:min-h-[186px]'
               }`}
             >
-              {/* Arina + Hopping Step animation */}
+              {/* Arina + Hopping Step animation + 18s Idle Nudge Cloud */}
               <div
-                className={`transition-transform ${
+                className={`relative transition-transform ${
                   playerAnim === 'lunge'
                     ? 'animate-lunge'
                     : arinaHopping
                     ? 'animate-arina-hop'
+                    : idleNudgeMsg
+                    ? 'animate-idle-nudge-bob'
                     : ''
                 }`}
               >
+                {idleNudgeMsg && (
+                  <div
+                    data-testid="math-idle-nudge"
+                    className="pointer-events-none absolute -top-9 left-0 z-30 max-w-[190px] rounded-2xl border border-amber-300/70 bg-[#261b4d]/95 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-100 shadow-lg leading-tight"
+                  >
+                    {idleNudgeMsg}
+                  </div>
+                )}
                 <ArinaAvatar
                   avatar={state.avatar}
                   className={useKeypad ? 'w-22 h-26 sm:w-30 sm:h-34' : 'w-24 h-28 sm:w-32 sm:h-36'}
@@ -1230,7 +1519,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                               ? '#f472b6'
                               : weaponEffect === 'pickaxe'
                               ? '#34d399'
-                              : weaponEffect === 'lantern'
+                              : weaponEffect === 'lantern' || weaponEffect === 'bard'
                               ? '#fbbf24'
                               : '#38bdf8'
                           }
@@ -1249,6 +1538,13 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                             points="88,20 92,30 102,32 94,39 96,49 88,43 80,49 82,39 74,32 84,30"
                             fill="#fde047"
                           />
+                        )}
+                        {weaponEffect === 'bard' && (
+                          <g fill="#fde047" fontWeight="900">
+                            <text x="56" y="42" fontSize="20" fill="#fbbf24">♪</text>
+                            <text x="84" y="28" fontSize="22" fill="#e879f9">♫</text>
+                            <text x="34" y="72" fontSize="16" fill="#fef08a">♪</text>
+                          </g>
                         )}
                       </g>
                     )}
@@ -1449,18 +1745,25 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             )}
             {!currentProblem.isRevanche &&
               !shadowVeilActive &&
+              currentProblem.format === 'order-ops' && (
+                <span className="text-cyan-300">🧮 Порядок действий · 2 шага</span>
+              )}
+            {!currentProblem.isRevanche &&
+              !shadowVeilActive &&
               currentProblem.format === 'logic-life' && (
                 <span className="text-amber-300">Логика и жизнь · Подумай в 2–3 шага</span>
               )}
             {!currentProblem.isRevanche &&
               !shadowVeilActive &&
               currentProblem.format !== 'logic-life' &&
+              currentProblem.format !== 'order-ops' &&
               currentProblem.isAttention && (
                 <span className="text-violet-300">Зоркий Глаз · Внимательность</span>
               )}
             {!currentProblem.isRevanche &&
               !shadowVeilActive &&
-              !currentProblem.isAttention && (
+              !currentProblem.isAttention &&
+              currentProblem.format !== 'order-ops' && (
                 <span className="text-indigo-300 inline-flex items-center gap-1">
                   <Swords className="w-3 h-3" />{' '}
                   {isBossStage ? 'Реши, чтобы отбросить Босса!' : 'Реши пример, чтобы нанести удар'}
@@ -1485,28 +1788,87 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
       {/* Answer Input Area: Crystals OR On-Screen Keypad */}
       {currentProblem && !useKeypad && (
-        <div className={`grid grid-cols-2 gap-2 shrink-0 ${isBossStage ? '' : 'pb-1'}`}>
-          {currentProblem.choices.map((choice, idx) => {
+        <div
+          className={`relative grid grid-cols-2 gap-2 shrink-0 ${isBossStage ? '' : 'pb-1'} ${
+            stormFlash ? 'opacity-65 transition-opacity duration-300' : 'transition-opacity duration-300'
+          }`}
+        >
+          {shuffleFlash && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 rounded-full border border-amber-300/70 bg-amber-950/90 px-2.5 py-0.5 text-sm font-black text-amber-200 shadow-lg"
+            >
+              ⇄
+            </div>
+          )}
+          {displayedChoices.map((choice, idx) => {
             const gemColors = [
               'from-emerald-500/30 to-emerald-700/40 border-emerald-400/50 hover:border-emerald-300',
               'from-sky-500/30 to-sky-700/40 border-sky-400/50 hover:border-sky-300',
               'from-violet-500/30 to-violet-700/40 border-violet-400/50 hover:border-violet-300',
               'from-pink-500/30 to-pink-700/40 border-pink-400/50 hover:border-pink-300',
             ];
+            const isFrozen = frozenIdx === idx;
+            const isHidden = hiddenIdx === idx;
+            const isFoggy = foggyIndices.includes(idx);
+            const isTrembling = activeBossPower === 'tremble';
             return (
               <button
                 key={`${choice}_${idx}`}
                 type="button"
                 disabled={isTransitioning || bossAlarmActive}
                 data-testid={`choice-btn-${idx}`}
-                onClick={() => handleAnswer(choice)}
-                className={`game-btn ${
+                onClick={() => {
+                  if (isFrozen) {
+                    audioEngine.playSfx('ruleBell');
+                    setFrozenIdx(null);
+                    return;
+                  }
+                  if (isHidden) {
+                    audioEngine.playSfx('tap');
+                    setHiddenIdx(null);
+                    return;
+                  }
+                  if (isFoggy) {
+                    audioEngine.playSfx('tap');
+                    setFoggyIndices((prev) => prev.filter((i) => i !== idx));
+                    return;
+                  }
+                  handleAnswer(choice);
+                }}
+                className={`game-btn relative overflow-hidden ${
                   isBossStage ? 'min-h-[54px] sm:min-h-[64px]' : 'min-h-[62px] sm:min-h-[68px]'
                 } rounded-2xl border-2 bg-gradient-to-b ${
                   gemColors[idx % gemColors.length]
-                } px-3 py-2 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums disabled:opacity-60`}
+                } px-3 py-2 text-xl sm:text-2xl font-black text-white shadow-md active:scale-95 transition font-mono-nums disabled:opacity-60 ${
+                  shuffleFlash ? 'animate-btn-swap-hint' : ''
+                } ${isTrembling ? 'animate-btn-tremble' : ''} ${
+                  isFrozen ? 'border-cyan-200 ring-2 ring-cyan-300/60' : ''
+                }`}
               >
-                {choice}
+                {isHidden ? (
+                  <span className="text-sm sm:text-base font-extrabold text-fuchsia-100">
+                    ? Вскрыть!
+                  </span>
+                ) : (
+                  <span className={isFoggy ? 'blur-[5px] opacity-65 transition' : ''}>
+                    {choice}
+                  </span>
+                )}
+                {isFrozen && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-end pr-2 bg-cyan-200/20 text-base"
+                  >
+                    ❄️
+                  </span>
+                )}
+                {isFoggy && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-violet-200/30 animate-fog-drift"
+                  />
+                )}
               </button>
             );
           })}
@@ -1663,7 +2025,24 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             <h3 className="mt-1 font-display text-xl font-black text-white">
               {hintModal.hintTitle}
             </h3>
-            {hintModal.divisionVisual ? (
+            {hintModal.orderOpsSteps ? (
+              <div
+                data-testid="order-ops-hint-steps"
+                className="mt-2.5 rounded-2xl border border-cyan-300/35 bg-indigo-950/90 p-3 text-left space-y-2"
+              >
+                <p className="text-xs font-extrabold text-cyan-200 leading-snug">
+                  {hintModal.orderOpsSteps.ruleNote}
+                </p>
+                <div className="space-y-1.5 font-mono-nums text-sm font-black">
+                  <div className="rounded-xl bg-black/30 px-3 py-1.5 text-amber-200">
+                    {hintModal.orderOpsSteps.step1}
+                  </div>
+                  <div className="rounded-xl bg-black/30 px-3 py-1.5 text-emerald-300">
+                    {hintModal.orderOpsSteps.step2}
+                  </div>
+                </div>
+              </div>
+            ) : hintModal.divisionVisual ? (
               <>
                 <div className="mt-2 rounded-2xl bg-indigo-950/90 px-3 py-2 font-mono-nums text-base font-black text-amber-200">
                   {hintModal.divisionVisual.dividend} ÷ {hintModal.divisionVisual.divisor} ={' '}
@@ -1695,9 +2074,55 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               Этот пример вернётся через пару ходов как <strong className="text-amber-300">РЕВАНШ!</strong>
             </div>
 
+            {consecutiveWrong >= 2 && (
+              <div
+                data-testid="owl-breath-box"
+                className="mt-3 rounded-2xl border border-emerald-300/40 bg-emerald-950/45 p-3 space-y-2"
+              >
+                {owlBreathPhase === 'idle' ? (
+                  <button
+                    type="button"
+                    data-testid="owl-breath-start-btn"
+                    onClick={() => {
+                      audioEngine.playSfx('ruleBell');
+                      setOwlBreathPhase('inhale');
+                      scheduleTimeout(() => setOwlBreathPhase('exhale'), 1500);
+                      scheduleTimeout(() => setOwlBreathPhase('done'), 3000);
+                    }}
+                    className="game-btn w-full rounded-xl border border-emerald-300/45 bg-emerald-500/20 py-2 text-xs font-black text-emerald-100 hover:bg-emerald-500/30"
+                  >
+                    🦉 Передохнуть (3 сек)
+                  </button>
+                ) : owlBreathPhase === 'done' ? (
+                  <p
+                    data-testid="owl-breath-done"
+                    className="text-xs font-extrabold text-emerald-100 leading-relaxed"
+                  >
+                    Ты молодец! Не спеши, посмотри ещё раз на знак — всё точно получится! ✨
+                  </p>
+                ) : (
+                  <div className="flex flex-col items-center gap-1.5 py-1">
+                    <div
+                      className={`flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-200/80 bg-gradient-to-br from-emerald-300/40 to-sky-400/35 shadow-[0_0_24px_rgba(52,211,153,0.55)] transition-transform duration-[1450ms] ease-in-out ${
+                        owlBreathPhase === 'inhale' ? 'scale-115' : 'scale-75'
+                      }`}
+                    >
+                      <span className="text-2xl" aria-hidden="true">🦉</span>
+                    </div>
+                    <div className="text-xs font-black text-emerald-200">
+                      {owlBreathPhase === 'inhale' ? 'Вдох…' : 'Выдох…'}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={handleCloseHintAndContinue}
+              onClick={() => {
+                setOwlBreathPhase('idle');
+                handleCloseHintAndContinue();
+              }}
               className="game-btn mt-4 w-full rounded-2xl bg-sky-400 py-3 font-black text-slate-950 hover:bg-sky-300 active:scale-95 transition"
             >
               Поняла, идём дальше!
@@ -1731,6 +2156,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           boss={currentMonster}
           hp={monsterHp}
           maxHp={monsterMaxHp}
+          powerConfig={bossPowerConfig}
           ctaLabel="⚔️ В бой!"
           onConfirm={() => {
             setBossDossierOpen(false);

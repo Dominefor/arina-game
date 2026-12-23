@@ -520,6 +520,22 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <line x1="13" y1="10" x2="13" y2="32" stroke="#fff" strokeWidth="1.5" />
           </g>
         );
+      case 'bard_guitar':
+        return (
+          <g transform="translate(122, 82) rotate(18)">
+            <rect x="11" y="-2" width="5" height="28" rx="2" fill="#451a03" stroke="#1e1b4b" strokeWidth="1.5" />
+            <rect x="9" y="-5" width="9" height="6" rx="2" fill={wc2} stroke="#1e1b4b" strokeWidth="1.5" />
+            <ellipse cx="13.5" cy="30" rx="9" ry="7.5" fill={wc1} stroke="#451a03" strokeWidth="2" />
+            <ellipse cx="13.5" cy="40" rx="11.5" ry="9.5" fill={wc1} stroke="#451a03" strokeWidth="2" />
+            <circle cx="13.5" cy="35" r="3.6" fill="#312e81" stroke="#fde047" strokeWidth="1" />
+            <polygon
+              points="13.5,32.5 14.3,34.4 16.3,34.5 14.8,35.8 15.2,37.7 13.5,36.6 11.8,37.7 12.2,35.8 10.7,34.5 12.7,34.4"
+              fill="#fef08a"
+            />
+            <line x1="12" y1="-1" x2="12" y2="43" stroke="#fff7ed" strokeWidth="0.9" opacity="0.9" />
+            <line x1="15" y1="-1" x2="15" y2="43" stroke="#fff7ed" strokeWidth="0.9" opacity="0.9" />
+          </g>
+        );
       case 'laser':
         return (
           <g transform="translate(124, 102) rotate(-8)">
@@ -740,17 +756,17 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         );
       case 'new_year_crown':
         return (
-          <g>
-            {/* Silver winter headband arch */}
+          <g transform="translate(0, -4)">
+            {/* Silver winter headband arch gently framing hair_arina_bun */}
             <path
-              d="M58 36 Q90 12 122 36"
+              d="M56 39 Q90 10 124 39"
               fill="none"
               stroke="#e0f2fe"
-              strokeWidth="4.2"
+              strokeWidth="4.4"
               strokeLinecap="round"
             />
             <path
-              d="M60 35 Q90 14 120 35"
+              d="M58 38 Q90 12 122 38"
               fill="none"
               stroke="#38bdf8"
               strokeWidth="1.6"
@@ -758,7 +774,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             />
             {/* Three sparkling snowflakes */}
             {[
-              {x: 90, y: 12, r: 8},
+              {x: 90, y: 10, r: 8.5},
               {x: 68, y: 24, r: 5.5},
               {x: 112, y: 24, r: 5.5},
             ].map((sf, i) => (
@@ -766,7 +782,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
                 <line x1={0} y1={-sf.r} x2={0} y2={sf.r} stroke="#f0f9ff" strokeWidth="2.1" strokeLinecap="round" />
                 <line x1={-sf.r * 0.87} y1={-sf.r * 0.5} x2={sf.r * 0.87} y2={sf.r * 0.5} stroke="#bae6fd" strokeWidth="1.9" strokeLinecap="round" />
                 <line x1={-sf.r * 0.87} y1={sf.r * 0.5} x2={sf.r * 0.87} y2={-sf.r * 0.5} stroke="#bae6fd" strokeWidth="1.9" strokeLinecap="round" />
-                <circle cx="0" cy="0" r={i === 0 ? 2.6 : 1.8} fill="#fde047" />
+                <circle cx="0" cy="0" r={i === 0 ? 2.8 : 1.8} fill="#fde047" />
               </g>
             ))}
             {/* Tiny warm festive fairy lights along the band */}

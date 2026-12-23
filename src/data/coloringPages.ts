@@ -595,13 +595,13 @@ export const COLORING_PAGES: ColoringPageDef[] = [
     ],
   },
 
-  // 15. Велосипед с корзинкой цветов (18 regions, 1 walk/sport quest OR Night 7)
+  // 15. Велосипед с корзинкой цветов (18 regions, Night 7)
   {
     id: 'flower_bike',
     title: 'Велосипед с корзинкой цветов',
     subtitle: 'Весенняя прогулка по парку',
-    unlockHint: 'За прогулку/спорт или Ночь 7',
-    isUnlocked: (state) => (state.realLifeQuests?.walkSportCount ?? 0) >= 1 || state.nightsSurvived >= 7,
+    unlockHint: 'Откроется на Ночи 7',
+    isUnlocked: (state) => state.nightsSurvived >= 7,
     frameAccent: '#f472b6',
     regions: [
       {id: 'sky', label: 'Ясное небо', d: 'M0 0 H360 V270 H0 Z'},

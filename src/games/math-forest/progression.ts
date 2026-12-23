@@ -92,6 +92,16 @@ export const MODE_UNLOCK_LADDER: UnlockDescriptor[] = [
     requireNight: 10,
     requirementLabel: 'Победи 9 раз или дойди до Ночи 10',
   },
+  {
+    id: 'order_ops',
+    kind: 'preset',
+    title: 'Порядок действий',
+    description: 'Примеры в 2 действия со скобками, умножением и делением!',
+    emoji: '🧮',
+    requireWins: 12,
+    requireNight: 13,
+    requirementLabel: 'Победи 12 раз или дойди до Ночи 13',
+  },
 ];
 
 export interface UnlockState {
@@ -130,6 +140,7 @@ export function getUnlockState(state: Pick<PlayerState, 'nightsSurvived' | 'stat
   if (has('keen_eye')) unlockedPresets.push('keen_eye');
   if (has('logic_stories')) unlockedPresets.push('logic_stories');
   if (has('night_deer_boss')) unlockedPresets.push('night_deer_boss');
+  if (has('order_ops')) unlockedPresets.push('order_ops');
 
   const unlockedOps: MathOperation[] = ['+', '-'];
   if (has('mul_hunt')) unlockedOps.push('×');
@@ -139,6 +150,7 @@ export function getUnlockState(state: Pick<PlayerState, 'nightsSurvived' | 'stat
   if (has('format_missing')) unlockedFormats.push('missing');
   if (has('keen_eye')) unlockedFormats.push('find-operator', 'true-false');
   if (has('logic_stories')) unlockedFormats.push('logic-life');
+  if (has('order_ops')) unlockedFormats.push('order-ops');
 
   const maxTable: 5 | 9 = has('tables_full') ? 9 : 5;
 

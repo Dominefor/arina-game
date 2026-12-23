@@ -23,6 +23,11 @@ import {HubAquaParkPortalSvg} from '../../games/focus-labyrinth/FocusVisuals';
 import {MiniChristmasTree, MiniSantaHat, SnowfallOverlay, WarmGarland} from '../../theme/SeasonalDecor';
 import type {ActiveSeasonalTheme} from '../../theme/seasons';
 import {getHubTimeOfDay, type HubTimeOfDay} from './timeOfDay';
+import {
+  getArtStudioLockedMessage,
+  getArtStudioProgress,
+  getEffectiveFtueStage,
+} from '../../state/ftue';
 
 const HUB_SPRITE_MODULES = import.meta.glob('../../assets/hub/*.{webp,png}', {
   eager: true,
@@ -48,11 +53,15 @@ const SPRITE_AQUA = getHubSprite('hub-aqua');
 interface CampHubProps {
   state: PlayerState;
   hasUnclaimedQuests: boolean;
+  hasCampfireBadge?: boolean;
   seasonalTheme?: ActiveSeasonalTheme;
   showNewYearGift?: boolean;
+  showBirthdayGift?: boolean;
+  warnBannerText?: string | null;
   onNavigate: (screen: ScreenId) => void;
   onOpenCampfireModal: () => void;
   onOpenNewYearGift?: () => void;
+  onOpenBirthdayGift?: () => void;
   onOpenPetCare?: () => void;
 }
 
@@ -97,11 +106,15 @@ const FIREFLIES = [
 export const CampHub: React.FC<CampHubProps> = ({
   state,
   hasUnclaimedQuests,
+  hasCampfireBadge = false,
   seasonalTheme = 'default',
   showNewYearGift = false,
+  showBirthdayGift = false,
+  warnBannerText = null,
   onNavigate,
   onOpenCampfireModal,
   onOpenNewYearGift,
+  onOpenBirthdayGift,
   onOpenPetCare,
 }) => {
   const isNewYear = seasonalTheme === 'new_year';
@@ -148,6 +161,8 @@ export const CampHub: React.FC<CampHubProps> = ({
   const [facingLeft, setFacingLeft] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [showHubHint, setShowHubHint] = useState(true);
+  const [moonSwayKey, setMoonSwayKey] = useState(0);
+  const [treeShakeKey, setTreeShakeKey] = useState(0);
   const dragPointerId = useRef<number | null>(null);
   const pointerDownScreen = useRef<{x: number; y: number; time: number} | null>(null);
   const seqRef = useRef(0);
@@ -405,6 +420,16 @@ export const CampHub: React.FC<CampHubProps> = ({
   const todayKey = getLocalDateKey();
   const dailySynergy = normalizeDailySynergy(state.dailySynergy, todayKey);
   const portalCharges = getPortalChargesStatus(state, todayKey);
+  const ftueStage = getEffectiveFtueStage(state);
+  const isFtue = ftueStage !== 'complete';
+  const artStudioProgress = getArtStudioProgress(state);
+
+  const lockClass = (unlockedInFtue: boolean) =>
+    isFtue && !unlockedInFtue ? 'blur-[3px] opacity-35 pointer-events-none select-none' : '';
+  const activeRingClass = (isTarget: boolean) =>
+    isFtue && isTarget
+      ? 'z-30 ring-4 ring-amber-300/85 shadow-[0_0_32px_rgba(251,191,36,0.75)] animate-pulse'
+      : '';
 
   return (
     <div
@@ -488,20 +513,61 @@ export const CampHub: React.FC<CampHubProps> = ({
             />
           ))}
         {FIREFLIES.map((f, idx) => (
-          <div
+          <button
             key={`ff-${idx}`}
+            type="button"
+            aria-label="Поймать светлячка"
+            onClick={(e) => {
+              e.stopPropagation();
+              audioEngine.playSfx('diamond');
+              spawnHeart(parseFloat(f.l), parseFloat(f.t), '✨');
+            }}
             style={{left: f.l, top: f.t, animationDelay: f.d}}
-            className={`animate-float-slow absolute rounded-full ${
-              timeOfDay === 'evening'
-                ? 'h-2.5 w-2.5 bg-amber-200/95 shadow-[0_0_16px_#fde047]'
-                : timeOfDay === 'morning'
-                ? 'h-1.5 w-1.5 bg-yellow-100/55 shadow-[0_0_8px_#fef08a]'
-                : timeOfDay === 'day'
-                ? 'h-1.5 w-1.5 bg-amber-100/45 shadow-[0_0_6px_#fef3c7]'
-                : 'h-2 w-2 bg-amber-300/80 shadow-[0_0_12px_#fde047]'
-            }`}
-          />
+            className="pointer-events-auto animate-float-slow absolute -translate-x-1/2 -translate-y-1/2 p-2.5 -m-2.5 rounded-full focus:outline-none z-20"
+          >
+            <span
+              className={`block rounded-full ${
+                timeOfDay === 'evening'
+                  ? 'h-2.5 w-2.5 bg-amber-200/95 shadow-[0_0_16px_#fde047]'
+                  : timeOfDay === 'morning'
+                  ? 'h-1.5 w-1.5 bg-yellow-100/55 shadow-[0_0_8px_#fef08a]'
+                  : timeOfDay === 'day'
+                  ? 'h-1.5 w-1.5 bg-amber-100/45 shadow-[0_0_6px_#fef3c7]'
+                  : 'h-2 w-2 bg-amber-300/80 shadow-[0_0_12px_#fde047]'
+              }`}
+            />
+          </button>
         ))}
+        {/* Interactive Crescent Moon Easter Egg (evening / midnight / morning) */}
+        {timeOfDay !== 'day' && (
+          <button
+            key={`moon-${moonSwayKey}`}
+            type="button"
+            data-testid="hub-moon-easter-egg"
+            onClick={(e) => {
+              e.stopPropagation();
+              audioEngine.playSfx('ruleBell');
+              setMoonSwayKey((k) => k + 1);
+              spawnHeart(82, 10, '⭐');
+              spawnHeart(78, 13, '✨');
+              spawnHeart(87, 14, '⋆');
+            }}
+            aria-label="Волшебный месяц"
+            style={{right: '6%', top: '3%'}}
+            className={`pointer-events-auto absolute z-20 flex h-12 w-12 items-center justify-center rounded-full focus:outline-none ${
+              moonSwayKey > 0 ? 'animate-moon-sway' : ''
+            }`}
+          >
+            <span className="h-9 w-9 rounded-full bg-amber-100/15 blur-md absolute" aria-hidden="true" />
+            <svg viewBox="0 0 36 36" className="relative h-8 w-8 drop-shadow-[0_0_10px_rgba(254,243,199,0.75)]">
+              <path
+                d="M22 4 A14 14 0 1 0 31 27 A11 11 0 1 1 22 4 Z"
+                fill="#fef3c7"
+                opacity="0.92"
+              />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* Live Campfire Glow, Trails, Stone Circle & Symmetric Benches (fallback SVG scenery only if image missing) */}
@@ -684,18 +750,43 @@ export const CampHub: React.FC<CampHubProps> = ({
       <button
         type="button"
         data-testid="hub-art-studio-btn"
+        disabled={isFtue}
+        tabIndex={isFtue ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue) return;
+          if (!artStudioProgress.unlocked) {
+            audioEngine.playSfx('tap');
+            showToast(getArtStudioLockedMessage(state), 5200);
+            return;
+          }
           audioEngine.playSfx('pageFlip');
           onNavigate('art-studio');
         }}
-        aria-label="Творческая Мастерская — раскраски и гитара"
+        aria-label={
+          artStudioProgress.unlocked
+            ? 'Творческая Мастерская — раскраски и гитара'
+            : `Творческая Мастерская откроется на День 5 (${artStudioProgress.currentDays}/${artStudioProgress.requiredDays})`
+        }
         style={{left: '13%', top: '14%'}}
-        className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 rounded-2xl border border-pink-300/55 bg-[#241645]/90 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(244,114,182,0.35)] hover:scale-105 active:scale-95 transition"
+        className={`game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 rounded-2xl border px-2.5 py-1.5 transition ${
+          artStudioProgress.unlocked
+            ? 'border-pink-300/55 bg-[#241645]/90 shadow-[0_6px_18px_rgba(244,114,182,0.35)] hover:scale-105 active:scale-95'
+            : 'border-indigo-300/30 bg-[#151133]/90 opacity-75 hover:opacity-95'
+        } ${lockClass(false)}`}
       >
-        <span className="text-lg leading-none" aria-hidden="true">🎨</span>
-        <span className="text-[9.5px] font-black text-pink-100 whitespace-nowrap leading-none">
-          Мастерская
+        <span className="relative text-lg leading-none" aria-hidden="true">
+          🎨
+          {!artStudioProgress.unlocked && (
+            <span className="absolute -right-2 -top-1 text-[10px]">🔒</span>
+          )}
+        </span>
+        <span
+          className={`text-[9.5px] font-black whitespace-nowrap leading-none ${
+            artStudioProgress.unlocked ? 'text-pink-100' : 'text-amber-200/90'
+          }`}
+        >
+          {artStudioProgress.unlocked ? 'Мастерская' : 'День 5'}
         </span>
       </button>
 
@@ -703,14 +794,19 @@ export const CampHub: React.FC<CampHubProps> = ({
       <button
         type="button"
         data-testid="hub-quests-board"
+        disabled={isFtue && ftueStage !== 'quests'}
+        tabIndex={isFtue && ftueStage !== 'quests' ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue && ftueStage !== 'quests') return;
           audioEngine.playSfx('tap');
           walkToAndRun(50, 26, () => onNavigate('quests'));
         }}
         aria-label="Доска Квестов"
         style={{left: '50%', top: '20%'}}
-        className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1"
+        className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1 transition ${lockClass(
+          ftueStage === 'quests'
+        )} ${activeRingClass(ftueStage === 'quests')}`}
       >
         <div className="relative group-hover:scale-105 transition-transform">
           <span
@@ -746,7 +842,7 @@ export const CampHub: React.FC<CampHubProps> = ({
               <rect x="72" y="28" width="8" height="10" rx="2" fill="#fde047" stroke="#78350f" strokeWidth="1.5" />
             </svg>
           )}
-          {hasUnclaimedQuests && (
+          {(hasUnclaimedQuests || ftueStage === 'quests') && (
             <span className="absolute top-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-rose-500 text-xs font-black text-white shadow-md animate-bounce">
               !
             </span>
@@ -761,14 +857,19 @@ export const CampHub: React.FC<CampHubProps> = ({
       <button
         type="button"
         data-testid="hub-style-tent"
+        disabled={isFtue && ftueStage !== 'wardrobe'}
+        tabIndex={isFtue && ftueStage !== 'wardrobe' ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue && ftueStage !== 'wardrobe') return;
           audioEngine.playSfx('tap');
           walkToAndRun(23, 35, () => onNavigate('wardrobe'));
         }}
         aria-label="Домик Стиля — Гардероб"
         style={{left: '21%', top: '32%'}}
-        className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 rounded-2xl p-1"
+        className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-300 rounded-2xl p-1 transition ${lockClass(
+          ftueStage === 'wardrobe'
+        )} ${activeRingClass(ftueStage === 'wardrobe')}`}
       >
         <div className="relative group-hover:scale-105 transition-transform">
           <span
@@ -805,6 +906,11 @@ export const CampHub: React.FC<CampHubProps> = ({
               <polygon points="73,16 74.5,19.5 78,20 75.5,22 76,25 73,23.5 70,25 70.5,22 68,20 71.5,19.5" fill="#fde047" />
             </svg>
           )}
+          {ftueStage === 'wardrobe' && (
+            <span className="absolute top-0 right-0 flex h-6 w-6 items-center justify-center rounded-full bg-pink-500 text-xs font-black text-white shadow-md animate-bounce">
+              🎁
+            </span>
+          )}
         </div>
         <span className="-mt-1.5 rounded-lg bg-[#13112c]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-pink-200 shadow whitespace-nowrap">
           Домик Стиля
@@ -815,8 +921,11 @@ export const CampHub: React.FC<CampHubProps> = ({
       <button
         type="button"
         data-testid="hub-crystal-portal"
+        disabled={isFtue && ftueStage !== 'mine'}
+        tabIndex={isFtue && ftueStage !== 'mine' ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue && ftueStage !== 'mine') return;
           audioEngine.playSfx('portal');
           walkToAndRun(mathModule.portalPosition.x, mathModule.portalPosition.y + 6, () =>
             onNavigate('expedition-setup')
@@ -824,7 +933,9 @@ export const CampHub: React.FC<CampHubProps> = ({
         }}
         aria-label="Портал Кристальная Шахта — Играть"
         style={{left: `${mathModule.portalPosition.x}%`, top: `${mathModule.portalPosition.y}%`}}
-        className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 rounded-2xl p-1"
+        className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 rounded-2xl p-1 transition ${lockClass(
+          ftueStage === 'mine'
+        )} ${activeRingClass(ftueStage === 'mine')}`}
       >
         <div className="relative group-hover:scale-105 transition-transform">
           <span
@@ -888,8 +999,11 @@ export const CampHub: React.FC<CampHubProps> = ({
           key={animal.id}
           type="button"
           data-testid={`saved-animal-${animal.id}`}
+          disabled={isFtue}
+          tabIndex={isFtue ? -1 : 0}
           onClick={(e) => {
             e.stopPropagation();
+            if (isFtue) return;
             audioEngine.playSfx('pet');
             const pos = animal.seatPos || {x: 50, y: 50};
             spawnHeart(pos.x, pos.y - 6, '❤️');
@@ -902,7 +1016,9 @@ export const CampHub: React.FC<CampHubProps> = ({
           }}
           aria-label={`${animal.name} у костра`}
           style={{left: `${animal.seatPos?.x ?? 50}%`, top: `${animal.seatPos?.y ?? 50}%`}}
-          className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 hover:scale-110 active:scale-95 transition"
+          className={`game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 hover:scale-110 active:scale-95 transition ${lockClass(
+            false
+          )}`}
         >
           <PetSprite petId={animal.petId} className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-md" />
         </button>
@@ -912,11 +1028,12 @@ export const CampHub: React.FC<CampHubProps> = ({
       <button
         type="button"
         data-testid="hub-campfire-btn"
+        disabled={isFtue}
+        tabIndex={isFtue ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue) return;
           audioEngine.playSfx('diamond');
-          const compliment = pickNextCompliment();
-          showToast(`🔥 ${compliment}`, 4000);
           spawnHeart(50, 38, '🔥');
           walkToAndRun(50, 56, () => {
             onOpenCampfireModal();
@@ -924,10 +1041,21 @@ export const CampHub: React.FC<CampHubProps> = ({
         }}
         aria-label="Костёр 99 Ночей — нажми для улучшений и дров"
         style={{left: '50%', top: '45%'}}
-        className="game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1"
+        className={`game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1 transition ${lockClass(
+          false
+        )}`}
       >
         <div className="relative flex h-24 w-28 items-center justify-center">
           <div className="pointer-events-none absolute inset-0 rounded-full bg-orange-500/35 blur-lg animate-pulse" />
+          {!isFtue && hasCampfireBadge && (
+            <span
+              data-testid="hub-campfire-badge"
+              aria-label="Новые награды или улучшение у Костра"
+              className="absolute right-2 top-1 z-30 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#13112c] bg-rose-500 text-[10px] font-black text-white shadow-[0_0_10px_rgba(244,63,94,0.85)] animate-bounce"
+            >
+              !
+            </span>
+          )}
           {/* Rising sparks */}
           <span
             style={{left: '36%', bottom: '45%', animationDelay: '0s'}}
@@ -966,60 +1094,87 @@ export const CampHub: React.FC<CampHubProps> = ({
         </div>
       </button>
 
-      {/* Seasonal Mini Christmas Tree beside Campfire */}
+      {/* Interactive Seasonal Mini Christmas Tree beside Campfire */}
       {isNewYear && (
-        <div
-          style={{left: '67%', top: '46%'}}
-          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
-          aria-hidden="true"
-        >
-          <MiniChristmasTree className="w-13 h-17 sm:w-16 sm:h-20" />
-        </div>
-      )}
-
-      {/* Pulsing New Year Gift Box (Jan 1-10 or parent test mode, after 1 completed run) */}
-      {showNewYearGift && onOpenNewYearGift && (
         <button
+          key={`tree-${treeShakeKey}`}
           type="button"
-          data-testid="hub-new-year-gift-btn"
+          data-testid="hub-ny-tree-easter-egg"
+          disabled={isFtue}
           onClick={(e) => {
             e.stopPropagation();
-            audioEngine.playSfx('diamond');
-            onOpenNewYearGift();
+            if (isFtue) return;
+            audioEngine.playSfx('creatureChime');
+            setTreeShakeKey((k) => k + 1);
+            spawnHeart(66, 38, '❄️');
+            spawnHeart(70, 40, '✨');
+            spawnHeart(63, 42, '❄️');
           }}
-          aria-label="Новогодний подарок — нажми, чтобы открыть!"
-          style={{left: '34%', top: '61%'}}
-          className="game-btn absolute z-30 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group"
+          style={{left: '67%', top: '46%'}}
+          aria-label="Новогодняя ёлочка — нажми для снежинок!"
+          className={`game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 focus:outline-none ${
+            treeShakeKey > 0 ? 'animate-tree-shake' : ''
+          }`}
         >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-full bg-amber-300/35 blur-lg animate-pulse"
-          />
-          <svg
-            viewBox="0 0 64 64"
-            className="relative w-12 h-12 sm:w-14 sm:h-14 animate-float-slow drop-shadow-[0_6px_16px_rgba(251,191,36,0.65)] group-hover:scale-110 transition-transform"
-          >
-            <ellipse cx="32" cy="57" rx="18" ry="4.5" fill="#040d14" opacity="0.52" />
-            <rect x="11" y="28" width="42" height="27" rx="5" fill="#e11d48" stroke="#881337" strokeWidth="2.2" />
-            <rect x="28" y="28" width="8" height="27" fill="#fde047" />
-            <rect x="8" y="21" width="48" height="10" rx="3.5" fill="#f43f5e" stroke="#881337" strokeWidth="2.2" />
-            <rect x="28" y="21" width="8" height="10" fill="#fef08a" />
-            <path d="M32 21 C20 8 10 14 18 21 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.8" />
-            <path d="M32 21 C44 8 54 14 46 21 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="1.8" />
-            <circle cx="32" cy="20" r="3.5" fill="#fef08a" stroke="#ca8a04" strokeWidth="1.6" />
-          </svg>
-          <span className="-mt-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-400 px-2 py-0.5 text-[9.5px] font-black text-white shadow animate-pulse whitespace-nowrap">
-            🎁 Подарок!
-          </span>
+          <MiniChristmasTree className="w-13 h-17 sm:w-16 sm:h-20" />
         </button>
+      )}
+
+      {/* Tidy Right-Side Round Mini-Buttons (New Year Gift & Birthday Cake) */}
+      {!isFtue && ((showNewYearGift && onOpenNewYearGift) || (showBirthdayGift && onOpenBirthdayGift)) && (
+        <div className="absolute right-2.5 top-[10.5%] z-30 flex flex-col items-end gap-2">
+          {showNewYearGift && onOpenNewYearGift && (
+            <button
+              type="button"
+              data-testid="hub-new-year-gift-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                audioEngine.playSfx('diamond');
+                onOpenNewYearGift();
+              }}
+              aria-label="Новогодний подарок — нажми, чтобы открыть!"
+              className="game-btn flex flex-col items-center gap-0.5 rounded-2xl border border-amber-300/65 bg-[#2a153a]/92 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(244,63,94,0.4)] hover:scale-105 active:scale-95 transition"
+            >
+              <span className="text-lg leading-none animate-bounce" aria-hidden="true">
+                🎁
+              </span>
+              <span className="text-[9.5px] font-black text-amber-200 whitespace-nowrap leading-none">
+                Подарок
+              </span>
+            </button>
+          )}
+          {showBirthdayGift && onOpenBirthdayGift && (
+            <button
+              type="button"
+              data-testid="hub-birthday-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                audioEngine.playSfx('victory');
+                onOpenBirthdayGift();
+              }}
+              aria-label="Праздничный торт — День рождения!"
+              className="game-btn flex flex-col items-center gap-0.5 rounded-2xl border border-pink-300/70 bg-[#2d1646]/92 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(244,114,182,0.45)] hover:scale-105 active:scale-95 transition"
+            >
+              <span className="text-lg leading-none animate-pulse" aria-hidden="true">
+                🎂
+              </span>
+              <span className="text-[9.5px] font-black text-pink-100 whitespace-nowrap leading-none">
+                Торт
+              </span>
+            </button>
+          )}
+        </div>
       )}
 
       {/* 4. ILLUSTRATED WORD TOWER (new hub-tower.webp sprite + fallback SVG) */}
       <button
         type="button"
         data-testid="hub-word-tower"
+        disabled={isFtue}
+        tabIndex={isFtue ? -1 : 0}
         onClick={(e) => {
           e.stopPropagation();
+          if (isFtue) return;
           audioEngine.playSfx('portal');
           walkToAndRun(wordTowerModule.portalPosition.x + 2, wordTowerModule.portalPosition.y - 6, () =>
             onNavigate('word-tower')
@@ -1030,7 +1185,9 @@ export const CampHub: React.FC<CampHubProps> = ({
           left: `${Math.max(22, wordTowerModule.portalPosition.x)}%`,
           top: `${wordTowerModule.portalPosition.y}%`,
         }}
-        className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1 z-20"
+        className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-2xl p-1 z-20 transition ${lockClass(
+          false
+        )}`}
       >
         <div className="relative group-hover:scale-105 transition-transform">
           <span
@@ -1100,8 +1257,11 @@ export const CampHub: React.FC<CampHubProps> = ({
         <button
           type="button"
           data-testid="hub-focus-labyrinth"
+          disabled={isFtue}
+          tabIndex={isFtue ? -1 : 0}
           onClick={(e) => {
             e.stopPropagation();
+            if (isFtue) return;
             audioEngine.playSfx('splash');
             walkToAndRun(
               Math.min(76, focusModule.portalPosition.x) - 2,
@@ -1114,7 +1274,9 @@ export const CampHub: React.FC<CampHubProps> = ({
             left: `${Math.min(76, focusModule.portalPosition.x)}%`,
             top: `${focusModule.portalPosition.y}%`,
           }}
-          className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 rounded-2xl p-1 z-20"
+          className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 rounded-2xl p-1 z-20 transition ${lockClass(
+            false
+          )}`}
         >
           <div className="relative group-hover:scale-105 transition-transform">
             <span
@@ -1159,8 +1321,11 @@ export const CampHub: React.FC<CampHubProps> = ({
         <button
           key={mod.id}
           type="button"
+          disabled={isFtue}
+          tabIndex={isFtue ? -1 : 0}
           onClick={(e) => {
             e.stopPropagation();
+            if (isFtue) return;
             audioEngine.playSfx('tap');
             walkToAndRun(mod.portalPosition.x, mod.portalPosition.y - 4, () => {
               showToast(`${mod.title}: скоро откроется в следующем обновлении!`);
@@ -1171,7 +1336,9 @@ export const CampHub: React.FC<CampHubProps> = ({
             left: `${Math.min(73, mod.portalPosition.x)}%`,
             top: `${mod.portalPosition.y}%`,
           }}
-          className="game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center opacity-90 hover:opacity-100 transition group"
+          className={`game-btn absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center opacity-90 hover:opacity-100 transition group ${lockClass(
+            false
+          )}`}
         >
           <div className="relative group-hover:scale-105 transition-transform">
             <svg viewBox="0 0 76 72" className="w-17 h-16 drop-shadow-lg" aria-hidden="true">
@@ -1213,8 +1380,11 @@ export const CampHub: React.FC<CampHubProps> = ({
         />
         <button
           type="button"
+          disabled={isFtue}
+          tabIndex={isFtue ? -1 : 0}
           onClick={(e) => {
             e.stopPropagation();
+            if (isFtue) return;
             audioEngine.playSfx('pet');
             const pos = simRef.current.petPos;
             spawnHeart(pos.x, pos.y - 6, '💛');
@@ -1228,7 +1398,7 @@ export const CampHub: React.FC<CampHubProps> = ({
             }
           }}
           aria-label="Забота о питомце"
-          className="game-btn relative p-1 rounded-full active:scale-110 transition"
+          className={`game-btn relative p-1 rounded-full active:scale-110 transition ${lockClass(false)}`}
         >
           <PetSprite petId={state.avatar.pet} className="w-11 h-11 drop-shadow-lg" />
           {isNewYear && (
@@ -1296,59 +1466,73 @@ export const CampHub: React.FC<CampHubProps> = ({
         </>
       )}
 
-      {/* Compact Top Bar: Triad of the Day (3 worlds + Big Chest) + Optional Hint/Toast */}
+      {/* Compact Top Bar: Triad of the Day (3 worlds + Big Chest) OR FTUE Step Hint + Optional Toast */}
       <div className="pointer-events-none absolute top-1.5 left-0 right-0 z-40 flex flex-col items-center gap-1 px-2">
-        <button
-          type="button"
-          data-testid="hub-daily-triad-pill"
-          onClick={(e) => {
-            e.stopPropagation();
-            audioEngine.playSfx('tap');
-            const doneCount =
-              (dailySynergy.mathDone ? 1 : 0) +
-              (dailySynergy.wordDone ? 1 : 0) +
-              (dailySynergy.focusDone ? 1 : 0);
-            showToast(
-              dailySynergy.bonusClaimed
-                ? `🏆 Большой Сундук Дня открыт (+${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет)!`
-                : `Тройной Сундук Дня (${doneCount}/3): сыграй в Шахты, Башню и Парк Приключений сегодня → +${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет!`,
-              4500
-            );
-          }}
-          aria-label="Тройной Сундук Дня — 3 игры"
-          className="pointer-events-auto game-btn flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-[#13112c]/88 px-2.5 py-1 shadow-lg backdrop-blur-sm hover:border-amber-200/75 active:scale-95 transition"
-        >
-          {(
-            [
-              {id: 'math', icon: '⚔️', done: dailySynergy.mathDone, label: 'Шахты'},
-              {id: 'word', icon: '🗼', done: dailySynergy.wordDone, label: 'Башня'},
-              {id: 'focus', icon: '🎢', done: dailySynergy.focusDone, label: 'Парк'},
-            ] as const
-          ).map((item) => (
-            <span
-              key={item.id}
-              title={`${item.label}: ${item.done ? 'пройдено' : 'ждёт тебя'}`}
-              className={`relative flex h-5.5 w-5.5 items-center justify-center rounded-full text-[11px] border transition ${
-                item.done
-                  ? 'border-emerald-300 bg-emerald-400/25 shadow-[0_0_8px_rgba(52,211,153,0.55)]'
-                  : 'border-white/20 bg-white/8 opacity-75'
-              }`}
-            >
-              <span>{item.icon}</span>
-              {item.done && (
-                <Check className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 text-slate-950 p-0.5" />
-              )}
-            </span>
-          ))}
-          <span className="h-3.5 w-[1px] bg-white/15" aria-hidden="true" />
-          <span
-            className={`text-[10.5px] font-black whitespace-nowrap ${
-              dailySynergy.bonusClaimed ? 'text-emerald-300' : 'text-amber-200'
-            }`}
+        {isFtue ? (
+          <div
+            data-testid="ftue-hub-banner"
+            className="pointer-events-auto max-w-sm rounded-2xl border-2 border-amber-300/80 bg-[#151136]/95 px-3.5 py-1.5 text-center shadow-[0_6px_22px_rgba(251,191,36,0.35)]"
           >
-            {dailySynergy.bonusClaimed ? '🏆 Готово!' : '🎁 Сундук дня'}
-          </span>
-        </button>
+            <span className="text-[11px] font-black text-amber-200 leading-snug">
+              {ftueStage === 'mine' && '✨ Жми на Кристальную Шахту — твой первый поход!'}
+              {ftueStage === 'quests' && '🏆 Ура, победа! Забери первую награду на Доске Квестов!'}
+              {ftueStage === 'wardrobe' && '👗 Загляни в Домик Стиля — примерь подарок!'}
+            </span>
+          </div>
+        ) : warnBannerText ? (
+          <div
+            data-testid="hub-priority-warn-banner"
+            className="pointer-events-auto max-w-xs rounded-full border border-amber-300/55 bg-[#2a1d10]/92 px-3 py-1 text-center text-[10.5px] font-black text-amber-100 shadow-lg backdrop-blur-sm"
+          >
+            {warnBannerText}
+          </div>
+        ) : !dailySynergy.bonusClaimed ? (
+          <button
+            type="button"
+            data-testid="hub-daily-triad-pill"
+            onClick={(e) => {
+              e.stopPropagation();
+              audioEngine.playSfx('tap');
+              const doneCount =
+                (dailySynergy.mathDone ? 1 : 0) +
+                (dailySynergy.wordDone ? 1 : 0) +
+                (dailySynergy.focusDone ? 1 : 0);
+              showToast(
+                `Тройной Сундук Дня (${doneCount}/3): сыграй в Шахты, Башню и Парк Приключений сегодня → +${DAILY_SYNERGY_REWARD.diamonds} 💎, +${DAILY_SYNERGY_REWARD.wood} 🪵 и самоцвет!`,
+                4500
+              );
+            }}
+            aria-label="Тройной Сундук Дня — 3 игры"
+            className="pointer-events-auto game-btn flex items-center gap-1.5 rounded-full border border-amber-300/40 bg-[#13112c]/88 px-2.5 py-1 shadow-lg backdrop-blur-sm hover:border-amber-200/75 active:scale-95 transition"
+          >
+            {(
+              [
+                {id: 'math', icon: '⚔️', done: dailySynergy.mathDone, label: 'Шахты'},
+                {id: 'word', icon: '🗼', done: dailySynergy.wordDone, label: 'Башня'},
+                {id: 'focus', icon: '🎢', done: dailySynergy.focusDone, label: 'Парк'},
+              ] as const
+            ).map((item) => (
+              <span
+                key={item.id}
+                title={`${item.label}: ${item.done ? 'пройдено' : 'ждёт тебя'}`}
+                className={`relative flex h-5.5 w-5.5 items-center justify-center rounded-full text-[11px] border transition ${
+                  item.done
+                    ? 'border-emerald-300 bg-emerald-400/25 shadow-[0_0_8px_rgba(52,211,153,0.55)]'
+                    : 'border-white/20 bg-white/8 opacity-75'
+                }`}
+              >
+                <span>{item.icon}</span>
+                {item.done && (
+                  <Check className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 text-slate-950 p-0.5" />
+                )}
+              </span>
+            ))}
+            <span className="h-3.5 w-[1px] bg-white/15" aria-hidden="true" />
+            <span className="text-[10.5px] font-black whitespace-nowrap text-amber-200">
+              🎁 Сундук дня
+            </span>
+          </button>
+        ) : null}
 
         {toastMsg ? (
           <div
@@ -1371,7 +1555,7 @@ export const CampHub: React.FC<CampHubProps> = ({
               </button>
             )}
           </div>
-        ) : showHubHint ? (
+        ) : !isFtue && showHubHint ? (
           <div
             data-testid="hub-hint-strip"
             className="rounded-full border border-indigo-300/25 bg-[#13112c]/82 px-3 py-0.5 text-[10px] font-bold text-indigo-100/90 text-center shadow-md transition-opacity duration-300"

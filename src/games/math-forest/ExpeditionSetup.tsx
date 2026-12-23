@@ -21,6 +21,7 @@ import type {
 import {getPortalChargesStatus} from '../../data/dailyLimits';
 import {getItemById} from '../../data/wardrobeCatalog';
 import {getLocalDateKey} from '../../quests/questGenerator';
+import {getEffectiveFtueStage} from '../../state/ftue';
 import {
   PET_SHORT_BADGE,
   WEAPON_SHORT_BADGE,
@@ -48,6 +49,7 @@ const FORMAT_OPTIONS: Array<{id: QuestionFormat; label: string; example: string}
   {id: 'find-operator', label: 'Найди знак', example: '8 [?] 4 = 32'},
   {id: 'true-false', label: 'Правда / Ложь', example: '7 × 8 = 54'},
   {id: 'logic-life', label: 'Логика и жизнь', example: 'Задачи в 2–3 шага'},
+  {id: 'order-ops', label: 'Порядок действий', example: '12 + 4 × 3 = ?'},
 ];
 
 const OP_LABELS: Record<MathOperation, {label: string; colorClass: string}> = {
@@ -70,6 +72,7 @@ const MYSTERY_HALL_ORDER: Record<string, number> = {
   keen_eye: 4,
   logic_stories: 5,
   night_deer_boss: 6,
+  order_ops: 7,
 };
 
 function formatWinCountLabel(wins: number): string {
@@ -148,6 +151,14 @@ const ModePresetIcon: React.FC<{presetId: string}> = ({presetId}) => {
           <polygon points="26,38 30,38 28,41" fill="#fbcfe8" />
         </svg>
       );
+    case 'order_ops':
+      return (
+        <svg viewBox="0 0 56 56" className="w-10 h-10 shrink-0" aria-hidden="true">
+          <rect x="2" y="2" width="52" height="52" rx="14" fill="#083344" stroke="#22d3ee" strokeWidth="2" />
+          <text x="28" y="25" textAnchor="middle" fill="#a5f3fc" fontSize="13" fontWeight="900">( + )</text>
+          <text x="28" y="42" textAnchor="middle" fill="#fde047" fontSize="14" fontWeight="900">× ÷</text>
+        </svg>
+      );
     case 'logic_stories':
     default:
       return (
@@ -210,10 +221,11 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   onStart,
   onBack,
 }) => {
+  const isFtueMineStep = getEffectiveFtueStage(state) === 'mine';
   const [setupTab, setSetupTab] = useState<'presets' | 'custom'>('presets');
   const [chargeTipOpen, setChargeTipOpen] = useState(false);
   const [showIntro, setShowIntro] = useState<boolean>(
-    () => allowAutoIntro && !state.mathForestIntroSeen
+    () => allowAutoIntro && !state.mathForestIntroSeen && getEffectiveFtueStage(state) !== 'mine'
   );
   const [custom, setCustom] = useState<ExpeditionConfig>(() => {
     const initialUnlock = getUnlockState(state);
@@ -299,11 +311,13 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
   const canShowRandomCard = !isFirstRun && (totalWins >= 1 || nightsSurvived >= 2 || unlockState.isBypassed);
 
   const unlockedPresets = EXPEDITION_PRESETS.filter((p) =>
-    unlockState.unlockedPresets.includes(p.id)
+    isFtueMineStep ? p.id === 'sunny_warmup' : unlockState.unlockedPresets.includes(p.id)
   );
-  const lockedPresets = EXPEDITION_PRESETS.filter(
-    (p) => !unlockState.unlockedPresets.includes(p.id)
-  ).sort((a, b) => (MYSTERY_HALL_ORDER[a.id] ?? 99) - (MYSTERY_HALL_ORDER[b.id] ?? 99));
+  const lockedPresets = isFtueMineStep
+    ? []
+    : EXPEDITION_PRESETS.filter(
+        (p) => !unlockState.unlockedPresets.includes(p.id)
+      ).sort((a, b) => (MYSTERY_HALL_ORDER[a.id] ?? 99) - (MYSTERY_HALL_ORDER[b.id] ?? 99));
 
   return (
     <div className="w-full px-3 pt-2.5 pb-28 max-w-5xl mx-auto space-y-2.5 no-scrollbar">
@@ -323,7 +337,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
           </button>
           <h1
             data-testid="expedition-setup-title"
-            className="font-display text-lg sm:text-2xl font-black text-white leading-tight whitespace-nowrap"
+            className="font-display text-[15.5px] sm:text-2xl font-black text-white leading-tight truncate"
           >
             Кристальные Шахты
           </h1>
@@ -387,52 +401,61 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
         </div>
       )}
 
-      {/* Row 2: Calm 2-Way Switcher (Походы | Настроить) */}
-      <div
-        data-testid="expedition-setup-tabs"
-        className={`grid grid-cols-2 gap-1.5 rounded-2xl bg-[#110e2c] border border-indigo-400/20 p-1 transition-opacity ${
-          isFirstRun && setupTab === 'presets' ? 'opacity-75' : ''
-        }`}
-        role="tablist"
-        aria-label="Режим выбора похода"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={setupTab === 'presets'}
-          data-testid="tab-presets-btn"
-          onClick={() => {
-            audioEngine.playSfx('tap');
-            setSetupTab('presets');
-          }}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition whitespace-nowrap ${
-            setupTab === 'presets'
-              ? 'bg-indigo-500/35 border border-indigo-400/50 text-white shadow-sm'
-              : 'border border-transparent text-indigo-200/65 hover:bg-white/5 hover:text-indigo-100'
-          }`}
+      {/* Row 2: Calm 2-Way Switcher (hidden during FTUE Step 1 for distraction-free first battle) */}
+      {isFtueMineStep ? (
+        <div
+          data-testid="ftue-mine-banner"
+          className="rounded-2xl border border-amber-300/50 bg-gradient-to-r from-emerald-950/80 via-[#1d1747]/90 to-amber-950/60 px-4 py-2.5 text-center text-xs font-extrabold text-amber-100 shadow-lg"
         >
-          <Map className="w-3.5 h-3.5 shrink-0" />
-          <span>Походы</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={setupTab === 'custom'}
-          data-testid="tab-custom-btn"
-          onClick={() => {
-            audioEngine.playSfx('tap');
-            setSetupTab('custom');
-          }}
-          className={`game-btn flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition whitespace-nowrap ${
-            setupTab === 'custom'
-              ? 'bg-indigo-500/35 border border-indigo-400/50 text-white shadow-sm'
-              : 'border border-transparent text-indigo-200/65 hover:bg-white/5 hover:text-indigo-100'
+          ✨ Твой первый поход! Жми на яркую кнопку <span className="text-emerald-300 font-black">«В бой!»</span> — остальные залы откроются сразу после победы!
+        </div>
+      ) : (
+        <div
+          data-testid="expedition-setup-tabs"
+          className={`grid grid-cols-2 gap-1.5 rounded-2xl bg-[#110e2c] border border-indigo-400/20 p-1 transition-opacity ${
+            isFirstRun && setupTab === 'presets' ? 'opacity-75' : ''
           }`}
+          role="tablist"
+          aria-label="Режим выбора похода"
         >
-          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-          <span>Настроить</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={setupTab === 'presets'}
+            data-testid="tab-presets-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setSetupTab('presets');
+            }}
+            className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition whitespace-nowrap ${
+              setupTab === 'presets'
+                ? 'bg-indigo-500/35 border border-indigo-400/50 text-white shadow-sm'
+                : 'border border-transparent text-indigo-200/65 hover:bg-white/5 hover:text-indigo-100'
+            }`}
+          >
+            <Map className="w-3.5 h-3.5 shrink-0" />
+            <span>Походы</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={setupTab === 'custom'}
+            data-testid="tab-custom-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              setSetupTab('custom');
+            }}
+            className={`game-btn flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-black transition whitespace-nowrap ${
+              setupTab === 'custom'
+                ? 'bg-indigo-500/35 border border-indigo-400/50 text-white shadow-sm'
+                : 'border border-transparent text-indigo-200/65 hover:bg-white/5 hover:text-indigo-100'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>Настроить</span>
+          </button>
+        </div>
+      )}
 
       {/* TAB 1: Expeditions List */}
       {setupTab === 'presets' && (
@@ -442,6 +465,7 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
               const reward = getPresetRewardPreview(preset.config);
               const isAttention = preset.id === 'keen_eye';
               const isLogic = preset.id === 'logic_stories';
+              const isOrderOps = preset.id === 'order_ops';
               const isMulHunt = preset.id === 'mul_hunt';
               const effectiveSubtitle =
                 isMulHunt && unlockState.maxTable === 5
@@ -507,6 +531,8 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
                         <span className="text-violet-200">👁 Внимательность · Знаки и ловушки</span>
                       ) : isLogic ? (
                         <span className="text-orange-200">🧠 Логика · Задачи в 2–3 шага</span>
+                      ) : isOrderOps ? (
+                        <span className="text-cyan-200">🧮 Скобки, × и ÷ · Сначала главное!</span>
                       ) : (
                         preset.config.operations.slice(0, 2).map((op, i) => (
                           <React.Fragment key={op}>
@@ -525,6 +551,8 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-xl bg-[#10b981] px-3.5 py-1.5 text-xs font-black text-slate-950 shadow ${
+                        preset.id === 'sunny_warmup' ? 'btn-shimmer ' : ''
+                      }${
                         isFirstRun && preset.id === 'sunny_warmup'
                           ? 'animate-emerald-cta-pulse'
                           : ''
@@ -748,7 +776,8 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-2">
               {FORMAT_OPTIONS.map((f) => {
-                const isUnlocked = unlockState.unlockedFormats.includes(f.id);
+                const isUnlocked =
+                  f.id === 'order-ops' || unlockState.unlockedFormats.includes(f.id);
                 const active = isUnlocked && custom.formats.includes(f.id);
                 const reqDesc =
                   f.id === 'missing'
@@ -914,15 +943,16 @@ export const ExpeditionSetup: React.FC<ExpeditionSetupProps> = ({
             type="button"
             onClick={() => {
               audioEngine.playSfx('portal');
-              const safeFormats = custom.formats.filter((f) =>
-                unlockState.unlockedFormats.includes(f)
+              const safeFormats = custom.formats.filter(
+                (f) => f === 'order-ops' || unlockState.unlockedFormats.includes(f)
               );
               onStart({
                 ...custom,
+                isManualAnswerMode: true,
                 formats: safeFormats.length > 0 ? safeFormats : ['classic'],
               });
             }}
-            className="game-btn w-full flex items-center justify-center gap-2 rounded-2xl bg-[#10b981] py-3.5 text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-[0.98] transition"
+            className="game-btn btn-shimmer w-full flex items-center justify-center gap-2 rounded-2xl bg-[#10b981] py-3.5 text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-[0.98] transition"
           >
             <Play className="w-4 h-4 fill-current" />
             В бой!

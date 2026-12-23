@@ -120,7 +120,7 @@ test('coloring page unlocks respond to nights, guitar/walk quests, tower floor, 
   );
   assert.equal(
     find('flower_bike').isUnlocked({...base, realLifeQuests: {walkSportCount: 1}}),
-    true
+    false
   );
   assert.equal(find('flower_bike').isUnlocked({...base, nightsSurvived: 7}), true);
   assert.equal(
@@ -178,6 +178,34 @@ test('coloring palette has 16 solid colors and 4 gradients unlockable via artSpa
     isArtColorUnlocked(GRADIENT_ART_COLORS[3], {
       campfireLevel: 1,
       realLifeQuests: {artSparks: 4},
+    }),
+    false
+  );
+  assert.equal(
+    isArtColorUnlocked(GRADIENT_ART_COLORS[3], {
+      campfireLevel: 1,
+      artStudio: {artworks: {}, framedPageId: null, artSparks: 4},
+    }),
+    true
+  );
+
+  const firstPage = COLORING_PAGES[0];
+  const fullRegionColors: Record<string, string> = {};
+  for (const r of firstPage.regions) fullRegionColors[r.id] = 'c_amber';
+  assert.equal(
+    isArtColorUnlocked(GRADIENT_ART_COLORS[0], {
+      campfireLevel: 1,
+      artStudio: {
+        artworks: {
+          [firstPage.id]: {
+            pageId: firstPage.id,
+            regionColors: fullRegionColors,
+            stickers: [],
+          },
+        },
+        framedPageId: null,
+        artSparks: 0,
+      },
     }),
     true
   );

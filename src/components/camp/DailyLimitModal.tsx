@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Clock, Gem, Lock, Settings, Sparkles} from 'lucide-react';
+import {Clock, Gem, Lock, Settings} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
 import {formatMinutesRu, getDailyLimitStatus, normalizeDailyUsage} from '../../data/dailyLimits';
 import {getLocalDateKey} from '../../quests/questGenerator';
@@ -70,21 +70,48 @@ export const DailyLimitModal: React.FC<DailyLimitModalProps> = ({
           </p>
         </div>
 
-        {/* Today summary */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl bg-indigo-950/85 border border-white/10 p-3">
-            <div className="text-[11px] font-bold text-indigo-300">Забегов сегодня</div>
-            <div className="font-mono-nums text-xl font-black text-emerald-300 mt-0.5 flex items-center justify-center gap-1">
-              <Sparkles className="w-4 h-4" />
-              {usage.todayRuns}
+        {/* Warm "Today you grew stronger by:" summary card */}
+        <div
+          data-testid="daily-strength-summary-card"
+          className="rounded-2xl border border-amber-300/25 bg-indigo-950/85 p-3.5 text-left space-y-2.5"
+        >
+          <div className="text-center text-xs font-black text-amber-200">
+            ✨ Сегодня ты стала сильнее на:
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-white/5 border border-white/10 p-2">
+              <div className="font-mono-nums text-base font-black text-emerald-300">
+                {usage.todayProblemsSolved ?? 0}
+              </div>
+              <div className="text-[10px] font-bold text-indigo-200 leading-tight mt-0.5">
+                примеров
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/5 border border-white/10 p-2">
+              <div className="font-mono-nums text-base font-black text-violet-300">
+                {usage.wordFloorsToday ?? 0}
+              </div>
+              <div className="text-[10px] font-bold text-indigo-200 leading-tight mt-0.5">
+                этажей
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/5 border border-white/10 p-2">
+              <div className="font-mono-nums text-base font-black text-sky-300">
+                {usage.focusRunsToday ?? 0}
+              </div>
+              <div className="text-[10px] font-bold text-indigo-200 leading-tight mt-0.5">
+                трасс
+              </div>
             </div>
           </div>
-          <div className="rounded-2xl bg-indigo-950/85 border border-white/10 p-3">
-            <div className="text-[11px] font-bold text-indigo-300">Собрано алмазов</div>
-            <div className="font-mono-nums text-xl font-black text-amber-300 mt-0.5 flex items-center justify-center gap-1">
-              <Gem className="w-4 h-4" />
-              +{usage.todayEarnedDiamonds}
-            </div>
+          <div className="flex items-center justify-center gap-4 pt-0.5 text-xs font-black tabular-nums">
+            <span className="inline-flex items-center gap-1 text-amber-300">
+              <Gem className="w-3.5 h-3.5" />
+              +{usage.todayEarnedDiamonds} алмазов
+            </span>
+            <span className="inline-flex items-center gap-1 text-orange-300">
+              🪵 +{usage.todayEarnedWood ?? 0} дров
+            </span>
           </div>
         </div>
 

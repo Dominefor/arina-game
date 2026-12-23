@@ -220,6 +220,13 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
   const ensureAudioCtx = useCallback((): AudioContext | null => {
     if (!audioSettings.sfxEnabled) return null;
     if (typeof window === 'undefined') return null;
+    if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+      try {
+        (navigator as unknown as {audioSession: {type: string}}).audioSession.type = 'playback';
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
@@ -667,13 +674,13 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
             aria-selected={mode === m.id}
             data-testid={`guitar-mode-${m.id}`}
             onClick={() => handleSwitchMode(m.id)}
-            className={`game-btn rounded-xl py-2 text-xs sm:text-sm font-black transition ${
+            className={`game-btn min-w-0 rounded-xl px-2 py-2 text-xs sm:text-sm font-black transition ${
               mode === m.id
                 ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950 shadow'
                 : 'text-amber-100 hover:bg-white/10'
             }`}
           >
-            {m.label}
+            <span className="truncate block">{m.label}</span>
           </button>
         ))}
       </div>
@@ -694,7 +701,7 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
                     clearScheduledTimers();
                     setChordId(c.id);
                   }}
-                  className={`game-btn rounded-xl py-2 text-xs font-black transition ${
+                  className={`game-btn min-w-0 rounded-xl px-2 py-2 text-xs font-black transition ${
                     active
                       ? 'bg-amber-400 text-slate-950 shadow-md ring-2 ring-amber-200/70'
                       : 'border border-white/15 bg-black/30 text-amber-100 hover:bg-white/10'
@@ -714,8 +721,8 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
       {/* Mode 3: Melodies selector */}
       {mode === 'melodies' && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   {val: 0, label: `Все (${GUITAR_MELODIES.length})`},
@@ -742,7 +749,7 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
                 </button>
               ))}
             </div>
-            <span className="text-[10.5px] font-black text-emerald-300 tabular-nums">
+            <span className="text-[10.5px] font-black text-emerald-300 tabular-nums shrink-0">
               ✓ {completedSet.size}/{GUITAR_MELODIES.length}
             </span>
           </div>
@@ -1137,11 +1144,11 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
             data-testid="guitar-rec-play-btn"
             disabled={recordedNotes.length === 0 || isRecording}
             onClick={handlePlaybackRecorded}
-            className="game-btn flex-1 flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3 py-2 text-xs font-black text-slate-950 shadow disabled:opacity-40"
+            className="game-btn flex-1 min-w-[160px] flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3 py-2 text-xs font-black text-slate-950 shadow disabled:opacity-40 leading-tight"
           >
-            <Play className="w-3.5 h-3.5 fill-slate-950" />
+            <Play className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
             <span>
-              {isPlayingBackRec ? 'Остановить' : `Повторить мою мелодию (${recordedNotes.length})`}
+              {isPlayingBackRec ? 'Остановить' : `Повторить (${recordedNotes.length})`}
             </span>
           </button>
 
@@ -1271,7 +1278,7 @@ export const BardGuitarPanel: React.FC<BardGuitarPanelProps> = ({
 
       {/* Supportive real-guitar note */}
       <div className="rounded-2xl border border-amber-300/25 bg-black/25 px-3 py-2 text-center text-[10.5px] font-bold text-indigo-100 leading-snug">
-        Потренируйся на настоящей гитаре и отметь в Живых Квестах, чтобы получить +60 💎!
+        Потренируйся на настоящей гитаре (10–15 мин) — в Живых Квестах ждёт награда +60 💎, +3 🪵!
       </div>
     </div>
   );

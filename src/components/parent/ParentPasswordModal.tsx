@@ -309,7 +309,7 @@ export const ParentPasswordModal: React.FC<ParentPasswordModalProps> = ({
               className="game-btn w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-bold text-amber-200/85 hover:text-amber-200 transition"
             >
               <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
-              <span>💡 Показать подсказку</span>
+              <span>Показать подсказку</span>
             </button>
           ) : (
             <div

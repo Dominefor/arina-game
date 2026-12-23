@@ -16,8 +16,9 @@ interface TaskPlayfieldProps {
 
 /**
  * Compact, tactile, iPhone-first (>=48px buttons, zero scroll on 390x667)
- * interactive playfield for all 5 Word Tower mechanics with flying letter arcs,
- * spring wobble, and warm Wise Owl rule cards highlighting check words.
+ * interactive playfield for all 5 Word Tower mechanics with instant pointer-down
+ * 3D press physics, emerald-gold ripples & sparkles, gentle amber wobble,
+ * and warm Wise Owl rule cards highlighting check words.
  */
 export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
   task,
@@ -33,6 +34,8 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
   const [matchedLefts, setMatchedLefts] = useState<string[]>([]);
   const [matchedRights, setMatchedRights] = useState<string[]>([]);
   const [wobbleKey, setWobbleKey] = useState(0);
+  const [pressedId, setPressedId] = useState<string | null>(null);
+  const [rippleId, setRippleId] = useState<string | null>(null);
   const [ruleOverlay, setRuleOverlay] = useState<string | null>(null);
   const speechSupported = useRussianSpeechSupport();
 
@@ -43,6 +46,8 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
     setSelectedLeft(null);
     setMatchedLefts([]);
     setMatchedRights([]);
+    setPressedId(null);
+    setRippleId(null);
     setRuleOverlay(null);
   }, [task.id, taskIndex]);
 
@@ -71,6 +76,21 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
     return shuffleArray([...task.options]);
   }, [task]);
 
+  const triggerPointerPress = (id: string) => {
+    if (disabled) return;
+    setPressedId(id);
+    audioEngine.playSfx('tap');
+  };
+
+  const releasePointerPress = () => {
+    setPressedId(null);
+  };
+
+  const triggerSuccessVisual = (id: string) => {
+    setRippleId(id);
+    onAttemptCorrect();
+  };
+
   const triggerGentleMistake = (ruleText: string) => {
     setWobbleKey((k) => k + 1);
     setRuleOverlay(ruleText);
@@ -80,9 +100,20 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
     }, 170);
   };
 
+  const getRuleAnswerBadge = (): string | null => {
+    if (task.mechanic === 'missing-letter') {
+      return `${task.fullWord.toUpperCase()} (${task.correct === '—' ? 'без буквы' : task.correct.toUpperCase()})`;
+    }
+    if (task.mechanic === 'find-error') return task.correctedWord.toUpperCase();
+    if (task.mechanic === 'build-word') return task.targetWord;
+    if (task.mechanic === 'stress-accent') return task.correctDisplay;
+    return null;
+  };
+
   // Warm non-scary Wise Owl rule card overlay when the child makes a mistake
   if (ruleOverlay) {
     const segments = splitRuleHighlights(ruleOverlay);
+    const answerBadge = getRuleAnswerBadge();
     return (
       <div
         key={`rule-${wobbleKey}`}
@@ -94,15 +125,22 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
             <WiseOwlSvg mood="rule" className="w-11 h-11" />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-[11px] font-black uppercase tracking-wide text-amber-700">
-              Подсказка Мудрой Совы
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wide text-amber-700">
+                Подсказка Мудрой Совы
+              </span>
+              {answerBadge && (
+                <span className="rounded-lg bg-amber-300 px-2 py-0.5 text-xs font-black text-slate-950 shadow-xs">
+                  {answerBadge}
+                </span>
+              )}
             </div>
-            <p className="mt-0.5 text-[13px] font-extrabold leading-snug text-amber-950">
+            <p className="mt-1 text-[13.5px] font-extrabold leading-snug text-amber-950">
               {segments.map((seg, i) =>
                 seg.highlight ? (
                   <span
                     key={i}
-                    className="rounded-md bg-amber-300/65 px-1 font-black text-slate-950"
+                    className="rounded-md bg-amber-300/75 px-1 font-black text-slate-950"
                   >
                     {seg.text}
                   </span>
@@ -128,7 +166,7 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
           type="button"
           data-testid="wt-owl-rule-ok-btn"
           onClick={() => setRuleOverlay(null)}
-          className="game-btn min-h-[46px] w-full rounded-2xl border-b-2 border-amber-600 bg-amber-400 text-sm font-black text-slate-950 active:translate-y-0.5"
+          className="game-btn min-h-[46px] w-full rounded-2xl border-b-4 border-amber-600 bg-amber-400 text-sm font-black text-slate-950 active:translate-y-[3px] active:border-b-2 transition-transform"
         >
           Понял(а), попробую снова!
         </button>
@@ -157,7 +195,7 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
               {filledCorrect ? (
                 <>
                   {parts[0]}
-                  <span className="animate-wt-letter-fly mx-0.5 inline-flex min-w-[30px] items-center justify-center rounded-xl border-2 border-emerald-300 bg-emerald-400 px-1.5 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.75)]">
+                  <span className="mx-0.5 inline-flex min-w-[30px] items-center justify-center rounded-xl border-2 border-emerald-300 bg-gradient-to-b from-emerald-200 to-amber-200 px-1.5 text-slate-950 shadow-[0_0_10px_rgba(52,211,153,0.45)] transition-colors duration-300">
                     {task.correct === '—' ? '∅' : task.correct.toUpperCase()}
                   </span>
                   {parts[1]}
@@ -181,31 +219,47 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
           }`}
         >
           {task.options.map((opt, idx) => {
+            const btnKey = `ml-${opt}-${idx}`;
             const isWrong = wrongChoices.includes(opt);
             const isCorrectPicked = selectedMissing === opt && opt === task.correct;
+            const isPressed = pressedId === btnKey;
+            const hasRipple = rippleId === btnKey;
             return (
               <button
-                key={`${opt}-${idx}`}
+                key={btnKey}
                 type="button"
                 disabled={disabled}
                 data-testid={`wt-opt-${opt}`}
+                style={{touchAction: 'manipulation'}}
+                onPointerDown={() => triggerPointerPress(btnKey)}
+                onPointerUp={releasePointerPress}
+                onPointerLeave={releasePointerPress}
+                onPointerCancel={releasePointerPress}
                 onClick={() => {
                   if (opt === task.correct) {
                     setSelectedMissing(opt);
-                    onAttemptCorrect();
+                    triggerSuccessVisual(btnKey);
                   } else {
                     setWrongChoices((prev) => (prev.includes(opt) ? prev : [...prev, opt]));
                     triggerGentleMistake(task.rule);
                   }
                 }}
-                className={`game-btn min-h-[54px] rounded-2xl border-2 border-b-4 text-2xl font-black transition active:scale-95 ${
+                className={`game-btn relative min-h-[54px] overflow-visible rounded-2xl border-2 text-2xl font-black transition-all duration-100 ${
                   isCorrectPicked
-                    ? 'scale-105 border-emerald-200 bg-gradient-to-b from-amber-200 via-yellow-300 to-emerald-400 text-slate-950 shadow-[0_0_18px_rgba(253,224,71,0.75)]'
+                    ? 'border-emerald-300 border-b-4 bg-gradient-to-b from-emerald-200 via-amber-200 to-amber-300 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
                     : isWrong
-                    ? 'border-violet-400/35 bg-white/10 text-violet-200/75'
-                    : 'border-amber-200/50 border-b-amber-600 bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 shadow-md hover:brightness-105'
+                      ? 'border-amber-300/45 border-b-2 bg-amber-500/20 text-amber-100/80'
+                      : isPressed
+                        ? 'scale-[0.95] translate-y-[3px] border-amber-200/70 border-b-2 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-none'
+                        : 'border-amber-200/60 border-b-[5px] border-b-amber-700 bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 shadow-md hover:brightness-105'
                 }`}
               >
+                {hasRipple && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-wt-ripple pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-300"
+                  />
+                )}
                 {opt === '—' ? '∅ нет' : opt.toUpperCase()}
               </button>
             );
@@ -227,31 +281,47 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
 
         <div className="grid grid-cols-1 gap-2">
           {task.cards.map((word, idx) => {
+            const btnKey = `fe-${idx}`;
             const isWrongPick = wrongChoices.includes(word);
             const isFixed = selectedMissing === String(idx);
+            const isPressed = pressedId === btnKey;
+            const hasRipple = rippleId === btnKey;
             return (
               <button
                 key={`${word}-${idx}`}
                 type="button"
                 disabled={disabled}
                 data-testid={`wt-error-card-${idx}`}
+                style={{touchAction: 'manipulation'}}
+                onPointerDown={() => triggerPointerPress(btnKey)}
+                onPointerUp={releasePointerPress}
+                onPointerLeave={releasePointerPress}
+                onPointerCancel={releasePointerPress}
                 onClick={() => {
                   if (idx === task.wrongIndex) {
                     setSelectedMissing(String(idx));
-                    onAttemptCorrect();
+                    triggerSuccessVisual(btnKey);
                   } else {
                     setWrongChoices((prev) => (prev.includes(word) ? prev : [...prev, word]));
                     triggerGentleMistake(`В слове «${word}» всё правильно! Поищи ошибку в другом.`);
                   }
                 }}
-                className={`game-btn min-h-[48px] w-full rounded-2xl border-2 px-4 text-lg font-black tracking-wide transition active:scale-[0.98] ${
+                className={`game-btn relative min-h-[48px] w-full rounded-2xl border-2 px-4 text-lg font-black tracking-wide transition-all duration-100 ${
                   isFixed
-                    ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-lg'
+                    ? 'border-emerald-300 border-b-4 bg-gradient-to-r from-emerald-200 via-amber-100 to-amber-200 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
                     : isWrongPick
-                    ? 'border-violet-300/35 bg-white/10 text-violet-200/80'
-                    : 'border-amber-200/40 bg-[#2d1a47]/95 text-white hover:border-amber-300'
+                      ? 'border-amber-300/45 border-b-2 bg-amber-500/20 text-amber-100/80'
+                      : isPressed
+                        ? 'scale-[0.96] translate-y-[3px] border-amber-300 border-b-2 bg-[#3a225c] text-white'
+                        : 'border-amber-200/45 border-b-[5px] border-b-[#190c2c] bg-[#2d1a47]/95 text-white shadow-md hover:border-amber-300'
                 }`}
               >
+                {hasRipple && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-wt-ripple pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-300"
+                  />
+                )}
                 {isFixed ? `${task.correctedWord} ✓` : word}
               </button>
             );
@@ -272,9 +342,9 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
       if (next.length === shuffledParts.length) {
         const word = next.map((i) => shuffledParts[i].text).join('');
         if (word === task.targetWord) {
-          onAttemptCorrect();
+          triggerSuccessVisual(`bw-${posIdx}`);
         } else {
-          triggerGentleMistake(`Почти! Подсказка: ${task.clue}`);
+          triggerGentleMistake(`Почти! Подсказка: ${task.clue} (${task.targetWord})`);
           setPickedParts([]);
         }
       }
@@ -286,10 +356,18 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
           {task.emoji} {task.clue}
         </div>
 
-        <div className="flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border-2 border-dashed border-amber-300/60 bg-[#241439] px-3 py-1.5">
+        <div
+          className={`flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border-2 px-3 py-1.5 transition-colors duration-300 ${
+            assembled === task.targetWord
+              ? 'border-emerald-300 bg-gradient-to-r from-emerald-300/25 via-amber-200/25 to-emerald-300/25 shadow-[0_0_12px_rgba(52,211,153,0.35)]'
+              : 'border-dashed border-amber-300/60 bg-[#241439]'
+          }`}
+        >
           <div
             data-testid="wt-assembled-word"
-            className="flex flex-1 flex-wrap items-center justify-center gap-1.5 font-display text-lg font-black text-amber-200 tracking-wide"
+            className={`flex flex-1 flex-wrap items-center justify-center gap-1.5 font-display text-lg font-black tracking-wide transition-colors duration-300 ${
+              assembled === task.targetWord ? 'text-emerald-100' : 'text-amber-200'
+            }`}
           >
             {assembled || <span className="text-xs font-bold text-violet-300/75">Нажми на слоги ниже...</span>}
           </div>
@@ -307,20 +385,36 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
 
         <div className="flex flex-wrap justify-center gap-2">
           {shuffledParts.map((chunk, posIdx) => {
+            const btnKey = `bw-${posIdx}`;
             const used = pickedParts.includes(posIdx);
+            const isPressed = pressedId === btnKey;
+            const hasRipple = rippleId === btnKey;
             return (
               <button
                 key={`${chunk.idx}-${chunk.text}`}
                 type="button"
                 disabled={disabled || used}
                 data-testid={`wt-part-${chunk.text}`}
+                style={{touchAction: 'manipulation'}}
+                onPointerDown={() => triggerPointerPress(btnKey)}
+                onPointerUp={releasePointerPress}
+                onPointerLeave={releasePointerPress}
+                onPointerCancel={releasePointerPress}
                 onClick={() => handlePick(posIdx)}
-                className={`game-btn min-h-[48px] min-w-[72px] rounded-2xl border-2 px-3.5 text-base font-black tracking-wide transition active:scale-95 ${
+                className={`game-btn relative min-h-[48px] min-w-[72px] rounded-2xl border-2 px-3.5 text-base font-black tracking-wide transition-all duration-100 ${
                   used
                     ? 'border-white/10 bg-white/5 text-white/30'
-                    : 'border-violet-200/50 bg-gradient-to-b from-violet-300 to-purple-500 text-white shadow-md hover:brightness-105'
+                    : isPressed
+                      ? 'scale-[0.95] translate-y-[3px] border-violet-200 border-b-2 bg-purple-500 text-white'
+                      : 'border-violet-200/60 border-b-[5px] border-b-purple-900 bg-gradient-to-b from-violet-300 to-purple-500 text-white shadow-md hover:brightness-105'
                 }`}
               >
+                {hasRipple && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-wt-ripple pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-300"
+                  />
+                )}
                 {chunk.text}
               </button>
             );
@@ -342,7 +436,7 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
         setMatchedRights(nextRights);
         setSelectedLeft(null);
         if (nextLefts.length === task.pairs.length) {
-          onAttemptCorrect();
+          triggerSuccessVisual(`mp-${rightWord}`);
         }
       } else {
         setSelectedLeft(null);
@@ -359,21 +453,30 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1.5">
             {task.pairs.map((p) => {
+              const btnKey = `mp-l-${p.left}`;
               const matched = matchedLefts.includes(p.left);
               const selected = selectedLeft === p.left;
+              const isPressed = pressedId === btnKey;
               return (
                 <button
                   key={p.left}
                   type="button"
                   disabled={disabled || matched}
                   data-testid={`wt-left-${p.left}`}
+                  style={{touchAction: 'manipulation'}}
+                  onPointerDown={() => triggerPointerPress(btnKey)}
+                  onPointerUp={releasePointerPress}
+                  onPointerLeave={releasePointerPress}
+                  onPointerCancel={releasePointerPress}
                   onClick={() => setSelectedLeft(p.left)}
-                  className={`game-btn min-h-[46px] w-full rounded-2xl border-2 px-2 text-xs sm:text-sm font-black transition ${
+                  className={`game-btn min-h-[46px] w-full rounded-2xl border-2 px-2 text-xs sm:text-sm font-black transition-all duration-100 ${
                     matched
                       ? 'border-emerald-300/70 bg-emerald-400/25 text-emerald-100'
                       : selected
-                      ? 'border-amber-300 bg-amber-300 text-slate-950 shadow-lg scale-[1.02]'
-                      : 'border-white/20 bg-[#2d1a47] text-white'
+                        ? 'border-amber-200 border-b-4 bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 shadow-lg scale-[1.02]'
+                        : isPressed
+                          ? 'scale-[0.95] translate-y-[2px] border-white/30 bg-[#3a225c] text-white'
+                          : 'border-white/25 border-b-4 border-b-[#190c2c] bg-[#2d1a47] text-white'
                   }`}
                 >
                   {p.left}
@@ -383,20 +486,29 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
           </div>
           <div className="space-y-1.5">
             {shuffledRights.map((r) => {
+              const btnKey = `mp-r-${r}`;
               const matched = matchedRights.includes(r);
+              const isPressed = pressedId === btnKey;
               return (
                 <button
                   key={r}
                   type="button"
                   disabled={disabled || matched || !selectedLeft}
                   data-testid={`wt-right-${r}`}
+                  style={{touchAction: 'manipulation'}}
+                  onPointerDown={() => triggerPointerPress(btnKey)}
+                  onPointerUp={releasePointerPress}
+                  onPointerLeave={releasePointerPress}
+                  onPointerCancel={releasePointerPress}
                   onClick={() => handleRightClick(r)}
-                  className={`game-btn min-h-[46px] w-full rounded-2xl border-2 px-2 text-xs sm:text-sm font-black transition ${
+                  className={`game-btn min-h-[46px] w-full rounded-2xl border-2 px-2 text-xs sm:text-sm font-black transition-all duration-100 ${
                     matched
                       ? 'border-emerald-300/70 bg-emerald-400/25 text-emerald-100'
                       : selectedLeft
-                      ? 'border-sky-300/60 bg-sky-500/25 text-white hover:bg-sky-500/40'
-                      : 'border-white/15 bg-[#241439]/80 text-violet-200/80'
+                        ? isPressed
+                          ? 'scale-[0.95] translate-y-[2px] border-sky-300 bg-sky-500/45 text-white'
+                          : 'border-sky-300/70 border-b-4 border-b-sky-800 bg-sky-500/25 text-white hover:bg-sky-500/40'
+                        : 'border-white/15 bg-[#241439]/80 text-violet-200/80'
                   }`}
                 >
                   {r}
@@ -434,31 +546,47 @@ export const TaskPlayfield: React.FC<TaskPlayfieldProps> = ({
 
       <div className="grid grid-cols-2 gap-2.5">
         {shuffledStressOptions.map((opt, idx) => {
+          const btnKey = `sa-${opt}-${idx}`;
           const isWrong = wrongChoices.includes(opt);
           const isPickedCorrect = selectedMissing === opt;
+          const isPressed = pressedId === btnKey;
+          const hasRipple = rippleId === btnKey;
           return (
             <button
-              key={`${opt}-${idx}`}
+              key={btnKey}
               type="button"
               disabled={disabled}
               data-testid={`wt-stress-${opt}`}
+              style={{touchAction: 'manipulation'}}
+              onPointerDown={() => triggerPointerPress(btnKey)}
+              onPointerUp={releasePointerPress}
+              onPointerLeave={releasePointerPress}
+              onPointerCancel={releasePointerPress}
               onClick={() => {
                 if (opt === task.correctDisplay) {
                   setSelectedMissing(opt);
-                  onAttemptCorrect();
+                  triggerSuccessVisual(btnKey);
                 } else {
                   setWrongChoices((prev) => (prev.includes(opt) ? prev : [...prev, opt]));
                   triggerGentleMistake(task.rule);
                 }
               }}
-              className={`game-btn min-h-[54px] rounded-2xl border-2 border-b-4 px-2.5 font-display text-lg sm:text-xl font-black transition active:scale-95 ${
+              className={`game-btn relative min-h-[54px] rounded-2xl border-2 px-2.5 font-display text-lg sm:text-xl font-black transition-all duration-100 ${
                 isPickedCorrect
-                  ? 'border-emerald-300 bg-emerald-400 text-slate-950 shadow-lg'
+                  ? 'border-emerald-300 border-b-4 bg-gradient-to-b from-emerald-200 via-amber-200 to-amber-300 text-slate-950 shadow-[0_0_12px_rgba(52,211,153,0.45)]'
                   : isWrong
-                  ? 'border-violet-400/35 bg-white/10 text-violet-200/75'
-                  : 'border-amber-200/50 border-b-amber-600 bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 shadow-md hover:brightness-105'
+                    ? 'border-amber-300/45 border-b-2 bg-amber-500/20 text-amber-100/80'
+                    : isPressed
+                      ? 'scale-[0.95] translate-y-[3px] border-amber-200/70 border-b-2 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-none'
+                      : 'border-amber-200/60 border-b-[5px] border-b-amber-700 bg-gradient-to-b from-amber-200 to-amber-400 text-slate-950 shadow-md hover:brightness-105'
               }`}
             >
+              {hasRipple && (
+                <span
+                  aria-hidden="true"
+                  className="animate-wt-ripple pointer-events-none absolute inset-0 rounded-2xl border-2 border-emerald-300"
+                />
+              )}
               {opt}
             </button>
           );

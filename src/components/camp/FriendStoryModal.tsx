@@ -41,6 +41,12 @@ export const FriendStoryModal: React.FC<FriendStoryModalProps> = ({friend, onClo
       role="dialog"
       aria-modal="true"
       aria-label={`История друга: ${friend.name}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          audioEngine.playSfx('tap');
+          onClose();
+        }
+      }}
     >
       <div className="w-full max-w-sm rounded-3xl border border-amber-400/45 bg-gradient-to-b from-[#231b4d] to-[#151133] p-5 shadow-2xl space-y-4">
         {/* Header */}

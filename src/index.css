@@ -223,6 +223,164 @@ button,
   display: none;
 }
 
+/* Tactile Polish FX: touch sparkles, pill spring bounce, hub easter eggs & primary shimmer */
+@keyframes touchSparklePop {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.45) rotate(0deg);
+  }
+  55% {
+    opacity: 0.95;
+    transform: translate(
+        calc(-50% + var(--spark-dx, 0px) * 0.72),
+        calc(-50% + var(--spark-dy, -12px) * 0.72)
+      )
+      scale(1.18) rotate(35deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(
+        calc(-50% + var(--spark-dx, 0px)),
+        calc(-50% + var(--spark-dy, -22px))
+      )
+      scale(0.35) rotate(75deg);
+  }
+}
+
+.animate-touch-sparkle {
+  animation: touchSparklePop 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pillSpringBounce {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(253, 224, 71, 0);
+  }
+  38% {
+    transform: scale(1.24);
+    box-shadow: 0 0 18px rgba(253, 224, 71, 0.72);
+  }
+  70% {
+    transform: scale(0.95);
+    box-shadow: 0 0 8px rgba(253, 224, 71, 0.35);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 rgba(253, 224, 71, 0);
+  }
+}
+
+.animate-pill-bounce {
+  animation: pillSpringBounce 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes moonSway {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-14deg) scale(1.12); }
+  55% { transform: rotate(12deg) scale(1.08); }
+  80% { transform: rotate(-5deg) scale(1.03); }
+}
+
+.animate-moon-sway {
+  animation: moonSway 0.75s ease-in-out;
+}
+
+@keyframes treeSparkleShake {
+  0%, 100% { transform: rotate(0deg) scale(1); filter: brightness(1); }
+  22% { transform: rotate(-5deg) scale(1.07); filter: brightness(1.32); }
+  50% { transform: rotate(5deg) scale(1.1); filter: brightness(1.42); }
+  78% { transform: rotate(-2deg) scale(1.04); filter: brightness(1.18); }
+}
+
+.animate-tree-shake {
+  animation: treeSparkleShake 0.68s ease-in-out;
+}
+
+@keyframes btnShimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  38%, 100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: btnShimmerSweep 3.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-shimmer::after {
+    animation: none;
+    display: none;
+  }
+  .animate-touch-sparkle,
+  .animate-pill-bounce,
+  .animate-moon-sway,
+  .animate-tree-shake,
+  .screen-enter,
+  .animate-idle-nudge-bob {
+    animation: none;
+  }
+}
+
+/* Native iOS touch hardening: prevent long-press Safari callout & rubber-band pull */
+.game-touch-surface,
+.game-btn,
+[data-testid="bard-guitar-panel"],
+[data-testid="bard-guitar-fretboard"] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  overscroll-behavior-y: contain;
+}
+
+.app-screen-frame {
+  overscroll-behavior-y: contain;
+}
+
+/* Smooth 200ms screen transitions */
+@keyframes screenEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.screen-enter {
+  animation: screenEnter 200ms ease-out both;
+}
+
+@keyframes idleNudgeBob {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-6px) scale(1.03); }
+  65% { transform: translateY(-2px) scale(1.01); }
+}
+
+.animate-idle-nudge-bob {
+  animation: idleNudgeBob 1.35s ease-in-out infinite;
+}
+
 @keyframes arinaJoy {
   0% { transform: translateY(0) scale(1) rotate(0deg); }
   25% { transform: translateY(-16px) scale(1.08) rotate(-7deg); }
@@ -1651,6 +1809,133 @@ button,
   animation: passwordShake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
+/* Tactile Word Tower button ripple, bounce & ambient interactive creatures */
+@keyframes wtRipplePop {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes wtBtnBounce {
+  0% { transform: scale(0.94); }
+  45% { transform: scale(1.07); }
+  100% { transform: scale(1.03); }
+}
+
+@keyframes wtFrogHop {
+  0% { opacity: 0; transform: translate(-24px, 8px) scale(0.9); }
+  12% { opacity: 1; }
+  35% { transform: translate(65px, -28px) scale(1.04) rotate(-6deg); }
+  62% { transform: translate(155px, 4px) scale(0.98) rotate(3deg); }
+  85% { opacity: 1; transform: translate(235px, -22px) scale(1.02); }
+  100% { opacity: 0; transform: translate(310px, 10px) scale(0.9); }
+}
+
+@keyframes wtSpiderDrop {
+  0% { opacity: 0; transform: translateY(-28px) rotate(-4deg); }
+  15% { opacity: 1; }
+  40% { transform: translateY(42px) rotate(5deg); }
+  65% { transform: translateY(56px) rotate(-5deg); }
+  85% { opacity: 1; transform: translateY(18px) rotate(3deg); }
+  100% { opacity: 0; transform: translateY(-32px) rotate(0deg); }
+}
+
+@keyframes wtUfoZip {
+  0% { opacity: 0; transform: translate(-40px, 12px) rotate(-4deg); }
+  15% { opacity: 1; }
+  35% { transform: translate(90px, -16px) rotate(4deg); }
+  60% { transform: translate(195px, 14px) rotate(-5deg); }
+  85% { opacity: 1; transform: translate(285px, -10px) rotate(3deg); }
+  100% { opacity: 0; transform: translate(370px, 6px) rotate(0deg); }
+}
+
+@keyframes wtStarStreak {
+  0% { opacity: 0; transform: translate(260px, -20px) scale(0.7); }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-120px, 85px) scale(1.1); }
+}
+
+@keyframes wtBalloonFloat {
+  0% { opacity: 0; transform: translate(-20px, 50px) rotate(-3deg); }
+  15% { opacity: 1; }
+  50% { transform: translate(130px, -18px) rotate(3deg); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translate(290px, -68px) rotate(-2deg); }
+}
+
+.animate-wt-ripple {
+  animation: wtRipplePop 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-wt-btn-bounce {
+  animation: wtBtnBounce 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wt-frog-hop {
+  animation: wtFrogHop 6.5s ease-in-out forwards;
+}
+
+.animate-wt-spider-drop {
+  animation: wtSpiderDrop 7.2s ease-in-out forwards;
+}
+
+.animate-wt-ufo-zip {
+  animation: wtUfoZip 6.8s ease-in-out forwards;
+}
+
+.animate-wt-star-streak {
+  animation: wtStarStreak 5.5s linear forwards;
+}
+
+.animate-wt-balloon-float {
+  animation: wtBalloonFloat 8.2s ease-in-out forwards;
+}
+
+@keyframes wtDiamondRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.86);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(4px, -4px, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(18px, -48px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(26px, -74px, 0) scale(0.92);
+  }
+}
+
+@keyframes wtComboPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-wt-diamond-rise {
+  animation: wtDiamondRise 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-wt-combo-pop {
+  animation: wtComboPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-slow,
   .animate-breathe,
@@ -1690,7 +1975,16 @@ button,
   .animate-wt-hanging-drop,
   .animate-wt-wave-glow,
   .animate-wt-diamond-fly,
+  .animate-wt-diamond-rise,
+  .animate-wt-combo-pop,
   .animate-wt-firework-pop,
+  .animate-wt-ripple,
+  .animate-wt-btn-bounce,
+  .animate-wt-frog-hop,
+  .animate-wt-spider-drop,
+  .animate-wt-ufo-zip,
+  .animate-wt-star-streak,
+  .animate-wt-balloon-float,
   .animate-shooting-star,
   .animate-pine-sway,
   .animate-deer-prowl,
@@ -1734,7 +2028,285 @@ button,
   .animate-focus-trail-drift,
   .animate-emerald-cta-pulse,
   .animate-snowfall,
-  .animate-password-shake {
+  .animate-password-shake,
+  .animate-boss-breathe,
+  .animate-boss-wing-left,
+  .animate-boss-wing-right,
+  .animate-deer-head-sway,
+  .animate-deer-blink,
+  .animate-deer-mist,
+  .animate-deer-lantern,
+  .animate-deer-medallion,
+  .animate-deer-charge,
+  .animate-boss-rage-spark,
+  .animate-btn-tremble,
+  .animate-btn-swap-hint,
+  .animate-arena-quake,
+  .animate-lightning-soft,
+  .animate-fog-drift {
     animation: none !important;
   }
 }
+
+/* ===== Boss Visual Upgrade & Special Ability Animations ===== */
+@keyframes bossBreathe {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.028, 1.035);
+  }
+}
+
+@keyframes bossWingLeft {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-13deg) translateY(-2px);
+  }
+}
+
+@keyframes bossWingRight {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(13deg) translateY(-2px);
+  }
+}
+
+@keyframes deerHeadSway {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  45% {
+    transform: rotate(-2.4deg) translateY(1.5px);
+  }
+  75% {
+    transform: rotate(1.6deg) translateY(-1px);
+  }
+}
+
+@keyframes deerBlink {
+  0%, 44%, 49%, 100% {
+    transform: scaleY(1);
+  }
+  46.5% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes deerMist {
+  0%, 100% {
+    transform: translateX(-4px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateX(6px);
+    opacity: 0.78;
+  }
+}
+
+@keyframes deerLantern {
+  0%, 100% {
+    transform: rotate(-6deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: rotate(6deg);
+    opacity: 1;
+  }
+}
+
+@keyframes deerMedallion {
+  0%, 100% {
+    opacity: 0.75;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes deerCharge {
+  0% {
+    transform: translateX(0px) rotate(0deg);
+  }
+  30% {
+    transform: translateX(-20px) rotate(-6deg);
+  }
+  65% {
+    transform: translateX(-6px) rotate(-2deg);
+  }
+  100% {
+    transform: translateX(0px) rotate(0deg);
+  }
+}
+
+@keyframes bossRageSpark {
+  0% {
+    transform: translateY(4px) scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-28px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes btnTremble {
+  0%, 100% {
+    transform: translate(0px, 0px);
+  }
+  20% {
+    transform: translate(-2px, 1px);
+  }
+  40% {
+    transform: translate(2.5px, -1px);
+  }
+  60% {
+    transform: translate(-2px, -1px);
+  }
+  80% {
+    transform: translate(2px, 1.5px);
+  }
+}
+
+@keyframes btnSwapHint {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 18px 3px rgba(251, 191, 36, 0.75);
+  }
+}
+
+@keyframes arenaQuake {
+  0%, 100% {
+    transform: translate(0px, 0px);
+  }
+  15% {
+    transform: translate(-5px, 3px);
+  }
+  32% {
+    transform: translate(5px, -3px);
+  }
+  50% {
+    transform: translate(-4px, 2px);
+  }
+  68% {
+    transform: translate(4px, -2px);
+  }
+  84% {
+    transform: translate(-2px, 1px);
+  }
+}
+
+@keyframes lightningSoft {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  26% {
+    opacity: 0.35;
+  }
+  38% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fogDrift {
+  0%, 100% {
+    transform: translateX(-6px);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translateX(6px);
+    opacity: 0.96;
+  }
+}
+
+.animate-boss-breathe {
+  animation: bossBreathe 3.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.animate-boss-wing-left {
+  animation: bossWingLeft 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: right center;
+}
+
+.animate-boss-wing-right {
+  animation: bossWingRight 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+.animate-deer-head-sway {
+  animation: deerHeadSway 4.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 55% 88%;
+}
+
+.animate-deer-blink {
+  animation: deerBlink 6.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-deer-mist {
+  animation: deerMist 5.4s ease-in-out infinite;
+}
+
+.animate-deer-lantern {
+  animation: deerLantern 2.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+.animate-deer-medallion {
+  animation: deerMedallion 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.animate-deer-charge {
+  animation: deerCharge 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-boss-rage-spark {
+  animation: bossRageSpark 1.45s ease-out infinite;
+}
+
+.animate-btn-tremble {
+  animation: btnTremble 0.42s ease-in-out infinite;
+}
+
+.animate-btn-swap-hint {
+  animation: btnSwapHint 0.4s ease-in-out infinite;
+}
+
+.animate-arena-quake {
+  animation: arenaQuake 0.4s ease-in-out both;
+}
+
+.animate-lightning-soft {
+  animation: lightningSoft 0.95s ease-out both;
+}
+
+.animate-fog-drift {
+  animation: fogDrift 2.6s ease-in-out infinite;
+}
+

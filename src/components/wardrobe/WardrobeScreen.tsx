@@ -6,15 +6,18 @@ import {
   Gem,
   Gift,
   KeyRound,
+  Lock,
   PackageOpen,
   Palette,
   PawPrint,
   Scissors,
   Shirt,
+  Shuffle,
   Smile,
   Sparkles,
   Sun,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import {BG_WARDROBE} from '../../assets/backgrounds';
 import {audioEngine} from '../../audio/AudioEngine';
@@ -31,6 +34,12 @@ import {
   rollLuckyChest,
 } from '../../data/wardrobeCatalog';
 import {getLocalDateKey} from '../../quests/questGenerator';
+import {
+  STARTER_WARDROBE_GIFT_ITEM_ID,
+  getEffectiveFtueStage,
+  isArtStudioUnlocked,
+  isFtueActive,
+} from '../../state/ftue';
 import type {AvatarConfig, CatalogItem, ItemCategory, PlayerState} from '../../types/game';
 import {ArinaAvatar} from '../avatar/ArinaAvatar';
 import {CatalogItemIcon} from './CatalogItemIcon';
@@ -45,6 +54,8 @@ interface WardrobeScreenProps {
   onEquipItem: (category: ItemCategory, itemId: string) => void;
   onBuyItem: (item: CatalogItem) => void;
   onOpenChest: (reward: {mode: ChestOpenMode; item?: CatalogItem; bonusDiamonds: number}) => void;
+  onClaimStarterGift?: (itemId: string) => void;
+  onBackToHub?: () => void;
   onApplyPresetLook?: (partial: Partial<AvatarConfig>) => void;
   onOpenArtStudio?: () => void;
 }
@@ -93,10 +104,18 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   onEquipItem,
   onBuyItem,
   onOpenChest,
+  onClaimStarterGift,
+  onBackToHub,
   onApplyPresetLook,
   onOpenArtStudio,
 }) => {
+  const effectiveFtue = getEffectiveFtueStage(state);
+  const canOpenArtStudio = !isFtueActive(state) && isArtStudioUnlocked(state);
+  const starterGiftItem = getItemById(STARTER_WARDROBE_GIFT_ITEM_ID);
+  const showStarterGiftModal =
+    effectiveFtue === 'wardrobe' && !state.starterWardrobeGiftClaimed && Boolean(starterGiftItem);
   const [activeCategory, setActiveCategory] = useState<ItemCategory>('outfit');
+  const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'owned' | 'shop'>('all');
   const [chestShaking, setChestShaking] = useState(false);
   const [chestReward, setChestReward] = useState<{
     mode: ChestOpenMode;
@@ -108,9 +127,15 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   const complimentTimerRef = useRef<number | null>(null);
   const danceTimerRef = useRef<number | null>(null);
 
-  const items = getCatalogItemsForCategory(activeCategory).filter(
+  const categoryItems = getCatalogItemsForCategory(activeCategory).filter(
     (item) => !item.seasonalExclusive || state.ownedItems.includes(item.id)
   );
+  const items = categoryItems.filter((item) => {
+    const owned = state.ownedItems.includes(item.id);
+    if (ownershipFilter === 'owned') return owned;
+    if (ownershipFilter === 'shop') return !owned;
+    return true;
+  });
   const equippedId = state.avatar[activeCategory as keyof AvatarConfig];
   const equippedOutfit = getItemById(state.avatar.outfit);
   const equippedPet = getItemById(state.avatar.pet);
@@ -123,16 +148,13 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
   const chestOpensToday = state.quests.chestLastDate === todayKey ? state.quests.chestOpensToday || 0 : 0;
   const crystalChestsRemaining = Math.max(0, DAILY_CHEST_LIMIT - chestOpensToday);
 
-  const handleTapArina = () => {
-    audioEngine.playSfx('pet');
-    const text = pickNextCompliment();
+  const triggerCelebration = (text: string) => {
     const next = {id: Date.now(), text};
     setCompliment(next);
     setArinaDancing(false);
     window.requestAnimationFrame(() => {
       setArinaDancing(true);
     });
-
     if (complimentTimerRef.current) {
       window.clearTimeout(complimentTimerRef.current);
     }
@@ -145,6 +167,47 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
     complimentTimerRef.current = window.setTimeout(() => {
       setCompliment((cur) => (cur?.id === next.id ? null : cur));
     }, 4500);
+  };
+
+  const handleTapArina = () => {
+    audioEngine.playSfx('pet');
+    triggerCelebration(pickNextCompliment());
+  };
+
+  const handleRandomOwnedMix = () => {
+    if (!onApplyPresetLook) return;
+    const ownedSet = new Set(state.ownedItems);
+    const mixCats: Array<keyof AvatarConfig> = [
+      'outfit',
+      'pet',
+      'hairStyle',
+      'hairColor',
+      'headAccessory',
+      'backItem',
+      'weapon',
+      'faceExpr',
+    ];
+    const partial: Partial<AvatarConfig> = {};
+    for (const cat of mixCats) {
+      const owned = getCatalogItemsForCategory(cat as ItemCategory).filter((it) =>
+        ownedSet.has(it.id)
+      );
+      if (owned.length === 0) continue;
+      const cur = state.avatar[cat];
+      const pool = owned.length > 1 ? owned.filter((it) => it.id !== cur) : owned;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) {
+        partial[cat] = pick.id;
+      }
+    }
+    audioEngine.playSfx('equipItem');
+    onApplyPresetLook(partial);
+    const lines = [
+      'Вот это микс! Супер-лук готов! 🎲',
+      'Ого, как необычно и стильно! ✨',
+      'Сюрприз удался — мне так идёт! 🎉',
+    ];
+    triggerCelebration(lines[Math.floor(Math.random() * lines.length)]);
   };
 
   const triggerChest = (mode: ChestOpenMode) => {
@@ -186,6 +249,28 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
       )}
       {seasonalTheme === 'new_year' && (
         <SnowfallOverlay intensity="light" className="pointer-events-none fixed inset-0 z-20" />
+      )}
+
+      {effectiveFtue === 'wardrobe' && state.starterWardrobeGiftClaimed && onBackToHub && (
+        <div
+          data-testid="wardrobe-ftue-complete-banner"
+          className="relative z-30 mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/60 bg-gradient-to-r from-emerald-950/95 via-indigo-950/95 to-pink-950/90 px-3.5 py-2.5 shadow-xl"
+        >
+          <div className="min-w-0 flex-1 text-xs font-extrabold text-emerald-100">
+            ✨ Отлично! Ободок тебе очень идёт — теперь возвращайся в Лагерь!
+          </div>
+          <button
+            type="button"
+            data-testid="wardrobe-ftue-back-hub-btn"
+            onClick={() => {
+              audioEngine.playSfx('portal');
+              onBackToHub();
+            }}
+            className="game-btn shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
+          >
+            В Лагерь →
+          </button>
+        </div>
       )}
 
       {/* Mobile Sticky Live Character Preview (stays pinned under top HUD while scrolling) */}
@@ -239,8 +324,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
 
             <div className="flex flex-wrap gap-1 pt-0.5">
               {equippedPet?.petBonus && (
-                <span className="rounded-lg bg-amber-400/15 border border-amber-400/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 truncate max-w-full">
-                  🐾 {equippedPet.petBonus}
+                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400/15 border border-amber-400/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 max-w-full">
+                  <PawPrint className="w-3 h-3 text-amber-200 shrink-0" />
+                  <span className="truncate">{equippedPet.petBonus}</span>
                 </span>
               )}
               {equippedWeapon?.weaponBonus && (
@@ -253,24 +339,35 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
               )}
             </div>
 
-            {(onApplyPresetLook || onOpenArtStudio) && (
+            {(onApplyPresetLook || (onOpenArtStudio && canOpenArtStudio)) && (
               <div className="pt-0.5 flex flex-wrap gap-1.5">
                 {onApplyPresetLook && (
-                  <button
-                    type="button"
-                    data-testid="wardrobe-classic-arina-btn"
-                    onClick={() => {
-                      audioEngine.playSfx('equipItem');
-                      onApplyPresetLook(CLASSIC_ARINA_LOOK);
-                      setCompliment({id: Date.now(), text: 'Мой классический образ надет!'});
-                    }}
-                    className="game-btn inline-flex items-center gap-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
-                  >
-                    <Sparkles className="w-3 h-3 shrink-0" />
-                    <span>Классика</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      data-testid="wardrobe-classic-arina-btn"
+                      onClick={() => {
+                        audioEngine.playSfx('equipItem');
+                        onApplyPresetLook(CLASSIC_ARINA_LOOK);
+                        triggerCelebration('Мой классический образ надет!');
+                      }}
+                      className="game-btn inline-flex items-center gap-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
+                    >
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>Классика</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="wardrobe-random-mix-btn"
+                      onClick={handleRandomOwnedMix}
+                      className="game-btn inline-flex items-center gap-1 rounded-xl border border-sky-300/45 bg-sky-400/15 px-2.5 py-1 text-[10.5px] font-extrabold text-sky-100 hover:bg-sky-400/25 transition"
+                    >
+                      <Shuffle className="w-3 h-3 shrink-0" />
+                      <span>🎲 Микс</span>
+                    </button>
+                  </>
                 )}
-                {onOpenArtStudio && (
+                {onOpenArtStudio && canOpenArtStudio && (
                   <button
                     type="button"
                     data-testid="wardrobe-art-studio-btn"
@@ -348,8 +445,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
 
             <div className="mt-2 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
               {equippedPet?.petBonus && (
-                <div className="rounded-xl bg-amber-400/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 text-center">
-                  🐾 {equippedPet.petBonus}
+                <div className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 text-center">
+                  <PawPrint className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                  <span>{equippedPet.petBonus}</span>
                 </div>
               )}
               {equippedWeapon?.weaponBonus && (
@@ -364,21 +462,32 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
 
             <div className="mt-2.5 flex flex-wrap justify-center gap-2">
               {onApplyPresetLook && (
-                <button
-                  type="button"
-                  data-testid="wardrobe-classic-arina-btn-desktop"
-                  onClick={() => {
-                    audioEngine.playSfx('equipItem');
-                    onApplyPresetLook(CLASSIC_ARINA_LOOK);
-                    setCompliment({id: Date.now(), text: 'Мой классический образ надет!'});
-                  }}
-                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Мой образ (Классика)</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid="wardrobe-classic-arina-btn-desktop"
+                    onClick={() => {
+                      audioEngine.playSfx('equipItem');
+                      onApplyPresetLook(CLASSIC_ARINA_LOOK);
+                      triggerCelebration('Мой классический образ надет!');
+                    }}
+                    className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Мой образ (Классика)</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="wardrobe-random-mix-btn-desktop"
+                    onClick={handleRandomOwnedMix}
+                    className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-sky-300/45 bg-sky-400/15 px-3.5 py-1.5 text-xs font-extrabold text-sky-100 hover:bg-sky-400/25 transition"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>🎲 Микс образа</span>
+                  </button>
+                </>
               )}
-              {onOpenArtStudio && (
+              {onOpenArtStudio && canOpenArtStudio && (
                 <button
                   type="button"
                   data-testid="wardrobe-art-studio-btn-desktop"
@@ -395,101 +504,81 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
             </div>
           </div>
 
-          {/* Dual Lucky Chest Card: Free Daily + 3 Boss Wins Key + Crystal Roll */}
+          {/* Sleek Slim Lucky Chest Strip (~52px) */}
         <div
           data-testid="lucky-chest-card"
-          className="rounded-3xl border border-amber-400/30 bg-gradient-to-r from-[#2c214b] to-[#1f1c45] p-4 space-y-3 shadow-lg"
+          className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-400/30 bg-gradient-to-r from-[#2c214b] to-[#1f1c45] px-3 py-2 shadow-md"
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300 ${
+                chestShaking ? 'animate-chest-shake' : ''
+              }`}
+            >
+              <PackageOpen className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display text-xs font-extrabold text-white leading-tight truncate">
+                Сундук Удачи
+              </div>
               <div
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300 ${
-                  chestShaking ? 'animate-chest-shake' : ''
-                }`}
+                data-testid="boss-key-counter"
+                className="flex items-center gap-1.5 text-[10.5px] font-bold text-indigo-200 leading-tight mt-0.5 tabular-nums whitespace-nowrap"
               >
-                <PackageOpen className="w-7 h-7" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-display text-sm font-extrabold text-white">
-                  Сундук Удачи
-                </div>
-                <div className="text-xs text-indigo-200">
-                  {hasFreeDailyChest
-                    ? 'Сегодня ждёт 1 бесплатный сундук!'
-                    : luckyKeys > 0
-                    ? `Есть ключей за боссов: ${luckyKeys} шт.`
-                    : `За алмазы сегодня: ${crystalChestsRemaining} из ${DAILY_CHEST_LIMIT}`}
-                </div>
-              </div>
-            </div>
-
-            {hasFreeDailyChest ? (
-              <button
-                type="button"
-                data-testid="chest-free-btn"
-                onClick={() => triggerChest('free')}
-                disabled={chestShaking}
-                className="game-btn shrink-0 flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
-              >
-                <Gift className="w-4 h-4" />
-                <span>Бесплатно!</span>
-              </button>
-            ) : luckyKeys > 0 ? (
-              <button
-                type="button"
-                data-testid="chest-key-btn"
-                onClick={() => triggerChest('key')}
-                disabled={chestShaking}
-                className="game-btn shrink-0 flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
-              >
-                <KeyRound className="w-4 h-4" />
-                <span>Ключом ({luckyKeys})</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="chest-diamond-btn"
-                onClick={() => triggerChest('diamonds')}
-                disabled={state.diamonds < CHEST_COST || chestShaking || crystalChestsRemaining <= 0}
-                className="game-btn shrink-0 flex items-center gap-1.5 rounded-2xl bg-amber-400 px-3.5 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed active:scale-95 transition"
-              >
-                <span>{crystalChestsRemaining > 0 ? 'Открыть' : 'Завтра'}</span>
-                {crystalChestsRemaining > 0 && (
-                  <>
-                    <Gem className="w-3.5 h-3.5" />
-                    <span className="tabular-nums">{CHEST_COST}</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {/* Boss Key Progress Bar */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-indigo-950/75 border border-amber-400/20 px-3 py-2 text-[11px]">
-            <div className="flex items-center gap-1.5 font-extrabold text-amber-200">
-              <KeyRound className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span data-testid="boss-key-counter">
-                Ключ за боссов: {bossWinsTowardKey} / {BOSS_WINS_FOR_KEY}
-              </span>
-            </div>
-            <div className="flex items-center gap-1">
-              {[0, 1, 2].map((i) => (
-                <span
-                  key={i}
-                  className={`h-2.5 w-5 rounded-full transition ${
-                    i < bossWinsTowardKey
-                      ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]'
-                      : 'bg-slate-800'
-                  }`}
-                />
-              ))}
-              {luckyKeys > 0 && (
-                <span className="ml-1.5 rounded-lg bg-amber-400/20 px-1.5 py-0.5 font-black text-amber-300 tabular-nums">
-                  +{luckyKeys} 🗝
+                <span className="inline-flex items-center gap-0.5 text-amber-200">
+                  <KeyRound className="w-3 h-3 shrink-0" />
+                  {bossWinsTowardKey}/{BOSS_WINS_FOR_KEY}
+                  {luckyKeys > 0 ? ` (+${luckyKeys})` : ''}
                 </span>
-              )}
+                <span className="opacity-45">·</span>
+                <span>
+                  {hasFreeDailyChest
+                    ? '1 бесплатно!'
+                    : `💎 ${crystalChestsRemaining}/${DAILY_CHEST_LIMIT}`}
+                </span>
+              </div>
             </div>
           </div>
+
+          {hasFreeDailyChest ? (
+            <button
+              type="button"
+              data-testid="chest-free-btn"
+              onClick={() => triggerChest('free')}
+              disabled={chestShaking}
+              className="game-btn shrink-0 flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 px-3 py-2 text-[11px] font-black text-slate-950 shadow hover:brightness-105 active:scale-95 transition whitespace-nowrap"
+            >
+              <Gift className="w-3.5 h-3.5" />
+              <span>Бесплатно!</span>
+            </button>
+          ) : luckyKeys > 0 ? (
+            <button
+              type="button"
+              data-testid="chest-key-btn"
+              onClick={() => triggerChest('key')}
+              disabled={chestShaking}
+              className="game-btn shrink-0 flex items-center gap-1 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-3 py-2 text-[11px] font-black text-slate-950 shadow hover:brightness-105 active:scale-95 transition whitespace-nowrap"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Ключ ({luckyKeys})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="chest-diamond-btn"
+              onClick={() => triggerChest('diamonds')}
+              disabled={state.diamonds < CHEST_COST || chestShaking || crystalChestsRemaining <= 0}
+              className="game-btn shrink-0 flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-2 text-[11px] font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed active:scale-95 transition whitespace-nowrap"
+            >
+              <span>{crystalChestsRemaining > 0 ? 'Открыть' : 'Завтра'}</span>
+              {crystalChestsRemaining > 0 && (
+                <>
+                  <Gem className="w-3 h-3" />
+                  <span className="tabular-nums">{CHEST_COST}</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -527,11 +616,53 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
           })}
         </div>
 
+        {/* Ownership filter pills */}
+        <div
+          data-testid="wardrobe-ownership-filter"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {(
+            [
+              {id: 'all', label: `Все (${categoryItems.length})`},
+              {id: 'owned', label: `Мои (${categoryItems.filter((it) => state.ownedItems.includes(it.id)).length})`},
+              {id: 'shop', label: `Магазин (${categoryItems.filter((it) => !state.ownedItems.includes(it.id)).length})`},
+            ] as const
+          ).map((f) => {
+            const active = ownershipFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                data-testid={`wardrobe-filter-${f.id}`}
+                onClick={() => {
+                  audioEngine.playSfx('tap');
+                  setOwnershipFilter(f.id);
+                }}
+                className={`game-btn rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 shadow'
+                    : 'bg-indigo-950/80 text-indigo-200 border border-white/10 hover:bg-indigo-900'
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {items.length === 0 ? (
+          <div className="rounded-2xl border border-indigo-400/20 bg-indigo-950/60 p-6 text-center text-xs font-bold text-indigo-200">
+            {ownershipFilter === 'shop'
+              ? 'В этой категории уже всё куплено! Ты супер-стиляга! 👑'
+              : 'В этой категории пока нет твоих вещей.'}
+          </div>
+        ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
           {items.map((item) => {
             const isOwned = state.ownedItems.includes(item.id);
             const isEquipped = equippedId === item.id;
-            const canAfford = state.diamonds >= item.price;
+            const isQuestLocked = !isOwned && Boolean(item.unlockHint);
+            const canAfford = !isQuestLocked && state.diamonds >= item.price;
 
             return (
               <button
@@ -541,9 +672,18 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   if (isOwned) {
                     audioEngine.playSfx('equipItem');
                     onEquipItem(item.category, item.id);
+                  } else if (isQuestLocked) {
+                    audioEngine.playSfx('miss');
                   } else if (canAfford) {
-                    audioEngine.playSfx('equipItem');
+                    audioEngine.playSfx('victory');
                     onBuyItem(item);
+                    const cheers = [
+                      'Ура! Мне так идёт! ✨',
+                      'Вот это стиль! 🔥',
+                      'Вау, какая обновка! 💖',
+                      'Супер-лук готов! 🌟',
+                    ];
+                    triggerCelebration(cheers[Math.floor(Math.random() * cheers.length)]);
                   } else {
                     audioEngine.playSfx('miss');
                   }
@@ -553,6 +693,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     ? 'border-amber-400 bg-indigo-900/90 shadow-[0_0_14px_rgba(251,191,36,0.25)]'
                     : isOwned
                     ? 'border-indigo-400/25 bg-indigo-950/75 hover:border-indigo-300/50'
+                    : isQuestLocked
+                    ? 'border-purple-400/30 bg-[#171538]/85 opacity-95'
                     : 'border-indigo-400/15 bg-[#171538]/90 hover:border-pink-400/40'
                 }`}
               >
@@ -565,6 +707,10 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     </span>
                   ) : isOwned ? (
                     <span className="text-[11px] font-bold text-indigo-300">В шкафу</span>
+                  ) : isQuestLocked ? (
+                    <span className="flex items-center gap-1 rounded-lg border border-purple-300/30 bg-purple-500/20 px-2 py-0.5 text-[11px] font-extrabold text-purple-200">
+                      <Lock className="w-3 h-3" /> Закрыто
+                    </span>
                   ) : (
                     <span
                       className={`flex items-center gap-1 text-xs font-black tabular-nums ${
@@ -578,20 +724,35 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 </div>
 
                 <div className="w-full">
-                  <div className={`text-[11px] font-bold ${RARITY_STYLES[item.rarity]}`}>
-                    {RARITY_LABELS[item.rarity]}
+                  <div className="flex items-center justify-between gap-1">
+                    <div className={`text-[11px] font-bold ${RARITY_STYLES[item.rarity]}`}>
+                      {RARITY_LABELS[item.rarity]}
+                    </div>
+                    {(item.petBonus || item.weaponBonus) && (
+                      <span
+                        data-testid={`wardrobe-perk-badge-${item.id}`}
+                        title={item.petBonus || item.weaponBonus}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-amber-300/45 bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] font-black text-amber-200"
+                      >
+                        <Zap className="w-2.5 h-2.5" />
+                        <span>Бонус</span>
+                      </span>
+                    )}
                   </div>
                   <div className="text-sm font-extrabold text-white leading-snug mt-0.5">
                     {item.name}
                   </div>
                   <div className="text-[11px] text-indigo-200/80 mt-0.5 line-clamp-2">
-                    {item.petBonus || item.weaponBonus || item.description}
+                    {isQuestLocked
+                      ? item.unlockHint
+                      : item.petBonus || item.weaponBonus || item.description}
                   </div>
                 </div>
               </button>
             );
           })}
         </div>
+        )}
       </div>
       </div>
 
@@ -639,6 +800,51 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
               className="game-btn mt-5 w-full rounded-2xl bg-amber-400 py-3 font-black text-slate-950 hover:bg-amber-300 active:scale-95 transition"
             >
               Ура, забрать!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FTUE Starter Wardrobe Gift Modal (Cat Ears Headband) */}
+      {showStarterGiftModal && starterGiftItem && (
+        <div
+          data-testid="wardrobe-starter-gift-modal"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Подарок в Домике Стиля"
+        >
+          <div className="relative overflow-hidden w-full max-w-sm rounded-3xl border-2 border-pink-300/70 bg-gradient-to-b from-[#331b5c] via-[#211546] to-[#151133] p-6 text-center shadow-[0_0_40px_rgba(244,114,182,0.35)] space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-pink-500/20 border border-pink-300/40 text-3xl">
+              🎁
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-pink-200">
+                Подарок для стиляги!
+              </div>
+              <h3 className="font-display text-2xl font-black text-white">
+                {starterGiftItem.name}
+              </h3>
+              <p className="text-xs font-bold text-indigo-100/95 leading-relaxed">
+                Подарок для стиляги! Примерь этот милый ободок бесплатно — а остальные наряды откроются за алмазы из походов!
+              </p>
+            </div>
+            <div className="mx-auto flex justify-center py-1">
+              <div className="rounded-3xl border border-amber-300/45 bg-indigo-950/75 p-3 shadow-inner">
+                <CatalogItemIcon item={starterGiftItem} className="w-24 h-24" />
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="claim-starter-wardrobe-gift-btn"
+              onClick={() => {
+                audioEngine.playSfx('victory');
+                setActiveCategory(starterGiftItem.category);
+                onClaimStarterGift?.(starterGiftItem.id);
+              }}
+              className="game-btn w-full rounded-2xl bg-gradient-to-r from-pink-400 via-amber-300 to-yellow-300 py-3.5 text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+            >
+              Примерить! ✨
             </button>
           </div>
         </div>

@@ -31,6 +31,7 @@ import {ArtStudioOnboarding} from './ArtStudioOnboarding';
 import {ColoringCanvasSvg} from './ColoringCanvasSvg';
 import {BardGuitarPanel} from '../music/BardGuitarPanel';
 import {GUITAR_MELODIES} from '../../data/guitarMelodies';
+import {useWakeLock} from '../../hooks/useWakeLock';
 
 export type CreativeStudioTab = 'album' | 'guitar' | 'gallery';
 
@@ -75,6 +76,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
   onCompleteMelody,
   onBack,
 }) => {
+  useWakeLock(true);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [mode, setMode] = useState<'fill' | 'sticker'>('fill');
   const [selectedColorId, setSelectedColorId] = useState<string>('c_amber');
@@ -568,7 +570,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                         if (!unlocked) {
                           audioEngine.playSfx('miss');
                           showToast(
-                            `${grad.name}: выполни творческое дело в Живых Квестах или подними Костёр (${grad.unlockHint}).`,
+                            `${grad.name}: заверши картину в Мастерской или подними Костёр (${grad.unlockHint}).`,
                             3600
                           );
                           return;
@@ -616,8 +618,8 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
           ) : (
             <div className="space-y-2">
               {/* Category tabs for 20 stickers */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="grid grid-cols-3 gap-1 flex-1 rounded-xl border border-white/10 bg-indigo-950/75 p-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="grid grid-cols-3 gap-1 flex-1 min-w-[220px] rounded-xl border border-white/10 bg-indigo-950/75 p-0.5">
                   {STICKER_CATEGORIES.map((cat) => {
                     const activeCat = stickerCategory === cat.id;
                     return (
@@ -629,14 +631,14 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                           audioEngine.playSfx('tap');
                           setStickerCategory(cat.id);
                         }}
-                        className={`game-btn flex items-center justify-center gap-1 rounded-lg py-1 text-[10.5px] font-black transition ${
+                        className={`game-btn flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[10.5px] font-black transition ${
                           activeCat
                             ? 'bg-pink-500/80 text-white shadow'
                             : 'text-indigo-200/80 hover:text-white'
                         }`}
                       >
-                        <span aria-hidden="true">{cat.emoji}</span>
-                        <span>{cat.label}</span>
+                        <span aria-hidden="true" className="shrink-0">{cat.emoji}</span>
+                        <span className="truncate">{cat.label}</span>
                       </button>
                     );
                   })}
@@ -646,7 +648,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
                     type="button"
                     data-testid="art-hang-frame-btn-sticker"
                     onClick={handleHangInFrame}
-                    className="game-btn shrink-0 flex h-8 items-center gap-1 rounded-xl bg-amber-400 px-2.5 text-[10.5px] font-black text-slate-950 whitespace-nowrap"
+                    className="game-btn shrink-0 flex h-8 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-[10.5px] font-black text-slate-950 whitespace-nowrap"
                   >
                     <span aria-hidden="true">🖼️</span>
                     <span>В рамку!</span>
@@ -807,7 +809,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
               audioEngine.playSfx('tap');
               setGalleryTab('album');
             }}
-            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
+            className={`game-btn flex min-w-0 flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-2 text-[11px] sm:text-xs font-black transition ${
               galleryTab === 'album'
                 ? 'bg-amber-400 text-slate-950 shadow'
                 : 'bg-indigo-950/80 text-indigo-200'
@@ -827,7 +829,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
               audioEngine.playSfx('tap');
               setGalleryTab('guitar');
             }}
-            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
+            className={`game-btn flex min-w-0 flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-2 text-[11px] sm:text-xs font-black transition ${
               galleryTab === 'guitar'
                 ? 'bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 shadow'
                 : 'bg-indigo-950/80 text-indigo-200'
@@ -847,7 +849,7 @@ export const ArtStudioScreen: React.FC<ArtStudioScreenProps> = ({
               audioEngine.playSfx('tap');
               setGalleryTab('gallery');
             }}
-            className={`game-btn flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-1 text-[11px] sm:text-xs font-black transition ${
+            className={`game-btn flex min-w-0 flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-2xl py-2 px-2 text-[11px] sm:text-xs font-black transition ${
               galleryTab === 'gallery'
                 ? 'bg-pink-500 text-white shadow'
                 : 'bg-indigo-950/80 text-indigo-200'

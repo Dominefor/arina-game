@@ -119,4 +119,22 @@ export const EXPEDITION_PRESETS: ExpeditionPreset[] = [
       waveCount: 3,
     },
   },
+  {
+    id: 'order_ops',
+    title: 'Порядок действий',
+    subtitle: 'Скобки, умножение и деление в 2 шага',
+    accentColor: '#22d3ee',
+    badge: '3 класс · 2 шага',
+    config: {
+      presetId: 'order_ops',
+      title: 'Порядок действий',
+      operations: ['×', '÷', '+', '-'],
+      tables: [2, 3, 4, 5, 6, 7, 8, 9],
+      addSubRange: 100,
+      formats: ['order-ops'],
+      answerMode: 'crystals',
+      tempo: 'cozy',
+      waveCount: 3,
+    },
+  },
 ];
