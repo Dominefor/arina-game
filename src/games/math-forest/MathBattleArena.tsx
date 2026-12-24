@@ -318,6 +318,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [cheerKey, setCheerKey] = useState(0);
   const [domeFlickerKey, setDomeFlickerKey] = useState(0);
 
+  // Guarantee «Вспышка костра» plays strictly once (~0.75s) and clears itself even without further taps
+  useEffect(() => {
+    if (campfireWaveKey === 0) return;
+    const tid = window.setTimeout(() => {
+      setCampfireWaveKey(0);
+    }, 750);
+    return () => window.clearTimeout(tid);
+  }, [campfireWaveKey]);
+
   const [monsterShielded, setMonsterShielded] = useState(false);
   const [hitFx, setHitFx] = useState<{id: number; kind: HitFxKind} | null>(null);
   const [damagePopup, setDamagePopup] = useState<{id: number; text: string; color: string} | null>(

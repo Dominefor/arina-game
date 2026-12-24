@@ -6,6 +6,7 @@ import {ArinaAvatar, PetSprite} from '../../components/avatar/ArinaAvatar';
 import {MonsterSprite} from '../../components/monsters/MonsterSprite';
 import {SAVED_ANIMALS_INFO, computeUnlockedFriends} from '../../data/campfireProgress';
 import {BOSS_ZONE_META, type BossDefenseZone} from './combatLogic';
+import {isMilestoneBossId} from './content/bossChronicles';
 import type {MonsterDef} from './content/monsterTypes';
 
 interface CampfireDefenseSceneProps {
@@ -47,11 +48,11 @@ const WEAPON_BEAM_COLORS: Record<WeaponEffectKind, string> = {
 };
 
 const BOSS_LEFT_BY_ZONE: Record<BossDefenseZone, string> = {
-  0: '51%',
+  0: '52%',
   1: '60%',
-  2: '69%',
-  3: '78%',
-  4: '86%',
+  2: '66%',
+  3: '72%',
+  4: '78%',
 };
 
 export const BossDistanceBar: React.FC<{
@@ -205,6 +206,7 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
 
   const bossHpPct = Math.max(0, Math.min(100, Math.round((bossHp / Math.max(1, bossMaxHp)) * 100)));
   const bossLeftPct = BOSS_LEFT_BY_ZONE[bossZone];
+  const isMilestoneBoss = isMilestoneBossId(boss.id);
 
   const domeBorderClass = secondWindActive
     ? 'border-amber-300/90 shadow-[0_0_24px_rgba(253,224,71,0.7)]'
@@ -221,7 +223,12 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
   return (
     <div
       data-testid="campfire-defense-stage"
-      className="relative flex-1 flex flex-col justify-end overflow-hidden rounded-2xl min-h-[156px] sm:min-h-[186px] pt-1 pb-1"
+      data-milestone-boss={isMilestoneBoss ? 'true' : 'false'}
+      className={`relative flex-1 flex flex-col justify-end overflow-hidden rounded-2xl pt-2 pb-1 ${
+        isMilestoneBoss
+          ? 'min-h-[222px] sm:min-h-[268px]'
+          : 'min-h-[204px] sm:min-h-[244px]'
+      }`}
     >
       {/* Illustrated Boss Defense Backdrop (unless provided edge-to-edge by parent card) */}
       {!useExternalBackdrop && hasIllustratedBg && (
@@ -451,15 +458,25 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
         data-testid="boss-sprite-positioner"
         data-zone={bossZone}
         style={{left: bossLeftPct}}
-        className={`pointer-events-none absolute bottom-0.5 z-10 -translate-x-1/2 transition-[left,transform,opacity] duration-500 ease-out ${
+        className={`pointer-events-none absolute bottom-1 z-10 -translate-x-1/2 transition-[left,transform,opacity] duration-500 ease-out ${
           monsterAnim === 'recoil' ? 'animate-recoil' : ''
         } ${dawnActive ? 'opacity-0 scale-125' : 'opacity-100'}`}
       >
+        {/* Wide soft ground shadow */}
         <div
           aria-hidden="true"
-          className="mx-auto -mb-2 h-3 w-20 sm:w-24 rounded-full bg-black/35 blur-[2px]"
+          className={`mx-auto -mb-3 rounded-full bg-black/45 blur-[3px] ${
+            isMilestoneBoss ? 'h-4.5 w-36 sm:w-44' : 'h-4 w-28 sm:w-36'
+          }`}
         />
-        <div className="relative">
+        <div className="relative flex items-end justify-center">
+          {/* Extra ambient radial glow behind milestone bosses */}
+          {isMilestoneBoss && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-3 rounded-full bg-gradient-to-t from-amber-400/20 via-violet-500/22 to-transparent blur-xl animate-pulse"
+            />
+          )}
           {bossShadowVeil && (
             <div
               aria-hidden="true"
@@ -470,7 +487,12 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
             monster={boss}
             shielded={monsterShielded || bossArmorPips > 0}
             enraged={bossEnraged}
-            className="w-[92px] h-[92px] sm:w-32 sm:h-32"
+            milestone={isMilestoneBoss}
+            className={
+              isMilestoneBoss
+                ? 'w-[158px] h-[158px] sm:w-[208px] sm:h-[208px]'
+                : 'w-[140px] h-[140px] sm:w-[184px] sm:h-[184px]'
+            }
           />
         </div>
       </div>

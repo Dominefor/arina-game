@@ -1437,7 +1437,7 @@ button,
 .animate-enter-fly { animation: enterFly 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
 .animate-arina-hop { animation: arinaHopStep 0.46s ease-in-out; }
 .animate-boss-alarm-flash { animation: bossAlarmFlash 0.55s ease-in-out infinite; }
-.animate-campfire-wave { animation: campfireWave 0.65s ease-out forwards; }
+.animate-campfire-wave { animation: campfireWave 0.65s ease-out 1 forwards; }
 .animate-heart-float { animation: heartFloatUp 1.05s ease-out forwards; }
 .animate-dome-flicker { animation: domeFlicker 0.48s ease-in-out; }
 .animate-beam-shoot { animation: beamShoot 0.36s ease-out forwards; }

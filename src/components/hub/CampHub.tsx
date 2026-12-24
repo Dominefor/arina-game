@@ -1016,7 +1016,7 @@ export const CampHub: React.FC<CampHubProps> = ({
           }}
           aria-label={`${animal.name} у костра`}
           style={{left: `${animal.seatPos?.x ?? 50}%`, top: `${animal.seatPos?.y ?? 50}%`}}
-          className={`game-btn absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 hover:scale-110 active:scale-95 transition ${lockClass(
+          className={`game-btn absolute z-[26] -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5 hover:scale-110 active:scale-95 transition ${lockClass(
             false
           )}`}
         >
@@ -1402,7 +1402,7 @@ export const CampHub: React.FC<CampHubProps> = ({
         >
           <PetSprite petId={state.avatar.pet} className="w-11 h-11 drop-shadow-lg" />
           {isNewYear && (
-            <MiniSantaHat className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-6 h-5" />
+            <MiniSantaHat className="absolute -top-[1px] left-1/2 -translate-x-1/2 w-6 h-5" />
           )}
         </button>
       </div>

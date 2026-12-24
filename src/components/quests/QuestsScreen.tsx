@@ -13,6 +13,24 @@ interface QuestsScreenProps {
   onOpenCollection: () => void;
 }
 
+/**
+ * Ready-to-claim quests first, then active in progress (by descending %), then claimed at the bottom.
+ */
+export function sortQuestsForDisplay(list: QuestInstance[]): QuestInstance[] {
+  return [...list].sort((a, b) => {
+    const rank = (q: QuestInstance) => (!q.claimed && q.progress >= q.target ? 0 : !q.claimed ? 1 : 2);
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    if (ra === 1) {
+      const pctA = a.progress / Math.max(1, a.target);
+      const pctB = b.progress / Math.max(1, b.target);
+      if (pctB !== pctA) return pctB - pctA;
+    }
+    return 0;
+  });
+}
+
 export const QuestsScreen: React.FC<QuestsScreenProps> = ({
   state,
   onClaimQuest,
@@ -38,11 +56,13 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
     !state.starterQuestClaimed &&
     (effectiveFtue === 'quests' || (state.stats?.expeditionsWon ?? 0) >= 1);
   const [questTab, setQuestTab] = useState<'today' | 'week' | 'calendar'>('today');
-  const owlQuests = state.quests.items.filter((q) => q.scope === 'owl');
-  const dailyQuests = state.quests.items.filter((q) => q.scope === 'daily');
-  const weeklyQuests = state.quests.items.filter((q) => q.scope === 'weekly');
+  const owlQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'owl'));
+  const dailyQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'daily'));
+  const weeklyQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'weekly'));
 
-  const todayHasReady = [...owlQuests, ...dailyQuests].some((q) => !q.claimed && q.progress >= q.target);
+  const owlHasReady = owlQuests.some((q) => !q.claimed && q.progress >= q.target);
+  const dailyHasReady = dailyQuests.some((q) => !q.claimed && q.progress >= q.target);
+  const todayHasReady = owlHasReady || dailyHasReady;
   const weekHasReady = weeklyQuests.some((q) => !q.claimed && q.progress >= q.target);
   const calendarHasReady = CAMPFIRE_CALENDAR.some(
     (entry) =>
@@ -274,10 +294,10 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
       </section>
       )}
 
-      {/* Owl Special Quest & Daily Quests */}
-      {questTab === 'today' && (
-        <>
-          <section className="space-y-2">
+      {/* Owl Special Quest & Daily Quests (ready-to-claim section promoted strictly to top) */}
+      {questTab === 'today' && (() => {
+        const owlSection = (
+          <section key="owl" className="space-y-2">
             <div className="flex items-center gap-2 px-1">
               <Sparkles className="w-4 h-4 text-violet-300" />
               <h2 className="font-display text-base font-black text-white">Совет Мудрой Совы</h2>
@@ -286,8 +306,9 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
               {owlQuests.map((q) => renderQuestCard(q, '#c084fc'))}
             </div>
           </section>
-
-          <section className="space-y-2">
+        );
+        const dailySection = (
+          <section key="daily" className="space-y-2">
             <div className="flex items-center gap-2 px-1">
               <ScrollText className="w-4 h-4 text-emerald-300" />
               <h2 className="font-display text-base font-black text-white">Задания на сегодня</h2>
@@ -296,8 +317,19 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
               {dailyQuests.map((q) => renderQuestCard(q, '#34d399'))}
             </div>
           </section>
-        </>
-      )}
+        );
+        return dailyHasReady && !owlHasReady ? (
+          <>
+            {dailySection}
+            {owlSection}
+          </>
+        ) : (
+          <>
+            {owlSection}
+            {dailySection}
+          </>
+        );
+      })()}
 
       {/* Weekly Marathons */}
       {questTab === 'week' && (

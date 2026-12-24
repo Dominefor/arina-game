@@ -118,13 +118,32 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     () => new Set(state.uralGems?.discoveredIds ?? []),
     [state.uralGems?.discoveredIds]
   );
-  const visibleGems = useMemo(
-    () =>
+  const visibleGems = useMemo(() => {
+    const base =
       filterMode === 'unlocked'
         ? URAL_GEMS.filter((g) => discoveredGemIds.has(g.id))
-        : URAL_GEMS,
-    [filterMode, discoveredGemIds]
-  );
+        : URAL_GEMS;
+    // Discovered gems strictly before locked "???" stones while preserving relative order
+    return [...base].sort((a, b) => {
+      const fa = discoveredGemIds.has(a.id) ? 0 : 1;
+      const fb = discoveredGemIds.has(b.id) ? 0 : 1;
+      return fa - fb;
+    });
+  }, [filterMode, discoveredGemIds]);
+
+  const sortedGemMilestones = useMemo(() => {
+    const claimedSet = new Set(state.uralGems?.claimedMilestones ?? []);
+    return [...GEM_SET_MILESTONES].sort((a, b) => {
+      const rank = (m: number) => {
+        const reached = discoveredGemIds.size >= m;
+        const claimed = claimedSet.has(m);
+        if (reached && !claimed) return 0; // Ready / just reached
+        if (claimed) return 1;             // Already collected milestone
+        return 2;                          // Not yet reached
+      };
+      return rank(a) - rank(b) || a - b;
+    });
+  }, [discoveredGemIds.size, state.uralGems?.claimedMilestones]);
 
   const unlockedFriendsList = useMemo(
     () =>
@@ -973,16 +992,18 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-4 gap-1.5">
-                    {GEM_SET_MILESTONES.map((m) => {
-                      const claimed =
-                        (state.uralGems?.claimedMilestones ?? []).includes(m) ||
-                        discoveredGemIds.size >= m;
+                    {sortedGemMilestones.map((m) => {
+                      const claimed = (state.uralGems?.claimedMilestones ?? []).includes(m);
+                      const reached = discoveredGemIds.size >= m;
+                      const readyNow = reached && !claimed;
                       return (
                         <div
                           key={m}
                           data-testid={`gem-milestone-${m}`}
                           className={`rounded-xl border px-1 py-1.5 text-center text-[9.5px] font-black tabular-nums leading-tight ${
-                            claimed
+                            readyNow
+                              ? 'border-amber-200 bg-gradient-to-b from-amber-300/40 to-amber-500/25 text-amber-100 ring-1 ring-amber-200/70'
+                              : reached
                               ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
                               : 'border-white/10 bg-black/30 text-indigo-300'
                           }`}

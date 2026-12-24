@@ -119,6 +119,12 @@ export const BOSS_MILESTONES: BossMilestoneChronicle[] = RAW_BOSS_MILESTONES.map
 export const BOSS_MILESTONE_BY_NIGHT: Record<number, BossMilestoneChronicle> =
   Object.fromEntries(BOSS_MILESTONES.map((m) => [m.night, m]));
 
+const MILESTONE_BOSS_ID_SET = new Set(BOSS_MILESTONES.map((m) => m.bossId));
+
+export function isMilestoneBossId(bossId: string): boolean {
+  return MILESTONE_BOSS_ID_SET.has(bossId);
+}
+
 export function getMilestoneForNight(night: number): BossMilestoneChronicle | undefined {
   return BOSS_MILESTONE_BY_NIGHT[night];
 }

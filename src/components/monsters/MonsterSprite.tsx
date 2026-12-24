@@ -8,6 +8,7 @@ interface MonsterSpriteProps {
   monster: MonsterDef;
   shielded?: boolean;
   enraged?: boolean;
+  milestone?: boolean;
   className?: string;
 }
 
@@ -15,6 +16,7 @@ export const MonsterSprite: React.FC<MonsterSpriteProps> = ({
   monster,
   shielded = false,
   enraged = false,
+  milestone = false,
   className = 'w-32 h-32',
 }) => {
   const [c1, c2, c3] = monster.colors;
@@ -24,8 +26,14 @@ export const MonsterSprite: React.FC<MonsterSpriteProps> = ({
     <div className={`relative inline-flex items-center justify-center ${className}`}>
       {monster.isBoss && (
         <div
-          className={`pointer-events-none absolute inset-1 rounded-full blur-lg transition-opacity ${
-            enraged ? 'bg-rose-500/45 animate-pulse' : 'bg-violet-500/30'
+          className={`pointer-events-none absolute rounded-full blur-lg transition-opacity ${
+            milestone ? '-inset-1.5 blur-xl' : 'inset-0.5'
+          } ${
+            enraged
+              ? 'bg-rose-500/50 animate-pulse'
+              : milestone
+              ? 'bg-amber-400/28 animate-pulse'
+              : 'bg-violet-500/32'
           }`}
         />
       )}
@@ -50,7 +58,14 @@ export const MonsterSprite: React.FC<MonsterSpriteProps> = ({
         data-trait={monster.trait}
         className={`relative z-10 w-full h-full overflow-visible ${animCls}`}
       >
-        <ellipse cx="70" cy="128" rx={monster.isBoss ? 48 : 38} ry="8" fill="#09071a" opacity="0.55" />
+        <ellipse
+          cx="70"
+          cy="128"
+          rx={milestone ? 56 : monster.isBoss ? 50 : 38}
+          ry={milestone ? 10 : monster.isBoss ? 8.5 : 8}
+          fill="#09071a"
+          opacity={milestone ? '0.62' : '0.55'}
+        />
 
         {/* Back Accessory: Wings, Flames, Halo or Rune Ring */}
         {monster.accessory === 'wings' && (

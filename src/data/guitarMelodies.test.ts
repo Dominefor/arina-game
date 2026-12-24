@@ -109,6 +109,63 @@ test('featured melodies open with recognizable note pitches', () => {
   );
 });
 
+test('5 rebuilt folk/classic melodies have exact pitches, beat durations, and BPM tempoMs', () => {
+  const sig = (id: string) => {
+    const m = GUITAR_MELODIES.find((x) => x.id === id)!;
+    return {
+      tempoMs: m.tempoMs,
+      seq: m.notes.map((s) => `${getMelodyStepInfo(s).latin}(${s.beats ?? 1})`),
+    };
+  };
+
+  assert.deepEqual(sig('two_geese'), {
+    tempoMs: 535,
+    seq: [
+      'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'G4(1)', 'G4(1)',
+      'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'G4(1)', 'G4(1)',
+      'F4(0.5)', 'A4(0.5)', 'A4(0.5)', 'F4(0.5)', 'E4(0.5)', 'G4(0.5)', 'G4(0.5)', 'E4(0.5)',
+      'D4(0.5)', 'E4(0.5)', 'F4(0.5)', 'D4(0.5)', 'C4(1)', 'C4(1)',
+    ],
+  });
+
+  assert.deepEqual(sig('little_fir_cold'), {
+    tempoMs: 570,
+    seq: [
+      'G4(1)', 'E4(0.5)', 'E4(0.5)', 'G4(1)', 'E4(0.5)', 'E4(0.5)',
+      'G4(0.5)', 'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(2)',
+      'A4(1)', 'F4(0.5)', 'F4(0.5)', 'G4(1)', 'E4(0.5)', 'E4(0.5)',
+      'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'G3(0.5)', 'C4(2)',
+    ],
+  });
+
+  assert.deepEqual(sig('birch_tree'), {
+    tempoMs: 600,
+    seq: [
+      'E4(1)', 'E4(0.5)', 'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(1)', 'C4(1)', 'B3(1)', 'A3(2)',
+      'E4(1)', 'E4(0.5)', 'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(1)', 'C4(1)', 'B3(1)', 'A3(2)',
+      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'B3(0.5)', 'C4(1)', 'B3(1)', 'A3(2)',
+    ],
+  });
+
+  assert.deepEqual(sig('kalinka'), {
+    tempoMs: 470,
+    seq: [
+      'E4(1)', 'D4(1)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
+      'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
+    ],
+  });
+
+  assert.deepEqual(sig('dog_waltz'), {
+    tempoMs: 475,
+    seq: [
+      'E4(0.5)', 'D4(0.5)', 'G4(1.2)', 'E4(0.5)', 'D4(0.5)', 'G4(1.2)',
+      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'G4(1)', 'A4(0.5)', 'G4(1.5)',
+      'E4(0.5)', 'D4(0.5)', 'G4(1.2)', 'E4(0.5)', 'D4(0.5)', 'G4(1.2)',
+      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'B3(0.5)', 'A3(0.5)', 'G3(1.5)',
+    ],
+  });
+});
+
 test('completeGuitarMelody awards +10 diamonds once per melody and ignores duplicates or invalid IDs', () => {
   const initial = createInitialPlayerState();
   const first = completeGuitarMelody(initial, 'twinkle_star');
