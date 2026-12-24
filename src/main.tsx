@@ -4,6 +4,10 @@ import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import './index.css';
 
+if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+  navigator.storage.persist().catch(() => {});
+}
+
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     import('virtual:pwa-register')

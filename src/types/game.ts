@@ -444,6 +444,8 @@ export interface PlayerState {
   parentLockEnabled?: boolean;
   parentLockReason?: string;
   parentLockUntil?: number | null;
+  cloudBackupKey?: string;
+  lastCloudBackupAt?: number;
   stats: {
     totalProblemsSolved: number;
     bestStreak: number;

@@ -17,6 +17,9 @@ interface CampfireDefenseSceneProps {
   boss: MonsterDef;
   bossHp: number;
   bossMaxHp: number;
+  bossRageShieldHp?: number;
+  bossDashWarning?: boolean;
+  bossDashBanner?: 'none' | 'interrupted' | 'struck';
   bossZone: BossDefenseZone;
   bossEnraged: boolean;
   rageFlashActive: boolean;
@@ -175,6 +178,9 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
   boss,
   bossHp,
   bossMaxHp,
+  bossRageShieldHp = 0,
+  bossDashWarning = false,
+  bossDashBanner = 'none',
   bossZone,
   bossEnraged,
   rageFlashActive,
@@ -319,6 +325,24 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
           </div>
         )}
 
+        {bossRageShieldHp > 0 && (
+          <div
+            data-testid="boss-rage-shield-bar"
+            className="w-36 sm:w-44 rounded-lg border border-sky-300/60 bg-sky-950/85 px-1.5 py-0.5 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+          >
+            <div className="flex items-center justify-between text-[9px] font-black text-sky-200 font-mono-nums mb-0.5">
+              <span>🛡️ Щит Ярости</span>
+              <span>{bossRageShieldHp}/50</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+              <div
+                className="h-full bg-gradient-to-r from-sky-400 to-cyan-200 transition-all duration-300"
+                style={{width: `${Math.max(0, Math.min(100, Math.round((bossRageShieldHp / 50) * 100)))}%`}}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="w-36 sm:w-44 rounded-lg bg-black/75 border border-white/15 p-0.5">
           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
@@ -365,7 +389,7 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
       <div className="pointer-events-none absolute bottom-0.5 left-1 sm:left-2.5 z-10 flex items-end gap-0.5">
         {/* Compact Sanctuary Campfire Dome (~8%) */}
         <div
-          key={domeFlickerKey}
+          key={`dome-${domeFlickerKey}`}
           className={`relative flex flex-col items-center justify-end rounded-t-[999px] rounded-b-xl border border-b-0 bg-gradient-to-b from-amber-400/18 via-orange-500/10 to-transparent px-1 pt-2 pb-0.5 backdrop-blur-[1px] transition-all duration-300 ${domeBorderClass} ${
             domeFlickerKey > 0 ? 'animate-dome-flicker' : ''
           }`}
@@ -404,7 +428,7 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
                 />
                 {cheerKey > 0 && i === cheeringFriends.length - 1 && (
                   <span
-                    key={cheerKey}
+                    key={`cheer-${cheerKey}`}
                     className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 text-[9.5px] animate-heart-float"
                   >
                     ❤️
@@ -428,7 +452,7 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
       {/* Energy Beam VFX from Arina to Boss */}
       {beamKey > 0 && (
         <div
-          key={beamKey}
+          key={`beam-${beamKey}`}
           className="pointer-events-none absolute left-[28%] top-[62%] z-20 h-2.5 rounded-full animate-beam-shoot"
           style={{
             right: `calc(100% - ${bossLeftPct} + 10px)`,
@@ -441,9 +465,31 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
       {/* Campfire Golden Super-Wave («Вспышка Костра!») */}
       {campfireWaveKey > 0 && (
         <div
-          key={campfireWaveKey}
+          key={`wave-${campfireWaveKey}`}
           className="pointer-events-none absolute inset-y-2 left-[10%] w-24 z-20 rounded-full bg-gradient-to-r from-amber-300/75 via-yellow-200/80 to-transparent blur-[2px] animate-campfire-wave"
         />
+      )}
+
+      {/* Top-Left Telegraph Warning for Boss Dash or Dash Outcome */}
+      {bossDashWarning && !secondWindActive && (
+        <div
+          data-testid="boss-dash-warning"
+          className="pointer-events-none absolute left-2 top-1 z-30 rounded-xl border border-rose-300/90 bg-gradient-to-r from-amber-400/95 to-orange-500/95 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow-[0_0_14px_rgba(251,146,60,0.8)] animate-pulse whitespace-nowrap"
+        >
+          ⚠️ БОСС ГОТОВИТ РЫВОК!
+        </div>
+      )}
+      {bossDashBanner !== 'none' && !secondWindActive && (
+        <div
+          data-testid="boss-dash-outcome"
+          className={`pointer-events-none absolute left-2 top-1 z-30 rounded-xl border px-2 py-0.5 text-[10px] font-black shadow-lg whitespace-nowrap ${
+            bossDashBanner === 'interrupted'
+              ? 'border-emerald-200 bg-emerald-500/95 text-slate-950'
+              : 'border-rose-200 bg-rose-600/95 text-white'
+          }`}
+        >
+          {bossDashBanner === 'interrupted' ? '⚡ СБИТО!' : '💥 УДАР РЫВКОМ!'}
+        </div>
       )}
 
       {/* Second Wind Golden Pop Banner */}
@@ -485,7 +531,7 @@ export const CampfireDefenseScene: React.FC<CampfireDefenseSceneProps> = ({
           )}
           <MonsterSprite
             monster={boss}
-            shielded={monsterShielded || bossArmorPips > 0}
+            shielded={monsterShielded || bossArmorPips > 0 || bossRageShieldHp > 0}
             enraged={bossEnraged}
             milestone={isMilestoneBoss}
             className={

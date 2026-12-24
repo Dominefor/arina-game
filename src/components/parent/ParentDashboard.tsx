@@ -53,6 +53,13 @@ import {
   type ImportBackupPreview,
 } from '../../state/storage';
 import {
+  fetchCloudBackup,
+  formatCloudBackupTimeRu,
+  loadCloudBackupConfig,
+  saveCloudBackupConfig,
+  uploadCloudBackup,
+} from '../../state/cloudBackup';
+import {
   SEASONAL_THEME_OPTIONS,
   normalizeSeasonalThemeSetting,
   resolveSeasonalTheme,
@@ -155,6 +162,111 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
 
   // Push states
   const [pushBusy, setPushBusy] = useState(false);
+
+  // Cloud backup states (stored separately so clean-start restore works without overwriting)
+  const [cloudUrlInput, setCloudUrlInput] = useState(
+    () => state.push.serverUrl || loadCloudBackupConfig().serverUrl || ''
+  );
+  const [cloudKeyInput, setCloudKeyInput] = useState(
+    () => loadCloudBackupConfig().backupKey || state.cloudBackupKey || ''
+  );
+  const [showCloudKey, setShowCloudKey] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
+  const [pendingCloudSavedAt, setPendingCloudSavedAt] = useState<number | null>(null);
+  const [lastCloudSavedAt, setLastCloudSavedAt] = useState<number | undefined>(
+    () => state.lastCloudBackupAt ?? loadCloudBackupConfig().lastBackupAt
+  );
+
+  React.useEffect(() => {
+    const serverVal = state.push.serverUrl?.trim();
+    if (serverVal && !cloudUrlInput) {
+      setCloudUrlInput(serverVal);
+    }
+  }, [state.push.serverUrl]);
+
+  React.useEffect(() => {
+    if (state.lastCloudBackupAt && (!lastCloudSavedAt || state.lastCloudBackupAt > lastCloudSavedAt)) {
+      setLastCloudSavedAt(state.lastCloudBackupAt);
+    }
+  }, [state.lastCloudBackupAt]);
+
+  const handleCloudUrlChange = (val: string) => {
+    setCloudUrlInput(val);
+    saveCloudBackupConfig({serverUrl: val});
+    updatePush({serverUrl: val});
+  };
+
+  const handleCloudKeyChange = (val: string) => {
+    setCloudKeyInput(val);
+    saveCloudBackupConfig({backupKey: val});
+    onUpdateState((prev) => ({
+      ...prev,
+      cloudBackupKey: val,
+    }));
+  };
+
+  const handleManualCloudUpload = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    setCloudStatusMsg(null);
+    const effectiveUrl = (cloudUrlInput || state.push.serverUrl || '').trim();
+    const effectiveKey = cloudKeyInput.trim();
+    const res = await uploadCloudBackup({
+      serverUrl: effectiveUrl,
+      backupKey: effectiveKey,
+      state: {
+        ...state,
+        push: {...state.push, serverUrl: effectiveUrl},
+        cloudBackupKey: effectiveKey,
+      },
+      force: true,
+    });
+    setCloudBusy(false);
+    if (res.ok && res.savedAt) {
+      saveCloudBackupConfig({
+        serverUrl: effectiveUrl,
+        backupKey: effectiveKey,
+        lastBackupAt: res.savedAt,
+      });
+      setLastCloudSavedAt(res.savedAt);
+      onUpdateState((prev) => ({
+        ...prev,
+        cloudBackupKey: effectiveKey,
+        lastCloudBackupAt: res.savedAt,
+      }));
+      audioEngine.playSfx('diamond');
+      setCloudStatusMsg('Сохранено!');
+      showStatus('Облачная копия успешно сохранена на сервер!');
+    } else {
+      setCloudStatusMsg(res.error || 'Не удалось сохранить.');
+      showStatus(res.error || 'Ошибка облачного сохранения.');
+    }
+  };
+
+  const handleManualCloudFetch = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    setCloudStatusMsg(null);
+    const effectiveUrl = (cloudUrlInput || state.push.serverUrl || '').trim();
+    const effectiveKey = cloudKeyInput.trim();
+    const res = await fetchCloudBackup({
+      serverUrl: effectiveUrl,
+      backupKey: effectiveKey,
+    });
+    setCloudBusy(false);
+    if (res.ok && res.preview) {
+      saveCloudBackupConfig({
+        serverUrl: effectiveUrl,
+        backupKey: effectiveKey,
+      });
+      setPendingCloudSavedAt(res.savedAt ?? null);
+      setPendingImport(res.preview);
+    } else {
+      setCloudStatusMsg(res.error || 'Не удалось загрузить бэкап.');
+      showStatus(res.error || 'Ошибка загрузки облачного сохранения.');
+    }
+  };
 
   const showStatus = (msg: string) => {
     setStatusMsg(msg);
@@ -1773,6 +1885,94 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 Сохраните прогресс Арины в файл или перенесите его на другое устройство. Перед восстановлением покажем краткую сводку.
               </p>
             </div>
+            <div className="space-y-2.5 rounded-2xl border border-sky-400/25 bg-[#120f2e] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-black text-sky-200">
+                  ☁️ Облачный бэкап (VPS)
+                </div>
+                <div
+                  data-testid="parent-cloud-backup-status"
+                  className="text-[10.5px] font-bold text-indigo-200/85"
+                >
+                  {cloudKeyInput.trim() && cloudUrlInput.trim()
+                    ? `Последний облачный бэкап: ${formatCloudBackupTimeRu(lastCloudSavedAt)}`
+                    : 'Введите URL сервера и секретный код'}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="cloud-backup-url" className="block text-[10.5px] font-bold text-indigo-200 mb-1">
+                    URL сервера (общий с Push)
+                  </label>
+                  <input
+                    id="cloud-backup-url"
+                    data-testid="parent-cloud-url-input"
+                    type="url"
+                    value={cloudUrlInput}
+                    onChange={(e) => handleCloudUrlChange(e.target.value)}
+                    placeholder="https://arpush.yume-automate.ru"
+                    className="w-full rounded-xl border border-indigo-400/30 bg-[#1a1740] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cloud-backup-key" className="block text-[10.5px] font-bold text-indigo-200 mb-1">
+                    Секретный код облачного бэкапа
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="cloud-backup-key"
+                      data-testid="parent-cloud-key-input"
+                      type={showCloudKey ? 'text' : 'password'}
+                      value={cloudKeyInput}
+                      onChange={(e) => handleCloudKeyChange(e.target.value)}
+                      placeholder="BACKUP_SECRET из .env"
+                      autoComplete="off"
+                      className="w-full rounded-xl border border-indigo-400/30 bg-[#1a1740] pl-3 pr-9 py-2 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      data-testid="parent-cloud-key-toggle"
+                      onClick={() => setShowCloudKey((v) => !v)}
+                      aria-label={showCloudKey ? 'Скрыть код' : 'Показать код'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-indigo-300 hover:text-white"
+                    >
+                      {showCloudKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="parent-cloud-save-btn"
+                  disabled={cloudBusy}
+                  onClick={handleManualCloudUpload}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-sky-300 disabled:opacity-60"
+                >
+                  <span>{cloudBusy ? 'Сохранение…' : '☁️ Сохранить в облако сейчас'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="parent-cloud-restore-btn"
+                  disabled={cloudBusy}
+                  onClick={handleManualCloudFetch}
+                  className="game-btn inline-flex items-center gap-1.5 rounded-xl border border-sky-300/40 bg-sky-950/80 px-3.5 py-2 text-xs font-bold text-sky-100 hover:bg-sky-900 disabled:opacity-60"
+                >
+                  <span>☁️ Восстановить с сервера</span>
+                </button>
+                {cloudStatusMsg && (
+                  <span
+                    data-testid="parent-cloud-inline-msg"
+                    className="text-[11px] font-extrabold text-amber-200"
+                  >
+                    {cloudStatusMsg}
+                  </span>
+                )}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -1816,6 +2016,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   reader.onload = () => {
                     const preview = previewPlayerStateJson(String(reader.result || ''));
                     if (preview) {
+                      setPendingCloudSavedAt(null);
                       setPendingImport(preview);
                     } else {
                       showStatus('Файл JSON повреждён или не подходит для игры.');
@@ -2021,7 +2222,9 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               Восстановить это сохранение?
             </h3>
             <p className="text-xs font-bold text-indigo-100/90 leading-relaxed">
-              Текущий прогресс будет заменён данными из файла:
+              {pendingCloudSavedAt
+                ? `Найдена облачная копия от ${formatCloudBackupTimeRu(pendingCloudSavedAt)}. Текущий прогресс будет заменён:`
+                : 'Текущий прогресс будет заменён данными из файла:'}
             </p>
             <div className="grid grid-cols-2 gap-2 text-center">
               <div className="rounded-2xl bg-indigo-950/90 border border-white/10 p-2.5">
@@ -2054,7 +2257,10 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setPendingImport(null)}
+                onClick={() => {
+                  setPendingImport(null);
+                  setPendingCloudSavedAt(null);
+                }}
                 className="game-btn rounded-2xl bg-indigo-900 py-3 text-xs font-extrabold text-white hover:bg-indigo-800"
               >
                 Отмена
@@ -2063,8 +2269,23 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                 type="button"
                 data-testid="parent-import-confirm-btn"
                 onClick={() => {
-                  const chosen = pendingImport.state;
+                  const chosenBase = pendingImport.state;
+                  const savedCfg = loadCloudBackupConfig();
+                  const effectiveKey = (cloudKeyInput.trim() || savedCfg.backupKey || chosenBase.cloudBackupKey || '').trim();
+                  const effectiveUrl = (cloudUrlInput.trim() || savedCfg.serverUrl || chosenBase.push?.serverUrl || '').trim();
+                  const chosen: PlayerState = {
+                    ...chosenBase,
+                    push: {...chosenBase.push, serverUrl: effectiveUrl || chosenBase.push.serverUrl},
+                    cloudBackupKey: effectiveKey || chosenBase.cloudBackupKey,
+                    lastCloudBackupAt: pendingCloudSavedAt ?? chosenBase.lastCloudBackupAt,
+                  };
                   setPendingImport(null);
+                  setPendingCloudSavedAt(null);
+                  saveCloudBackupConfig({
+                    serverUrl: effectiveUrl,
+                    backupKey: effectiveKey,
+                    lastBackupAt: chosen.lastCloudBackupAt,
+                  });
                   savePlayerState(chosen);
                   onUpdateState(() => chosen);
                   audioEngine.playSfx('victory');

@@ -10,6 +10,7 @@ export interface ArinaAvatarProps {
   className?: string;
   showPet?: boolean;
   animated?: boolean;
+  view?: 'front' | 'back';
 }
 
 export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
@@ -17,6 +18,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
   className = 'w-40 h-44',
   showPet = true,
   animated = true,
+  view = 'front',
 }) => {
   const skinItem = getItemById(avatar.skinTone);
   const skin = {
@@ -98,23 +100,51 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
       case 'leaf_cloak':
         return (
           <g>
-            <path d="M54 104 L34 174 Q90 186 146 174 L126 104 Z" fill={bc1} stroke={bc2} strokeWidth="3" />
+            <path d="M48 100 L30 174 Q90 188 150 174 L132 100 Z" fill={bc1} stroke={bc2} strokeWidth="3" />
             {backVar === 'star_cape' && (
               <>
-                <circle cx="62" cy="148" r="3" fill="#fff" />
-                <circle cx="118" cy="152" r="3" fill="#fff" />
+                <circle cx="52" cy="150" r="3" fill="#fff" />
+                <circle cx="128" cy="152" r="3" fill="#fff" />
               </>
             )}
           </g>
         );
       case 'frog_bag':
+        return (
+          <g>
+            {/* Rounded frog pack peeking past arms & shoulders */}
+            <rect x="40" y="100" width="100" height="50" rx="16" fill={bc1} stroke={bc2} strokeWidth="3" />
+            {/* Bulging frog eyes peeking above shoulders */}
+            <circle cx="52" cy="93" r="9.5" fill={bc1} stroke={bc2} strokeWidth="2.5" />
+            <circle cx="128" cy="93" r="9.5" fill={bc1} stroke={bc2} strokeWidth="2.5" />
+            <circle cx="52" cy="92" r="5" fill="#fefce8" />
+            <circle cx="128" cy="92" r="5" fill="#fefce8" />
+            <circle cx="52.5" cy="92" r="2.5" fill="#0f172a" />
+            <circle cx="127.5" cy="92" r="2.5" fill="#0f172a" />
+          </g>
+        );
       case 'cat_pack':
+        return (
+          <g>
+            {/* Cat pack body peeking behind arms */}
+            <rect x="40" y="100" width="100" height="50" rx="16" fill={bc1} stroke="#9d174d" strokeWidth="3" />
+            {/* Pointed kitty ears peeking above shoulders */}
+            <polygon points="44,104 49,82 63,97" fill={bc1} stroke="#9d174d" strokeWidth="2.5" strokeLinejoin="round" />
+            <polygon points="136,104 131,82 117,97" fill={bc1} stroke="#9d174d" strokeWidth="2.5" strokeLinejoin="round" />
+            <polygon points="48,101 51,88 59,97" fill={bc2} />
+            <polygon points="132,101 129,88 121,97" fill={bc2} />
+          </g>
+        );
       case 'panda_pack':
         return (
           <g>
-            <rect x="48" y="102" width="84" height="46" rx="14" fill={bc1} stroke={bc2} strokeWidth="3" />
-            <circle cx="60" cy="100" r="8" fill={bc1} stroke={bc2} strokeWidth="2.5" />
-            <circle cx="120" cy="100" r="8" fill={bc1} stroke={bc2} strokeWidth="2.5" />
+            {/* Panda pack body peeking behind arms */}
+            <rect x="40" y="100" width="100" height="50" rx="16" fill={bc1} stroke={bc2} strokeWidth="3" />
+            {/* Round black panda ears peeking above shoulders */}
+            <circle cx="51" cy="92" r="9.5" fill={bc2} stroke="#0f172a" strokeWidth="2.2" />
+            <circle cx="129" cy="92" r="9.5" fill={bc2} stroke="#0f172a" strokeWidth="2.2" />
+            <circle cx="51" cy="92" r="4" fill="#475569" opacity="0.55" />
+            <circle cx="129" cy="92" r="4" fill="#475569" opacity="0.55" />
           </g>
         );
       case 'rainbow_ribbon':
@@ -129,10 +159,10 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
       case 'jetpack':
         return (
           <g>
-            <rect x="40" y="104" width="18" height="42" rx="6" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
-            <rect x="122" y="104" width="18" height="42" rx="6" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
-            <polygon points="44,146 54,146 49,166" fill={bc2} />
-            <polygon points="126,146 136,146 131,166" fill={bc2} />
+            <rect x="38" y="102" width="19" height="44" rx="6" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
+            <rect x="123" y="102" width="19" height="44" rx="6" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
+            <polygon points="42,146 53,146 47.5,166" fill={bc2} />
+            <polygon points="127,146 138,146 132.5,166" fill={bc2} />
           </g>
         );
       case 'fox_tail':
@@ -158,6 +188,286 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         );
       default:
         return null;
+    }
+  };
+
+  // Front torso shoulder straps & cloak clasps so backpacks/cloaks read clearly from the front
+  const renderFrontBackItemStraps = () => {
+    if (backVar === 'frog_bag' || backVar === 'cat_pack' || backVar === 'panda_pack' || backVar === 'jetpack') {
+      const strapFill =
+        backVar === 'frog_bag'
+          ? '#15803d'
+          : backVar === 'cat_pack'
+          ? '#db2777'
+          : backVar === 'panda_pack'
+          ? '#1e293b'
+          : '#0369a1';
+      const strapStroke =
+        backVar === 'panda_pack' ? '#94a3b8' : '#0f172a';
+      const buckleFill =
+        backVar === 'panda_pack'
+          ? '#e2e8f0'
+          : backVar === 'cat_pack'
+          ? '#fef08a'
+          : '#fbbf24';
+      return (
+        <g>
+          {/* Left shoulder strap curving across torso */}
+          <path
+            d="M65 102 Q68 122 63 141 L69 143 Q74 123 72 102 Z"
+            fill={strapFill}
+            stroke={strapStroke}
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          {/* Right shoulder strap curving across torso */}
+          <path
+            d="M115 102 Q112 122 117 141 L111 143 Q106 123 108 102 Z"
+            fill={strapFill}
+            stroke={strapStroke}
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          {/* Chest sternum mini-clasp for jetpack */}
+          {backVar === 'jetpack' && (
+            <path d="M69 120 Q90 123 111 120" fill="none" stroke={strapFill} strokeWidth="3" strokeLinecap="round" />
+          )}
+          {/* Metallic strap buckles */}
+          <rect x="64" y="124" width="7.5" height="5.5" rx="1.5" fill={buckleFill} stroke="#1e1b4b" strokeWidth="1.2" />
+          <rect x="108.5" y="124" width="7.5" height="5.5" rx="1.5" fill={buckleFill} stroke="#1e1b4b" strokeWidth="1.2" />
+        </g>
+      );
+    }
+    if (backVar === 'night_cape' || backVar === 'star_cape' || backVar === 'leaf_cloak') {
+      const claspFill = backVar === 'leaf_cloak' ? '#4ade80' : '#fde047';
+      return (
+        <g>
+          <path
+            d="M62 103 Q90 113 118 103"
+            fill="none"
+            stroke={bc2}
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <circle cx="90" cy="108" r="4.2" fill={claspFill} stroke="#1e1b4b" strokeWidth="1.5" />
+        </g>
+      );
+    }
+    if (backVar === 'scarf') {
+      return (
+        <path
+          d="M63 103 Q90 112 117 103 Q115 111 90 114 Q65 111 63 103 Z"
+          fill={bc1}
+          stroke={bc2}
+          strokeWidth="1.8"
+        />
+      );
+    }
+    return null;
+  };
+
+  // Detailed back-view layer rendered ON TOP of back outfit & back hair
+  const renderBackItemBack = () => {
+    switch (backVar) {
+      case 'none':
+        return null;
+      case 'frog_bag':
+        return (
+          <g>
+            {/* Shoulder straps wrapping over top of shoulders */}
+            <path d="M62 106 C58 97 68 97 70 107" fill="none" stroke="#15803d" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M118 106 C122 97 112 97 110 107" fill="none" stroke="#15803d" strokeWidth="5.5" strokeLinecap="round" />
+            {/* Top carry loop */}
+            <path d="M84 104 Q90 95 96 104" fill="none" stroke="#15803d" strokeWidth="3.5" strokeLinecap="round" />
+            {/* Bulging frog eyes */}
+            <circle cx="71" cy="102" r="9.5" fill={bc1} stroke={bc2} strokeWidth="2.6" />
+            <circle cx="109" cy="102" r="9.5" fill={bc1} stroke={bc2} strokeWidth="2.6" />
+            <circle cx="71" cy="101" r="5.3" fill="#fefce8" />
+            <circle cx="109" cy="101" r="5.3" fill="#fefce8" />
+            <circle cx="71" cy="101" r="2.7" fill="#0f172a" />
+            <circle cx="109" cy="101" r="2.7" fill="#0f172a" />
+            <circle cx="72.2" cy="99.8" r="1" fill="#fff" />
+            <circle cx="110.2" cy="99.8" r="1" fill="#fff" />
+            {/* Backpack main body */}
+            <rect x="56" y="105" width="68" height="49" rx="17" fill={bc1} stroke={bc2} strokeWidth="2.8" />
+            {/* Rosy frog cheeks & happy smile */}
+            <ellipse cx="69" cy="117" rx="4.5" ry="2.6" fill="#fb7185" opacity="0.65" />
+            <ellipse cx="111" cy="117" rx="4.5" ry="2.6" fill="#fb7185" opacity="0.65" />
+            <path d="M77 117 Q90 126 103 117" fill="none" stroke="#14532d" strokeWidth="2.5" strokeLinecap="round" />
+            {/* Front pocket & zipper */}
+            <rect x="66" y="128" width="48" height="19" rx="8" fill={bc2} opacity="0.88" stroke="#14532d" strokeWidth="2" />
+            <line x1="71" y1="130" x2="109" y2="130" stroke="#dcfce7" strokeWidth="1.6" strokeDasharray="3 2" />
+            <circle cx="90" cy="130.5" r="2.8" fill="#fbbf24" stroke="#78350f" strokeWidth="1.2" />
+          </g>
+        );
+      case 'cat_pack':
+        return (
+          <g>
+            {/* Shoulder straps */}
+            <path d="M62 106 C58 97 68 97 70 107" fill="none" stroke="#9d174d" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M118 106 C122 97 112 97 110 107" fill="none" stroke="#9d174d" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M84 104 Q90 95 96 104" fill="none" stroke="#9d174d" strokeWidth="3.5" strokeLinecap="round" />
+            {/* Pointed kitty ears */}
+            <polygon points="60,111 65,89 80,105" fill={bc1} stroke="#9d174d" strokeWidth="2.6" strokeLinejoin="round" />
+            <polygon points="120,111 115,89 100,105" fill={bc1} stroke="#9d174d" strokeWidth="2.6" strokeLinejoin="round" />
+            <polygon points="64,107 67,95 76,105" fill={bc2} />
+            <polygon points="116,107 113,95 104,105" fill={bc2} />
+            {/* Backpack main body */}
+            <rect x="56" y="105" width="68" height="49" rx="18" fill={bc1} stroke="#9d174d" strokeWidth="2.8" />
+            {/* Kitty face */}
+            <circle cx="76" cy="118" r="2.8" fill="#1e1b4b" />
+            <circle cx="104" cy="118" r="2.8" fill="#1e1b4b" />
+            <circle cx="77" cy="117" r="1" fill="#fff" />
+            <circle cx="105" cy="117" r="1" fill="#fff" />
+            <polygon points="87,121 93,121 90,125" fill="#be185d" />
+            <path d="M83 126 Q86.5 129 90 126 Q93.5 129 97 126" fill="none" stroke="#831843" strokeWidth="2" strokeLinecap="round" />
+            <line x1="63" y1="120" x2="70" y2="121" stroke="#831843" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="63" y1="124" x2="70" y2="124" stroke="#831843" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="110" y1="121" x2="117" y2="120" stroke="#831843" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="110" y1="124" x2="117" y2="124" stroke="#831843" strokeWidth="1.5" strokeLinecap="round" />
+            {/* Lower pocket + heart zipper pull */}
+            <rect x="67" y="131" width="46" height="17" rx="8" fill={bc2} stroke="#9d174d" strokeWidth="1.8" />
+            <line x1="72" y1="133" x2="108" y2="133" stroke="#db2777" strokeWidth="1.4" strokeDasharray="3 2" opacity="0.7" />
+            <circle cx="90" cy="133.5" r="2.8" fill="#fbbf24" stroke="#831843" strokeWidth="1.2" />
+          </g>
+        );
+      case 'panda_pack':
+        return (
+          <g>
+            {/* Shoulder straps */}
+            <path d="M62 106 C58 97 68 97 70 107" fill="none" stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M118 106 C122 97 112 97 110 107" fill="none" stroke="#1e293b" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M84 104 Q90 95 96 104" fill="none" stroke="#1e293b" strokeWidth="3.5" strokeLinecap="round" />
+            {/* Round black panda ears */}
+            <circle cx="67" cy="101" r="9.5" fill={bc2} stroke="#0f172a" strokeWidth="2.2" />
+            <circle cx="113" cy="101" r="9.5" fill={bc2} stroke="#0f172a" strokeWidth="2.2" />
+            {/* Backpack main body */}
+            <rect x="56" y="105" width="68" height="49" rx="18" fill={bc1} stroke={bc2} strokeWidth="2.8" />
+            {/* Panda dark eye patches + eyes */}
+            <ellipse cx="75" cy="119" rx="7.2" ry="5.5" transform="rotate(-16 75 119)" fill={bc2} />
+            <ellipse cx="105" cy="119" rx="7.2" ry="5.5" transform="rotate(16 105 119)" fill={bc2} />
+            <circle cx="76" cy="118.5" r="2.1" fill="#fff" />
+            <circle cx="104" cy="118.5" r="2.1" fill="#fff" />
+            <ellipse cx="90" cy="124" rx="3.5" ry="2.2" fill={bc2} />
+            <path d="M85 127 Q90 130 95 127" fill="none" stroke={bc2} strokeWidth="1.8" strokeLinecap="round" />
+            {/* Dark lower pocket + silver zipper pull */}
+            <rect x="67" y="132" width="46" height="16" rx="7.5" fill={bc2} stroke="#0f172a" strokeWidth="1.8" />
+            <line x1="72" y1="134" x2="108" y2="134" stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="3 2" />
+            <circle cx="90" cy="134" r="2.6" fill="#e2e8f0" stroke="#0f172a" strokeWidth="1.1" />
+          </g>
+        );
+      case 'jetpack':
+        return (
+          <g>
+            {/* Shoulder straps */}
+            <path d="M62 106 C58 97 68 97 70 107" fill="none" stroke="#0369a1" strokeWidth="5.5" strokeLinecap="round" />
+            <path d="M118 106 C122 97 112 97 110 107" fill="none" stroke="#0369a1" strokeWidth="5.5" strokeLinecap="round" />
+            {/* Center back plate & power core */}
+            <rect x="66" y="108" width="48" height="36" rx="9" fill="#334155" stroke="#0f172a" strokeWidth="2.4" />
+            <circle cx="90" cy="126" r="8" fill="#38bdf8" stroke="#0f172a" strokeWidth="2" />
+            <circle cx="90" cy="126" r="3.5" fill="#e0f2fe" />
+            {/* Twin crystal thrusters */}
+            <rect x="52" y="103" width="20" height="45" rx="7" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
+            <rect x="108" y="103" width="20" height="45" rx="7" fill={bc1} stroke="#0f172a" strokeWidth="2.5" />
+            <rect x="55" y="112" width="14" height="5" rx="2" fill="#e0f2fe" opacity="0.7" />
+            <rect x="111" y="112" width="14" height="5" rx="2" fill="#e0f2fe" opacity="0.7" />
+            {/* Thruster flames */}
+            <polygon points="56,148 68,148 62,169" fill={bc2} />
+            <polygon points="112,148 124,148 118,169" fill={bc2} />
+            <polygon points="59,148 65,148 62,161" fill="#fef08a" />
+            <polygon points="115,148 121,148 118,161" fill="#fef08a" />
+          </g>
+        );
+      case 'night_cape':
+      case 'star_cape':
+      case 'leaf_cloak':
+        return (
+          <g>
+            {/* Full draped mantle anchored at shoulders over back & hair */}
+            <path d="M56 101 Q90 107 124 101 L148 174 Q90 188 32 174 Z" fill={bc1} stroke={bc2} strokeWidth="3" strokeLinejoin="round" />
+            {/* Soft cloak vertical folds */}
+            <path d="M72 110 Q66 144 60 176" fill="none" stroke={bc2} strokeWidth="2.2" opacity="0.45" strokeLinecap="round" />
+            <path d="M108 110 Q114 144 120 176" fill="none" stroke={bc2} strokeWidth="2.2" opacity="0.45" strokeLinecap="round" />
+            <path d="M90 108 L90 178" fill="none" stroke={bc2} strokeWidth="1.8" opacity="0.32" strokeLinecap="round" />
+            {/* Decorative collar band */}
+            <path d="M58 102 Q90 109 122 102" fill="none" stroke={bc2} strokeWidth="4" strokeLinecap="round" />
+            {(backVar === 'star_cape' || backVar === 'night_cape') && (
+              <>
+                <circle cx="72" cy="134" r="2.8" fill="#fef08a" />
+                <circle cx="106" cy="140" r="2.5" fill="#fef08a" />
+                <circle cx="90" cy="156" r="3.4" fill="#fff" />
+                <circle cx="62" cy="158" r="2.2" fill="#fde047" />
+                <circle cx="118" cy="160" r="2.2" fill="#fde047" />
+              </>
+            )}
+            {backVar === 'leaf_cloak' && (
+              <>
+                <path d="M76 134 Q90 128 104 134" fill="none" stroke="#86efac" strokeWidth="2" opacity="0.7" strokeLinecap="round" />
+                <path d="M70 152 Q90 144 110 152" fill="none" stroke="#86efac" strokeWidth="2" opacity="0.7" strokeLinecap="round" />
+              </>
+            )}
+          </g>
+        );
+      case 'fox_tail':
+        return (
+          <g>
+            {/* Fluffy curved fox tail anchored cleanly at lower back */}
+            <path
+              d="M86 144 Q142 156 152 106 Q130 106 112 128 Q98 136 86 138 Z"
+              fill={bc1}
+              stroke="#7c2d12"
+              strokeWidth="2.6"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M140 122 Q151 114 152 106 Q139 107 132 115 Q138 119 140 122 Z"
+              fill={bc2}
+            />
+          </g>
+        );
+      case 'scarf':
+        return (
+          <g>
+            {/* Wrap around collar + two flowing tails down the back */}
+            <path d="M62 99 Q90 108 118 99 Q120 108 90 112 Q60 108 62 99 Z" fill={bc1} stroke={bc2} strokeWidth="2.2" />
+            <path d="M70 108 Q50 132 54 162 Q68 164 76 132 Z" fill={bc1} stroke={bc2} strokeWidth="2.4" />
+            <path d="M110 108 Q130 132 126 162 Q112 164 104 132 Z" fill={bc2} stroke={bc1} strokeWidth="2.4" />
+          </g>
+        );
+      case 'rainbow_ribbon':
+        return (
+          <g>
+            <path d="M88 118 L40 94 L46 142 Z" fill={bc1} stroke="#831843" strokeWidth="2.5" strokeLinejoin="round" />
+            <path d="M92 118 L140 94 L134 142 Z" fill={bc2} stroke="#075985" strokeWidth="2.5" strokeLinejoin="round" />
+            <path d="M84 126 L64 172 L80 166 Z" fill="#fde047" stroke="#854d0e" strokeWidth="1.5" />
+            <path d="M96 126 L116 172 L100 166 Z" fill="#34d399" stroke="#065f46" strokeWidth="1.5" />
+            <circle cx="90" cy="118" r="9" fill="#f472b6" stroke="#831843" strokeWidth="2.5" />
+          </g>
+        );
+      case 'sun_halo':
+        return (
+          <g opacity="0.88">
+            <circle cx="90" cy="108" r="54" fill="none" stroke={bc1} strokeWidth="5" strokeDasharray="10 7" />
+            <circle cx="90" cy="108" r="42" fill={bc2} opacity="0.16" />
+          </g>
+        );
+      case 'fairy_wings':
+      case 'bee_wings':
+      case 'pixel_wings':
+      case 'butterfly':
+      case 'angel':
+      case 'ice_wings':
+      case 'dragon':
+      case 'bat':
+        return (
+          <g>
+            {renderBackItem()}
+            {/* Central wing mount anchor on upper back */}
+            <ellipse cx="90" cy="120" rx="10" ry="7" fill={bc2} stroke="#1e1b4b" strokeWidth="2" opacity="0.9" />
+          </g>
+        );
+      default:
+        return renderBackItem();
     }
   };
 
@@ -310,6 +620,218 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
     }
   };
 
+  // Full back-of-head hairstyle coverage for view === 'back' (with buns, tails, braids & highlights)
+  const renderBackFullHair = () => {
+    const baseHeadCap = (
+      <g>
+        <path
+          d="M50 66 Q49 26 90 25 Q131 26 130 66 Q128 99 90 101 Q52 99 50 66 Z"
+          fill={hair.main}
+          stroke={hair.dark}
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+        />
+        <path d="M68 38 Q90 31 112 38" fill="none" stroke={hair.accent} strokeWidth="3.6" strokeLinecap="round" opacity="0.45" />
+      </g>
+    );
+
+    switch (hairVar) {
+      case 'arina_bun':
+        return (
+          <g>
+            {/* Soft ear peeks */}
+            <ellipse cx="50" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            <ellipse cx="130" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            {/* Gathered updo crown */}
+            <path
+              d="M51 64 Q50 26 90 25 Q130 26 129 64 Q124 96 90 98 Q56 96 51 64 Z"
+              fill={hair.main}
+              stroke={hair.dark}
+              strokeWidth="2.3"
+            />
+            {/* Upward sweep lines toward bun */}
+            <path d="M66 84 Q78 56 86 35" fill="none" stroke={hair.dark} strokeWidth="1.6" opacity="0.45" strokeLinecap="round" />
+            <path d="M114 84 Q102 56 94 35" fill="none" stroke={hair.dark} strokeWidth="1.6" opacity="0.45" strokeLinecap="round" />
+            <path d="M90 92 L90 38" fill="none" stroke={hair.accent} strokeWidth="2.4" opacity="0.5" strokeLinecap="round" />
+            {/* Signature top-back bun + hair tie */}
+            <circle cx="90" cy="23" r="15" fill={hair.main} stroke={hair.dark} strokeWidth="2.4" />
+            <path d="M80 20 Q90 12 100 20" fill="none" stroke={hair.accent} strokeWidth="2.5" strokeLinecap="round" opacity="0.72" />
+            <path d="M77 32 Q90 27 103 32" fill="none" stroke="#8f724d" strokeWidth="3.2" strokeLinecap="round" />
+            {/* Wispy loose curls at nape */}
+            <path d="M72 95 Q68 103 73 107" fill="none" stroke={hair.main} strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M108 95 Q112 103 107 107" fill="none" stroke={hair.main} strokeWidth="3.2" strokeLinecap="round" />
+          </g>
+        );
+      case 'long':
+      case 'mermaid':
+      case 'elf':
+        return (
+          <g>
+            {hairVar === 'elf' && (
+              <>
+                <polygon points="52,66 36,56 49,76" fill={skin.fill} stroke="#1e1b4b" strokeWidth="2" />
+                <polygon points="128,66 144,56 131,76" fill={skin.fill} stroke="#1e1b4b" strokeWidth="2" />
+              </>
+            )}
+            <path
+              d={
+                hairVar === 'mermaid'
+                  ? 'M49 62 Q48 26 90 25 Q132 26 131 62 Q144 114 134 154 L46 154 Q36 114 49 62 Z'
+                  : 'M50 62 Q49 26 90 25 Q131 26 130 62 Q140 108 132 136 L48 136 Q40 108 50 62 Z'
+              }
+              fill={hair.main}
+              stroke={hair.dark}
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+            />
+            <path d="M68 38 Q90 31 112 38" fill="none" stroke={hair.accent} strokeWidth="3.8" strokeLinecap="round" opacity="0.5" />
+            <path d="M68 78 Q72 110 66 132" fill="none" stroke={hair.dark} strokeWidth="2" opacity="0.45" strokeLinecap="round" />
+            <path d="M112 78 Q108 110 114 132" fill="none" stroke={hair.dark} strokeWidth="2" opacity="0.45" strokeLinecap="round" />
+            {hairVar === 'mermaid' && (
+              <path d="M58 106 Q74 114 90 106 Q106 98 122 106" fill="none" stroke={hair.accent} strokeWidth="2.2" opacity="0.42" strokeLinecap="round" />
+            )}
+          </g>
+        );
+      case 'bob':
+      case 'wavy_bob':
+      case 'fluffy':
+        return (
+          <g>
+            <path
+              d={
+                hairVar === 'fluffy'
+                  ? 'M44 66 Q45 25 90 24 Q135 25 136 66 Q142 96 126 105 L54 105 Q38 96 44 66 Z'
+                  : 'M48 64 Q49 26 90 25 Q131 26 132 64 Q136 96 124 102 L56 102 Q44 96 48 64 Z'
+              }
+              fill={hair.main}
+              stroke={hair.dark}
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+            />
+            <path d="M68 38 Q90 31 112 38" fill="none" stroke={hair.accent} strokeWidth="3.8" strokeLinecap="round" opacity="0.5" />
+            {hairVar === 'wavy_bob' && (
+              <path d="M60 82 Q75 88 90 82 Q105 76 120 82" fill="none" stroke={hair.dark} strokeWidth="2" opacity="0.45" strokeLinecap="round" />
+            )}
+          </g>
+        );
+      case 'ponytail':
+      case 'princess_half':
+        return (
+          <g>
+            <ellipse cx="50" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            <ellipse cx="130" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            {hairVar === 'princess_half' && (
+              <path d="M49 62 Q40 110 49 136 L131 136 Q140 110 131 62 Z" fill={hair.dark} stroke={hair.dark} strokeWidth="2" />
+            )}
+            {baseHeadCap}
+            {/* Hair tie + cascading ponytail down center back */}
+            {hairVar === 'princess_half' ? (
+              <>
+                <circle cx="90" cy="24" r="14" fill={hair.main} stroke={hair.dark} strokeWidth="2.4" />
+                <path d="M78 34 Q90 29 102 34" fill="none" stroke="#fb7185" strokeWidth="3.2" strokeLinecap="round" />
+              </>
+            ) : (
+              <>
+                <path d="M90 52 Q120 56 122 108 Q106 118 90 112 Q74 118 58 108 Q60 56 90 52 Z" fill={hair.main} stroke={hair.dark} strokeWidth="2.4" />
+                <ellipse cx="90" cy="51" rx="9" ry="4.5" fill="#fb7185" stroke="#9f1239" strokeWidth="1.6" />
+              </>
+            )}
+          </g>
+        );
+      case 'twin':
+      case 'ribbon_tails':
+        return (
+          <g>
+            <path d="M48 56 Q20 72 26 118 Q42 118 48 88 Z" fill={hair.main} stroke={hair.dark} strokeWidth="2.5" />
+            <path d="M132 56 Q160 72 154 118 Q138 118 132 88 Z" fill={hair.main} stroke={hair.dark} strokeWidth="2.5" />
+            {baseHeadCap}
+            <line x1="90" y1="28" x2="90" y2="96" stroke={hair.dark} strokeWidth="1.8" opacity="0.55" />
+            <circle cx="48" cy="56" r="5.5" fill="#fb7185" stroke="#9f1239" strokeWidth="1.4" />
+            <circle cx="132" cy="56" r="5.5" fill="#fb7185" stroke="#9f1239" strokeWidth="1.4" />
+          </g>
+        );
+      case 'buns':
+      case 'star_queen':
+        return (
+          <g>
+            {hairVar === 'star_queen' && (
+              <path d="M45 64 Q36 118 48 146 L132 146 Q144 118 135 64 Z" fill={hair.dark} stroke={hair.dark} strokeWidth="2" />
+            )}
+            <circle cx="46" cy="36" r="17" fill={hair.main} stroke={hair.dark} strokeWidth="2.5" />
+            <circle cx="134" cy="36" r="17" fill={hair.main} stroke={hair.dark} strokeWidth="2.5" />
+            {baseHeadCap}
+            <line x1="90" y1="28" x2="90" y2="94" stroke={hair.dark} strokeWidth="1.8" opacity="0.55" />
+          </g>
+        );
+      case 'braid':
+      case 'side_tail':
+        return (
+          <g>
+            {baseHeadCap}
+            <path d="M116 64 Q146 80 138 134 Q122 128 114 96 Z" fill={hair.main} stroke={hair.dark} strokeWidth="2.4" />
+            {hairVar === 'braid' && (
+              <>
+                <circle cx="134" cy="96" r="8" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+                <circle cx="136" cy="112" r="7" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+                <circle cx="134" cy="126" r="5" fill="#fbbf24" />
+              </>
+            )}
+          </g>
+        );
+      case 'twin_braids':
+        return (
+          <g>
+            {baseHeadCap}
+            <line x1="90" y1="28" x2="90" y2="96" stroke={hair.dark} strokeWidth="1.8" opacity="0.55" />
+            <circle cx="48" cy="84" r="9" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+            <circle cx="46" cy="100" r="8" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+            <circle cx="45" cy="114" r="6" fill="#f472b6" />
+            <circle cx="132" cy="84" r="9" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+            <circle cx="134" cy="100" r="8" fill={hair.main} stroke={hair.dark} strokeWidth="2" />
+            <circle cx="135" cy="114" r="6" fill="#f472b6" />
+          </g>
+        );
+      case 'curly':
+      case 'drill_curls':
+        return (
+          <g>
+            {renderBackHair()}
+            {baseHeadCap}
+            <circle cx="66" cy="88" r="10" fill={hair.dark} opacity="0.55" />
+            <circle cx="90" cy="91" r="11" fill={hair.dark} opacity="0.55" />
+            <circle cx="114" cy="88" r="10" fill={hair.dark} opacity="0.55" />
+          </g>
+        );
+      case 'crown_braid':
+        return (
+          <g>
+            <path d="M46 62 Q42 96 54 106 L126 106 Q138 96 134 62 Z" fill={hair.dark} />
+            {baseHeadCap}
+            <path d="M52 44 Q90 22 128 44" fill="none" stroke={hair.main} strokeWidth="10" strokeLinecap="round" />
+            <path d="M58 42 Q90 24 122 42" fill="none" stroke={hair.dark} strokeWidth="2" strokeDasharray="5 5" opacity="0.65" />
+          </g>
+        );
+      case 'spiky':
+        return (
+          <g>
+            {renderBackHair()}
+            {baseHeadCap}
+            <polygon points="62,92 52,106 72,96 86,108 98,96 114,106 118,92" fill={hair.main} stroke={hair.dark} strokeWidth="2" strokeLinejoin="round" />
+          </g>
+        );
+      case 'pixie':
+      default:
+        return (
+          <g>
+            <ellipse cx="50" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            <ellipse cx="130" cy="68" rx="4.5" ry="6.5" fill={skin.shadow} stroke="#1e1b4b" strokeWidth="1.8" />
+            {baseHeadCap}
+            <path d="M62 92 Q76 100 90 94 Q104 100 118 92" fill="none" stroke={hair.dark} strokeWidth="2" strokeLinecap="round" opacity="0.55" />
+          </g>
+        );
+    }
+  };
+
   const renderOutfit = () => {
     switch (outfitVar) {
       case 'star_dress':
@@ -427,6 +949,113 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <rect x="60" y="102" width="60" height="52" rx="12" fill={oc1} stroke={oc2} strokeWidth="3" />
             <rect x="60" y="134" width="60" height="8" fill="#78350f" />
             <rect x="84" y="132" width="12" height="12" rx="2" fill="#fbbf24" />
+          </g>
+        );
+    }
+  };
+
+  // Clean outfit back view (no front neckline, chest prints, or front belt buckle)
+  const renderBackOutfit = () => {
+    switch (outfitVar) {
+      case 'star_dress':
+      case 'fairy_gown':
+      case 'ice_queen':
+      case 'dawn':
+      case 'strawberry':
+        return (
+          <g>
+            <path d="M62 104 L118 104 L134 160 Q90 170 46 160 Z" fill={oc1} stroke="#1e1b4b" strokeWidth="3" />
+            <path d="M66 124 L114 124 L116 130 L64 130 Z" fill={oc2} opacity="0.85" />
+            {/* Small back sash bow */}
+            <circle cx="90" cy="127" r="4" fill={oc2} stroke="#1e1b4b" strokeWidth="1.4" />
+          </g>
+        );
+      case 'diamond_armor':
+      case 'knight':
+      case 'astro':
+        return (
+          <g>
+            <rect x="59" y="102" width="62" height="52" rx="10" fill={oc1} stroke="#0f172a" strokeWidth="3" />
+            <path d="M64 114 L116 114" stroke={oc2} strokeWidth="4" strokeLinecap="round" opacity="0.75" />
+            <rect x="62" y="140" width="56" height="9" fill="#1e1b4b" opacity="0.55" />
+          </g>
+        );
+      case 'cat_hoodie':
+        return (
+          <g>
+            <rect x="59" y="102" width="62" height="52" rx="16" fill={oc1} stroke="#831843" strokeWidth="3" />
+            {/* Cute folded hoodie cowl on upper back */}
+            <path d="M66 102 Q90 120 114 102 Z" fill={oc2} stroke="#831843" strokeWidth="2" opacity="0.85" />
+          </g>
+        );
+      case 'unicorn':
+        return (
+          <g>
+            <rect x="58" y="102" width="64" height="54" rx="16" fill={oc1} stroke="#6b21a8" strokeWidth="3" />
+            <path d="M66 116 Q90 124 114 116" fill="none" stroke={oc2} strokeWidth="3" opacity="0.7" strokeLinecap="round" />
+          </g>
+        );
+      case 'gamer':
+      case 'cyber':
+        return (
+          <g>
+            <rect x="59" y="102" width="62" height="52" rx="12" fill="#1e1b4b" stroke={oc2} strokeWidth="3" />
+            <path d="M66 102 Q90 116 114 102" fill={oc1} opacity="0.75" />
+          </g>
+        );
+      case 'bee_sweater':
+        return (
+          <g>
+            <rect x="60" y="102" width="60" height="52" rx="12" fill={oc1} stroke={oc2} strokeWidth="3" />
+            <rect x="62" y="116" width="56" height="8" fill={oc2} />
+            <rect x="62" y="132" width="56" height="8" fill={oc2} />
+          </g>
+        );
+      case 'sailor':
+      case 'cherry':
+        return (
+          <g>
+            <rect x="60" y="102" width="60" height="52" rx="10" fill={oc2} stroke="#1e1b4b" strokeWidth="3" />
+            {/* Classic sailor square collar flap on back */}
+            <rect x="64" y="102" width="52" height="22" rx="4" fill={oc1} stroke="#1e1b4b" strokeWidth="1.8" />
+            <rect x="68" y="118" width="44" height="2.5" fill="#fff" opacity="0.85" />
+            <rect x="60" y="134" width="60" height="20" rx="4" fill={oc1} />
+          </g>
+        );
+      case 'kimono':
+      case 'witch':
+      case 'pirate':
+      case 'sport':
+        return (
+          <g>
+            <rect x="59" y="102" width="62" height="52" rx="12" fill={oc1} stroke="#0f172a" strokeWidth="3" />
+            <rect x="60" y="130" width="60" height="10" fill={oc2} />
+            {outfitVar === 'kimono' && (
+              <rect x="81" y="127" width="18" height="16" rx="4" fill={oc2} stroke="#0f172a" strokeWidth="1.8" />
+            )}
+          </g>
+        );
+      case 'arina_classic':
+        return (
+          <g>
+            {/* Clean white tee back without front script or collarbone dip */}
+            <path
+              d="M60 102 L120 102 Q122 122 121 135 Q96 141 60 136 Q58 122 60 102 Z"
+              fill="#f8fafc"
+              stroke="#64748b"
+              strokeWidth="2.3"
+            />
+            <path d="M77 102 Q90 106 103 102" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" />
+            <path d="M68 128 Q88 132 110 128" fill="none" stroke="#cbd5e1" strokeWidth="1.7" strokeLinecap="round" opacity="0.75" />
+            <rect x="66" y="135" width="48" height="4" rx="1.5" fill={skin.shadow} opacity="0.65" />
+          </g>
+        );
+      case 'ranger':
+      default:
+        return (
+          <g>
+            <rect x="60" y="102" width="60" height="52" rx="12" fill={oc1} stroke={oc2} strokeWidth="3" />
+            <rect x="60" y="134" width="60" height="8" fill="#78350f" />
           </g>
         );
     }
@@ -812,6 +1441,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         );
       case 'pixel_glasses':
       case 'heart_glasses':
+        if (view === 'back') return null;
         return (
           <g>
             <rect x="61" y="59" width="24" height="14" rx={headVar === 'heart_glasses' ? '7' : '2'} fill={hc1} stroke={hc2} strokeWidth="2.5" />
@@ -907,16 +1537,23 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
       <svg
         viewBox="0 0 180 200"
         className={`w-full h-full overflow-visible ${animated ? 'animate-breathe' : ''}`}
-        aria-label="Персонаж Арина"
+        aria-label={view === 'back' ? 'Персонаж Арина (вид сзади)' : 'Персонаж Арина'}
       >
         {/* Soft ground shadow */}
         <ellipse cx="90" cy="186" rx="42" ry="9" fill="#09071a" opacity="0.55" />
 
-        {/* Back layer */}
-        {renderBackItem()}
+        {view === 'front' ? (
+          <>
+            {/* Back layer */}
+            {renderBackItem()}
 
-        {/* Back Hair Layer */}
-        {renderBackHair()}
+            {/* Back Hair Layer */}
+            {renderBackHair()}
+          </>
+        ) : (
+          /* Weapon held naturally in Arina's right hand (mirrored on back view) */
+          <g transform="translate(180, 0) scale(-1, 1)">{renderWeapon()}</g>
+        )}
 
         {/* Legs & Boots (or Wide-Leg Grey Joggers & Dark Sneakers for Classic Arina) */}
         {outfitVar === 'arina_classic' ? (
@@ -925,15 +1562,27 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
             <g>
               <rect x="61" y="169" width="25" height="13" rx="6" fill="#1f252c" stroke="#0f172a" strokeWidth="2.1" />
               <path d="M62 178 Q73.5 182 85 178" fill="none" stroke="#f1f5f9" strokeWidth="3.2" strokeLinecap="round" />
-              <line x1="69" y1="171.5" x2="77" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
-              <path d="M64 175 Q68 173 72 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+              {view === 'front' ? (
+                <>
+                  <line x1="69" y1="171.5" x2="77" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+                  <path d="M64 175 Q68 173 72 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+                </>
+              ) : (
+                <line x1="73.5" y1="170" x2="73.5" y2="176" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
+              )}
 
               <rect x="94" y="169" width="25" height="13" rx="6" fill="#1f252c" stroke="#0f172a" strokeWidth="2.1" />
               <path d="M95 178 Q106.5 182 118 178" fill="none" stroke="#f1f5f9" strokeWidth="3.2" strokeLinecap="round" />
-              <line x1="103" y1="171.5" x2="111" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
-              <path d="M108 175 Q112 173 116 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+              {view === 'front' ? (
+                <>
+                  <line x1="103" y1="171.5" x2="111" y2="171.5" stroke="#e2e8f0" strokeWidth="1.8" strokeLinecap="round" />
+                  <path d="M108 175 Q112 173 116 175" fill="none" stroke="#e2e8f0" strokeWidth="1.4" strokeLinecap="round" />
+                </>
+              ) : (
+                <line x1="106.5" y1="170" x2="106.5" y2="176" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" />
+              )}
             </g>
-            {/* Loose wide-leg light-grey joggers with waistband, drawstring & soft folds */}
+            {/* Loose wide-leg light-grey joggers with waistband, drawstring (front) & soft folds */}
             <path
               d="M61 138 L119 138 L124 170 Q110 174 96 170 L93 152 L87 152 L84 170 Q70 174 56 170 Z"
               fill="#cfd4dc"
@@ -941,19 +1590,20 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
               strokeWidth="2.2"
               strokeLinejoin="round"
             />
-            {/* Soft jogger crease shadows */}
             <path d="M68 148 Q66 159 68 168" fill="none" stroke="#9aa3b2" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
             <path d="M112 148 Q114 159 112 168" fill="none" stroke="#9aa3b2" strokeWidth="1.8" strokeLinecap="round" opacity="0.7" />
             <path d="M60 166 Q71 169 82 166" fill="none" stroke="#9aa3b2" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
             <path d="M98 166 Q109 169 120 166" fill="none" stroke="#9aa3b2" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
-            {/* Gathered elastic waistband */}
             <rect x="61" y="137" width="58" height="8" rx="3.5" fill="#bfc6d1" stroke="#64748b" strokeWidth="1.8" />
             <line x1="72" y1="138.5" x2="72" y2="143.5" stroke="#94a3b8" strokeWidth="1.2" />
             <line x1="108" y1="138.5" x2="108" y2="143.5" stroke="#94a3b8" strokeWidth="1.2" />
-            {/* Tied drawstring cord */}
-            <path d="M88 141 Q90 144 92 141" fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
-            <path d="M89 142 Q86 149 85 153" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
-            <path d="M91 142 Q94 148 95 152" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+            {view === 'front' && (
+              <>
+                <path d="M88 141 Q90 144 92 141" fill="none" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
+                <path d="M89 142 Q86 149 85 153" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M91 142 Q94 148 95 152" fill="none" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+              </>
+            )}
           </g>
         ) : (
           <>
@@ -965,7 +1615,7 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
         )}
 
         {/* Torso / Outfit */}
-        {renderOutfit()}
+        {view === 'front' ? renderOutfit() : renderBackOutfit()}
 
         {/* Left & Right Arms */}
         <rect x="44" y="106" width="16" height="36" rx="8" fill={skin.fill} stroke="#1e1b4b" strokeWidth="2.5" />
@@ -990,92 +1640,110 @@ export const ArinaAvatar: React.FC<ArinaAvatarProps> = ({
           </g>
         )}
 
-        {/* Weapon / Tool in Right Hand */}
-        {renderWeapon()}
+        {view === 'front' ? (
+          <>
+            {/* Front Backpack Straps / Cloak Clasp on Torso */}
+            {renderFrontBackItemStraps()}
 
-        {/* Chibi Roblox-inspired Head */}
-        <rect
-          x="52"
-          y="34"
-          width="76"
-          height="68"
-          rx="28"
-          fill={skin.fill}
-          stroke="#1e1b4b"
-          strokeWidth="3"
-        />
+            {/* Weapon / Tool in Right Hand */}
+            {renderWeapon()}
 
-        {/* Rosy cheeks */}
-        <ellipse cx="66" cy="76" rx="6" ry="3.5" fill="#fb7185" opacity="0.45" />
-        <ellipse cx="114" cy="76" rx="6" ry="3.5" fill="#fb7185" opacity="0.45" />
+            {/* Chibi Roblox-inspired Head */}
+            <rect
+              x="52"
+              y="34"
+              width="76"
+              height="68"
+              rx="28"
+              fill={skin.fill}
+              stroke="#1e1b4b"
+              strokeWidth="3"
+            />
 
-        {/* Facial Expression */}
-        {renderFace()}
+            {/* Rosy cheeks */}
+            <ellipse cx="66" cy="76" rx="6" ry="3.5" fill="#fb7185" opacity="0.45" />
+            <ellipse cx="114" cy="76" rx="6" ry="3.5" fill="#fb7185" opacity="0.45" />
 
-        {/* Front Hair / Bangs */}
-        {hairVar === 'arina_bun' ? (
-          <g>
-            {/* Soft natural parted crown — no heavy helmet bangs */}
-            <path
-              d="M50 62 Q48 27 90 25 Q132 27 130 62 Q123 44 108 38 Q96 34 89 39 Q81 34 69 39 Q56 46 50 62 Z"
-              fill={hair.main}
-              stroke={hair.dark}
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-            />
-            {/* Delicate parting line & natural wheat-blonde highlights */}
-            <path d="M89 26 Q88 33 89 39" fill="none" stroke={hair.dark} strokeWidth="1.5" opacity="0.65" />
-            <path d="M62 38 Q75 29 86 32" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.72" />
-            <path d="M94 31 Q107 30 119 39" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.68" />
-            {/* Soft wispy wavy side strands framing both sides of Arina's face */}
-            <path
-              d="M52 54 Q45 68 51 82 Q47 90 54 95"
-              fill="none"
-              stroke={hair.main}
-              strokeWidth="4.2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M51 55 Q46 69 51 82"
-              fill="none"
-              stroke={hair.accent}
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              opacity="0.7"
-            />
-            <path
-              d="M128 54 Q135 68 129 82 Q133 90 126 95"
-              fill="none"
-              stroke={hair.main}
-              strokeWidth="4.2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M129 55 Q134 69 129 82"
-              fill="none"
-              stroke={hair.accent}
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              opacity="0.7"
-            />
-            {/* Tiny wispy hair strands tucked gently near temples */}
-            <path d="M58 46 Q53 56 56 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
-            <path d="M122 46 Q127 56 124 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
-          </g>
+            {/* Facial Expression */}
+            {renderFace()}
+
+            {/* Front Hair / Bangs */}
+            {hairVar === 'arina_bun' ? (
+              <g>
+                {/* Soft natural parted crown — no heavy helmet bangs */}
+                <path
+                  d="M50 62 Q48 27 90 25 Q132 27 130 62 Q123 44 108 38 Q96 34 89 39 Q81 34 69 39 Q56 46 50 62 Z"
+                  fill={hair.main}
+                  stroke={hair.dark}
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                {/* Delicate parting line & natural wheat-blonde highlights */}
+                <path d="M89 26 Q88 33 89 39" fill="none" stroke={hair.dark} strokeWidth="1.5" opacity="0.65" />
+                <path d="M62 38 Q75 29 86 32" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.72" />
+                <path d="M94 31 Q107 30 119 39" fill="none" stroke={hair.accent} strokeWidth="3.2" strokeLinecap="round" opacity="0.68" />
+                {/* Soft wispy wavy side strands framing both sides of Arina's face */}
+                <path
+                  d="M52 54 Q45 68 51 82 Q47 90 54 95"
+                  fill="none"
+                  stroke={hair.main}
+                  strokeWidth="4.2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M51 55 Q46 69 51 82"
+                  fill="none"
+                  stroke={hair.accent}
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  opacity="0.7"
+                />
+                <path
+                  d="M128 54 Q135 68 129 82 Q133 90 126 95"
+                  fill="none"
+                  stroke={hair.main}
+                  strokeWidth="4.2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M129 55 Q134 69 129 82"
+                  fill="none"
+                  stroke={hair.accent}
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  opacity="0.7"
+                />
+                {/* Tiny wispy hair strands tucked gently near temples */}
+                <path d="M58 46 Q53 56 56 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
+                <path d="M122 46 Q127 56 124 66" fill="none" stroke={hair.dark} strokeWidth="1.3" opacity="0.5" />
+              </g>
+            ) : (
+              <>
+                <path
+                  d="M50 56 Q52 26 90 26 Q128 26 130 56 Q116 42 98 52 Q84 40 72 52 Q58 42 50 56 Z"
+                  fill={hair.main}
+                  stroke={hair.dark}
+                  strokeWidth="2.5"
+                />
+                <path d="M72 34 Q90 29 108 34" fill="none" stroke={hair.accent} strokeWidth="4" strokeLinecap="round" opacity="0.5" />
+              </>
+            )}
+
+            {/* Head Accessories */}
+            {renderHeadAccessory()}
+          </>
         ) : (
           <>
-            <path
-              d="M50 56 Q52 26 90 26 Q128 26 130 56 Q116 42 98 52 Q84 40 72 52 Q58 42 50 56 Z"
-              fill={hair.main}
-              stroke={hair.dark}
-              strokeWidth="2.5"
-            />
-            <path d="M72 34 Q90 29 108 34" fill="none" stroke={hair.accent} strokeWidth="4" strokeLinecap="round" opacity="0.5" />
+            {/* Back-of-head full hair (no facial features) */}
+            {renderBackFullHair()}
+
+            {/* Back Item layered ON TOP of back & hair */}
+            {renderBackItemBack()}
+
+            {/* Head Accessories (excluding face glasses) */}
+            {renderHeadAccessory()}
           </>
         )}
-
-        {/* Head Accessories */}
-        {renderHeadAccessory()}
       </svg>
 
       {showPet && (

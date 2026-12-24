@@ -292,6 +292,73 @@ export function calculatePlayerAttack(input: AttackCalcInput): AttackCalcResult 
   };
 }
 
+export const MAX_SHIELDS = 3;
+export const BOSS_RAGE_SHIELD_HP = 50;
+export const BOSS_DASH_TIMELIMIT_MS = 10000;
+
+export function applyShieldGain(
+  currentShields: number,
+  gain: number
+): {nextShields: number; bonusDiamonds: number} {
+  const safeCur = Math.max(0, Math.min(MAX_SHIELDS, Math.floor(currentShields)));
+  const safeGain = Math.max(0, Math.floor(gain));
+  const raw = safeCur + safeGain;
+  const nextShields = Math.min(MAX_SHIELDS, raw);
+  const bonusDiamonds = Math.max(0, raw - MAX_SHIELDS);
+  return {nextShields, bonusDiamonds};
+}
+
+export function resolveBossRageShieldHit(
+  rageShieldHp: number,
+  bossHp: number,
+  damage: number
+): {
+  nextRageShieldHp: number;
+  nextBossHp: number;
+  shieldAbsorbed: number;
+  shieldBroken: boolean;
+  overflowDamage: number;
+} {
+  const safeShield = Math.max(0, rageShieldHp);
+  const safeBoss = Math.max(0, bossHp);
+  const safeDamage = Math.max(0, damage);
+  if (safeShield <= 0) {
+    return {
+      nextRageShieldHp: 0,
+      nextBossHp: Math.max(0, safeBoss - safeDamage),
+      shieldAbsorbed: 0,
+      shieldBroken: false,
+      overflowDamage: safeDamage,
+    };
+  }
+  const shieldAbsorbed = Math.min(safeShield, safeDamage);
+  const nextRageShieldHp = Math.max(0, safeShield - safeDamage);
+  const overflowDamage = Math.max(0, safeDamage - safeShield);
+  const shieldBroken = nextRageShieldHp === 0;
+  const nextBossHp = Math.max(0, safeBoss - overflowDamage);
+  return {
+    nextRageShieldHp,
+    nextBossHp,
+    shieldAbsorbed,
+    shieldBroken,
+    overflowDamage,
+  };
+}
+
+export function resolveBossDashOutcome(params: {
+  dashArmed: boolean;
+  isCorrect: boolean;
+  elapsedMs: number;
+  timeLimitMs?: number;
+}): 'interrupted' | 'struck' | 'none' {
+  if (!params.dashArmed) return 'none';
+  const limit = params.timeLimitMs ?? BOSS_DASH_TIMELIMIT_MS;
+  if (params.isCorrect && params.elapsedMs <= limit) {
+    return 'interrupted';
+  }
+  return 'struck';
+}
+
 export function advanceBossDefenseZone(
   current: BossDefenseZone,
   action: 'hit' | 'miss' | 'super'

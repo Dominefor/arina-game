@@ -11,11 +11,13 @@ import {
   isArtworkComplete,
 } from './coloringPalette';
 import {
+  GEM_EXCHANGE_DIAMONDS,
   GEM_MASTER_BONUS_DIAMONDS,
   GEM_SET_BONUS_DIAMONDS,
   GEM_SET_BONUS_WOOD,
   URAL_GEMS,
   applyGemFound,
+  exchangeDuplicateGem,
   rollGemDrop,
 } from './uralGems';
 import {
@@ -224,14 +226,18 @@ test('completion helpers count regions accurately without raster storage', () =>
   assert.equal(isArtworkComplete(allIds, {pageId: page.id, regionColors: fullColors, stickers: []}), true);
 });
 
-test('ural gems catalog has 12 distinct minerals with facts and proper duplicate/milestone rewards', () => {
+test('ural gems catalog has 12 distinct minerals with 4-5 facts, manual duplicate exchange, and milestones', () => {
   assert.equal(URAL_GEMS.length, 12);
   const ids = new Set(URAL_GEMS.map((g) => g.id));
   assert.equal(ids.size, 12);
   for (const gem of URAL_GEMS) {
-    assert.ok(gem.facts.length >= 1 && gem.facts.length <= 2);
-    assert.ok(gem.duplicateDiamonds >= 8 && gem.duplicateDiamonds <= 15);
+    assert.ok(gem.facts.length >= 4 && gem.facts.length <= 5, `${gem.id} should have 4-5 facts`);
+    assert.equal(gem.duplicateDiamonds, GEM_EXCHANGE_DIAMONDS[gem.rarity]);
   }
+  assert.equal(GEM_EXCHANGE_DIAMONDS.common, 12);
+  assert.equal(GEM_EXCHANGE_DIAMONDS.rare, 20);
+  assert.equal(GEM_EXCHANGE_DIAMONDS.epic, 30);
+  assert.equal(GEM_EXCHANGE_DIAMONDS.legendary, 45);
 
   let state = normalizeUralGemsState(undefined);
   for (let i = 0; i < 12; i++) {
@@ -253,12 +259,29 @@ test('ural gems catalog has 12 distinct minerals with facts and proper duplicate
     state = res.nextGemsState;
   }
 
-  // Duplicate roll gives bonus diamonds without double-granting milestones
+  // Last copy cannot be exchanged
+  assert.equal(exchangeDuplicateGem(state, URAL_GEMS[11].id), null);
+
+  // Duplicate roll adds +1 count with ZERO auto-awarded diamonds and no double milestones
   const dup = applyGemFound(state, URAL_GEMS[11]);
   assert.equal(dup.isNew, false);
-  assert.equal(dup.duplicateBonusDiamonds, 15);
+  assert.equal(dup.duplicateBonusDiamonds, 0);
   assert.equal(dup.milestoneDiamonds, 0);
   assert.equal(dup.unlockedMilestones.length, 0);
+  assert.equal(dup.nextGemsState.counts[URAL_GEMS[11].id], 2);
+
+  // Manual exchange sells 1 extra copy for legendary value (+45) and leaves 1st copy in collection
+  const exchanged = exchangeDuplicateGem(dup.nextGemsState, URAL_GEMS[11].id);
+  assert.ok(exchanged !== null);
+  assert.equal(exchanged.diamondsEarned, 45);
+  assert.equal(exchanged.remainingCount, 1);
+  assert.equal(exchangeDuplicateGem(exchanged.nextGemsState, URAL_GEMS[11].id), null);
+
+  // Common exchange pays +12
+  const dupCommon = applyGemFound(exchanged.nextGemsState, URAL_GEMS[0]);
+  const exCommon = exchangeDuplicateGem(dupCommon.nextGemsState, URAL_GEMS[0].id);
+  assert.ok(exCommon !== null);
+  assert.equal(exCommon.diamondsEarned, 12);
 
   // Guaranteed drop never returns null
   const dropped = rollGemDrop(state, {guaranteed: true, rng: () => 0.42});

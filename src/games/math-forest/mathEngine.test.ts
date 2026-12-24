@@ -49,29 +49,29 @@ test('pickMonstersForRun scales monster and boss HP tiers smoothly and getBiomeF
   const early = pickMonstersForRun(3, 'sunny_warmup', 1);
   assert.equal(early.length, 3);
   assert.equal(early.at(-1)?.name, 'Король Слизней');
-  assert.equal(early.at(-1)?.baseHp, 150);
+  assert.equal(early.at(-1)?.baseHp, 280);
   for (const reg of early.slice(0, -1)) {
-    assert.ok(reg.baseHp >= 95 && reg.baseHp <= 120, `Warmup regular HP ${reg.baseHp}`);
+    assert.ok(reg.baseHp >= 85 && reg.baseHp <= 110, `Warmup regular HP ${reg.baseHp}`);
   }
 
   const standard = pickMonstersForRun(4, 'mul_hunt', 2);
   assert.equal(standard.length, 4);
-  assert.ok((standard.at(-1)?.baseHp ?? 0) >= 180);
+  assert.ok((standard.at(-1)?.baseHp ?? 0) >= 240 && (standard.at(-1)?.baseHp ?? 0) <= 270);
   for (const reg of standard.slice(0, -1)) {
-    assert.ok(reg.baseHp >= 100 && reg.baseHp <= 130, `Standard regular HP ${reg.baseHp}`);
+    assert.ok(reg.baseHp >= 85 && reg.baseHp <= 110, `Standard regular HP ${reg.baseHp}`);
   }
 
   const raid = pickMonstersForRun(5, 'night_deer_boss', 12);
   assert.equal(raid.length, 5);
-  assert.equal(raid.at(-1)?.baseHp, 220);
+  assert.equal(raid.at(-1)?.baseHp, 300);
   for (const reg of raid.slice(0, -1)) {
-    assert.ok(reg.baseHp >= 110 && reg.baseHp <= 140, `Raid regular HP ${reg.baseHp}`);
+    assert.ok(reg.baseHp >= 85 && reg.baseHp <= 110, `Raid regular HP ${reg.baseHp}`);
   }
 
   const highRun = pickMonstersForRun(12, 'custom', 55);
   const boss = highRun.at(-1);
   assert.ok(boss?.isBoss);
-  assert.ok((boss?.baseHp ?? 0) >= 215);
+  assert.ok((boss?.baseHp ?? 0) >= 280 && (boss?.baseHp ?? 0) <= 340);
 
   assert.equal(getBiomeForExpedition('sunny_warmup').id, 'day_forest');
   assert.equal(getBiomeForExpedition('mul_hunt').id, 'emerald_cave');

@@ -109,7 +109,7 @@ test('featured melodies open with recognizable note pitches', () => {
   );
 });
 
-test('5 rebuilt folk/classic melodies have exact pitches, beat durations, and BPM tempoMs', () => {
+test('rebuilt folk/classic melodies have exact pitches, bar-accurate beat durations, and valid tempos', () => {
   const sig = (id: string) => {
     const m = GUITAR_MELODIES.find((x) => x.id === id)!;
     return {
@@ -129,41 +129,51 @@ test('5 rebuilt folk/classic melodies have exact pitches, beat durations, and BP
   });
 
   assert.deepEqual(sig('little_fir_cold'), {
-    tempoMs: 570,
+    tempoMs: 520,
     seq: [
       'G4(1)', 'E4(0.5)', 'E4(0.5)', 'G4(1)', 'E4(0.5)', 'E4(0.5)',
       'G4(0.5)', 'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(2)',
       'A4(1)', 'F4(0.5)', 'F4(0.5)', 'G4(1)', 'E4(0.5)', 'E4(0.5)',
-      'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'G3(0.5)', 'C4(2)',
+      'F4(0.5)', 'E4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(2)',
     ],
   });
 
   assert.deepEqual(sig('birch_tree'), {
-    tempoMs: 600,
+    tempoMs: 460,
     seq: [
       'E4(1)', 'E4(0.5)', 'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(1)', 'C4(1)', 'B3(1)', 'A3(2)',
       'E4(1)', 'E4(0.5)', 'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'C4(1)', 'C4(1)', 'B3(1)', 'A3(2)',
-      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'B3(0.5)', 'C4(1)', 'B3(1)', 'A3(2)',
+      'E4(1)', 'D4(1)', 'C4(1)', 'B3(1)', 'C4(1)', 'B3(1)', 'A3(2)',
     ],
   });
 
   assert.deepEqual(sig('kalinka'), {
-    tempoMs: 470,
+    tempoMs: 560,
     seq: [
-      'E4(1)', 'D4(1)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
-      'E4(0.5)', 'E4(0.5)', 'D4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
+      'E4(1)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'D4(0.5)', 'B3(1)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
+      'E4(0.25)', 'E4(0.25)', 'E4(0.5)', 'D4(0.5)', 'D4(0.25)', 'B3(0.25)', 'C4(0.5)', 'D4(0.5)', 'B3(1)', 'C4(0.5)', 'D4(0.5)', 'B3(0.5)', 'C4(0.5)', 'A3(2)',
     ],
   });
 
   assert.deepEqual(sig('dog_waltz'), {
-    tempoMs: 475,
+    tempoMs: 420,
     seq: [
-      'E4(0.5)', 'D4(0.5)', 'G4(1.2)', 'E4(0.5)', 'D4(0.5)', 'G4(1.2)',
-      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'G4(1)', 'A4(0.5)', 'G4(1.5)',
-      'E4(0.5)', 'D4(0.5)', 'G4(1.2)', 'E4(0.5)', 'D4(0.5)', 'G4(1.2)',
-      'E4(0.5)', 'D4(0.5)', 'C4(0.5)', 'B3(0.5)', 'A3(0.5)', 'G3(1.5)',
+      'E4(0.5)', 'D4(0.5)', 'G4(1)', 'G4(1)',
+      'E4(0.5)', 'D4(0.5)', 'G4(1)', 'G4(1)',
+      'E4(0.5)', 'D4(0.5)', 'G4(1)', 'E4(0.5)', 'D4(0.5)', 'F#4(1)',
+      'E4(0.5)', 'D4(0.5)', 'F#4(1)', 'F#4(1)',
+      'E4(0.5)', 'D4(0.5)', 'F#4(1)', 'F#4(1)',
+      'E4(0.5)', 'D4(0.5)', 'F#4(1)', 'E4(0.5)', 'D4(0.5)', 'G4(2)',
     ],
   });
+
+  const allowedBeats = new Set([0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]);
+  for (const m of GUITAR_MELODIES) {
+    for (const step of m.notes) {
+      const b = step.beats ?? 1;
+      assert.ok(allowedBeats.has(b), `${m.id} has non-musical beat value ${b}`);
+    }
+  }
 });
 
 test('completeGuitarMelody awards +10 diamonds once per melody and ignores duplicates or invalid IDs', () => {

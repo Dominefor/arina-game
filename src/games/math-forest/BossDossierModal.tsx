@@ -96,37 +96,57 @@ export const BossDossierModal: React.FC<BossDossierModalProps> = ({
             «{boss.taunt}»
           </p>
 
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${trait.badgeClass}`}
-            >
-              <span>{trait.icon}</span>
-              <span>{trait.label}</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/35 px-2 py-0.5 text-[10px] font-extrabold text-indigo-100">
-              <span>{statusMeta.icon}</span>
-              <span>{statusMeta.shortBadge}</span>
-            </span>
-            {powerConfig && powerConfig.primary !== 'none' && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${BOSS_POWER_META[powerConfig.primary].badgeClass}`}
-              >
-                <span>{BOSS_POWER_META[powerConfig.primary].icon}</span>
-                <span>{BOSS_POWER_META[powerConfig.primary].label}</span>
-              </span>
-            )}
-          </div>
+          {(() => {
+            const showStatusBadge =
+              statusMeta.shortBadge !== trait.label || statusMeta.icon !== trait.icon;
+            return (
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                <span
+                  data-testid="boss-dossier-trait-badge"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${trait.badgeClass}`}
+                >
+                  <span>{trait.icon}</span>
+                  <span>{trait.label}</span>
+                </span>
+                {showStatusBadge && (
+                  <span
+                    data-testid="boss-dossier-status-badge"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/35 px-2 py-0.5 text-[10px] font-extrabold text-indigo-100"
+                  >
+                    <span>{statusMeta.icon}</span>
+                    <span>{statusMeta.shortBadge}</span>
+                  </span>
+                )}
+                {powerConfig && powerConfig.primary !== 'none' && (
+                  <span
+                    data-testid="boss-dossier-power-badge"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${BOSS_POWER_META[powerConfig.primary].badgeClass}`}
+                  >
+                    <span>{BOSS_POWER_META[powerConfig.primary].icon}</span>
+                    <span>{BOSS_POWER_META[powerConfig.primary].label}</span>
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
-          <div className="mt-2.5 w-full rounded-xl border border-white/15 bg-black/45 p-1.5">
+          <div className="mt-2.5 w-full rounded-xl border border-white/15 bg-black/45 p-2">
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
               <div
                 className="h-full bg-gradient-to-r from-fuchsia-500 via-rose-500 to-amber-400 transition-all duration-300"
                 style={{width: `${hpPct}%`}}
               />
             </div>
-            <div className="mt-1 flex items-center justify-between px-0.5 text-[10px] font-black font-mono-nums text-amber-100">
-              <span>HP: {displayHp}/{displayMaxHp}</span>
-              <span className="text-indigo-200 font-sans font-bold">{statusMeta.battleTooltip}</span>
+            <div className="mt-1.5 flex flex-col items-start gap-1 px-0.5 text-left">
+              <div className="flex w-full items-center justify-between gap-2 text-[10.5px] font-black font-mono-nums text-amber-100">
+                <span>HP: {displayHp}/{displayMaxHp}</span>
+                <span className="font-sans text-[10px] font-extrabold text-indigo-200">
+                  {statusMeta.icon} {statusMeta.label}
+                </span>
+              </div>
+              <p className="text-[10.5px] font-bold text-indigo-200/95 leading-snug">
+                {statusMeta.battleTooltip}
+              </p>
             </div>
           </div>
         </div>

@@ -423,6 +423,66 @@ export function syncDailyLogin(state: PlayerState, now: Date = new Date()): Play
   };
 }
 
+const BACKUP_IDB_NAME = 'arina_backup_db';
+const BACKUP_IDB_STORE = 'backups';
+const BACKUP_IDB_KEY = 'latest';
+let localStorageBootWasEmptyOrCorrupt = false;
+
+export function wasLocalStorageEmptyOrCorruptOnBoot(): boolean {
+  return localStorageBootWasEmptyOrCorrupt;
+}
+
+function openMirrorDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(BACKUP_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(BACKUP_IDB_STORE)) {
+        db.createObjectStore(BACKUP_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+  });
+}
+
+export async function mirrorStateToIndexedDb(json: string): Promise<void> {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openMirrorDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(BACKUP_IDB_STORE, 'readwrite');
+      tx.objectStore(BACKUP_IDB_STORE).put(json, BACKUP_IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+    });
+    db.close();
+  } catch {
+    // Non-blocking mirror: ignore IndexedDB errors
+  }
+}
+
+export async function readStateFromIndexedDb(): Promise<string | null> {
+  if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openMirrorDb();
+    const result = await new Promise<string | null>((resolve, reject) => {
+      const tx = db.transaction(BACKUP_IDB_STORE, 'readonly');
+      const req = tx.objectStore(BACKUP_IDB_STORE).get(BACKUP_IDB_KEY);
+      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : null);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'));
+    });
+    db.close();
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 export function loadPlayerState(): PlayerState {
   const fallback = createInitialPlayerState();
   if (typeof window === 'undefined' || !window.localStorage) {
@@ -431,7 +491,7 @@ export function loadPlayerState(): PlayerState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      savePlayerState(fallback);
+      localStorageBootWasEmptyOrCorrupt = true;
       return fallback;
     }
     const parsed = JSON.parse(raw) as Partial<PlayerState>;
@@ -545,6 +605,7 @@ export function loadPlayerState(): PlayerState {
     savePlayerState(synced);
     return synced;
   } catch {
+    localStorageBootWasEmptyOrCorrupt = true;
     return fallback;
   }
 }
@@ -552,7 +613,9 @@ export function loadPlayerState(): PlayerState {
 export function savePlayerState(state: PlayerState): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const json = JSON.stringify(state);
+    window.localStorage.setItem(STORAGE_KEY, json);
+    void mirrorStateToIndexedDb(json);
   } catch {
     // Ignore quota errors
   }

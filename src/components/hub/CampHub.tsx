@@ -20,7 +20,7 @@ import type {PlayerState, ScreenId} from '../../types/game';
 import {ArinaAvatar, PetSprite} from '../avatar/ArinaAvatar';
 import {FriendStoryModal} from '../camp/FriendStoryModal';
 import {HubAquaParkPortalSvg} from '../../games/focus-labyrinth/FocusVisuals';
-import {MiniChristmasTree, MiniSantaHat, SnowfallOverlay, WarmGarland} from '../../theme/SeasonalDecor';
+import {MiniChristmasTree, SnowfallOverlay, WarmGarland} from '../../theme/SeasonalDecor';
 import type {ActiveSeasonalTheme} from '../../theme/seasons';
 import {getHubTimeOfDay, type HubTimeOfDay} from './timeOfDay';
 import {
@@ -1400,10 +1400,11 @@ export const CampHub: React.FC<CampHubProps> = ({
           aria-label="Забота о питомце"
           className={`game-btn relative p-1 rounded-full active:scale-110 transition ${lockClass(false)}`}
         >
-          <PetSprite petId={state.avatar.pet} className="w-11 h-11 drop-shadow-lg" />
-          {isNewYear && (
-            <MiniSantaHat className="absolute -top-[1px] left-1/2 -translate-x-1/2 w-6 h-5" />
-          )}
+          <PetSprite
+            petId={state.avatar.pet}
+            santaHat={isNewYear}
+            className="w-11 h-11 drop-shadow-lg"
+          />
         </button>
       </div>
 

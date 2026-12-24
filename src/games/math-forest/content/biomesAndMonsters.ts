@@ -271,31 +271,50 @@ export function pickBossForNight(
 }
 
 function scaleRegularMonsterHp(monster: MonsterDef, stageCount: number, index: number): number {
-  const stepBump = (index % 2) * 10;
+  const stepBump = (index % 2) * 5;
   const isHeavy = monster.baseHp >= 55;
+  if (isHeavy) {
+    if (stageCount <= 3) {
+      return monster.baseHp >= 60 ? 105 : 100;
+    }
+    if (stageCount === 4) {
+      return monster.baseHp >= 60 ? 110 : 105;
+    }
+    return 110;
+  }
   if (stageCount <= 3) {
-    return isHeavy ? 115 + (monster.baseHp >= 60 ? 5 : 0) : 95 + stepBump;
+    return 85 + stepBump;
   }
   if (stageCount === 4) {
-    return isHeavy ? 120 + (monster.baseHp >= 60 ? 10 : 0) : 100 + stepBump;
+    return 90 + stepBump;
   }
-  return isHeavy ? 130 + (monster.baseHp >= 60 ? 10 : 0) : 110 + stepBump;
+  return 95 + stepBump;
 }
 
-function scaleBossHp(boss: MonsterDef, stageCount: number, presetId?: string): number {
-  if (stageCount <= 3 && (presetId === 'sunny_warmup' || presetId === 'logic_stories')) {
-    return 150;
+function scaleBossHp(
+  boss: MonsterDef,
+  stageCount: number,
+  presetId?: string,
+  nightsSurvived = 1
+): number {
+  const norm = Math.max(0, Math.min(1, (boss.baseHp - 150) / 70));
+  const isMilestoneOrLate =
+    RESERVED_MILESTONE_BOSS_IDS.has(boss.id) ||
+    nightsSurvived >= 35 ||
+    presetId === 'night_deer_boss';
+
+  if (isMilestoneOrLate) {
+    if (presetId === 'night_deer_boss') {
+      return 300;
+    }
+    const nightBump = nightsSurvived >= 75 ? 25 : nightsSurvived >= 35 ? 15 : stageCount >= 5 ? 10 : 0;
+    const raw = Math.round((280 + norm * 40 + nightBump) / 5) * 5;
+    return Math.max(280, Math.min(340, raw));
   }
-  if (presetId === 'night_deer_boss') {
-    return 220;
-  }
-  if (stageCount <= 3) {
-    return Math.max(150, Math.min(180, boss.baseHp));
-  }
-  if (stageCount === 4) {
-    return Math.max(180, Math.min(210, boss.baseHp));
-  }
-  return Math.max(215, Math.min(230, boss.baseHp + 15));
+
+  const stageBump = stageCount >= 5 ? 10 : stageCount === 4 ? 5 : 0;
+  const raw = Math.round((240 + norm * 20 + stageBump) / 5) * 5;
+  return Math.max(240, Math.min(270, raw));
 }
 
 export function pickMonstersForRun(
@@ -321,7 +340,7 @@ export function pickMonstersForRun(
   const boss = pickBossForNight(nightsSurvived, presetId, recentBossIds);
   list.push({
     ...boss,
-    baseHp: scaleBossHp(boss, stageCount, presetId),
+    baseHp: scaleBossHp(boss, stageCount, presetId, nightsSurvived),
   });
   return list;
 }

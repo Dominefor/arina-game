@@ -32,12 +32,15 @@ import {BossDistanceBar, CampfireDefenseScene} from './CampfireDefenseScene';
 import {DivisionBasketsHint, MultiplicationGridHint} from './DivisionBasketsHint';
 import {FloatingFirefly} from './FloatingFirefly';
 import {
+  BOSS_RAGE_SHIELD_HP,
   BOSS_ZONE_START,
+  MAX_SHIELDS,
   type BossDefenseZone,
   type EnemyEnterAnimKind,
   type EnemyExitAnimKind,
   advanceBossDefenseZone,
   applyCarryoverToNextMonster,
+  applyShieldGain,
   calculatePlayerAttack,
   getCritWindowMs,
   getEnemyEnterAnimKind,
@@ -47,6 +50,8 @@ import {
   getMonsterStatusMeta,
   getPetShortLabel,
   getWeaponShortLabel,
+  resolveBossDashOutcome,
+  resolveBossRageShieldHit,
 } from './combatLogic';
 import {getBiomeForExpedition, pickMonstersForRun} from './content/biomesAndMonsters';
 import {getMilestoneForNight} from './content/bossChronicles';
@@ -78,6 +83,7 @@ export interface BattleResultSummary {
   revanchesWon: number;
   bossDefeated: boolean;
   bossEnragedWin?: boolean;
+  bossRetreat?: boolean;
   bossId?: string;
   milestoneNight?: number;
   encounteredMonsterIds: string[];
@@ -276,6 +282,12 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
   const [bossEnragedAnnounced, setBossEnragedAnnounced] = useState(false);
   const [rageFlashActive, setRageFlashActive] = useState(false);
   const [rageShieldFlashKey, setRageShieldFlashKey] = useState(0);
+  const [bossRageShieldHp, setBossRageShieldHp] = useState(0);
+  const [bossRageShieldTriggered, setBossRageShieldTriggered] = useState(false);
+  const [bossRageTurns, setBossRageTurns] = useState(0);
+  const [bossDashWarning, setBossDashWarning] = useState(false);
+  const [bossDashBanner, setBossDashBanner] = useState<'none' | 'interrupted' | 'struck'>('none');
+  const [retreatBannerVisible, setRetreatBannerVisible] = useState(false);
   const [bossZone, setBossZone] = useState<BossDefenseZone>(BOSS_ZONE_START);
   const [secondWindUsed, setSecondWindUsed] = useState(false);
   const [secondWindActive, setSecondWindActive] = useState(false);
@@ -727,6 +739,16 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     return next;
   };
 
+  const grantPlayerShields = (gain: number): number => {
+    if (gain <= 0) return 0;
+    const res = applyShieldGain(shieldCount, gain);
+    setShieldCount(res.nextShields);
+    if (res.bonusDiamonds > 0) {
+      setDiamondsEarned((d) => d + res.bonusDiamonds);
+    }
+    return res.bonusDiamonds;
+  };
+
   const finishExpedition = (didWin: boolean, extraDiamonds = 0) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
@@ -752,11 +774,23 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       revanchesWon,
       bossDefeated: didWin,
       bossEnragedWin: didWin && (isBossEnraged || bossEnragedAnnounced),
+      bossRetreat: !didWin && isBossStage,
       bossId: runBoss?.id,
       milestoneNight: didWin && milestoneInfo ? milestoneInfo.night : undefined,
       encounteredMonsterIds,
       factEvents,
     });
+  };
+
+  const triggerBossRetreat = () => {
+    if (finishedRef.current) return;
+    setRetreatBannerVisible(true);
+    setBossDashWarning(false);
+    actionLockRef.current = true;
+    scheduleTimeout(() => {
+      setRetreatBannerVisible(false);
+      finishExpedition(false);
+    }, 950);
   };
 
   const applyAttackToCurrentEnemy = (opts: {
@@ -766,6 +800,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     isAttentionClear?: boolean;
     wandBonusTriggered?: boolean;
     bardBonusTriggered?: boolean;
+    dashInterrupted?: boolean;
+    suppressZonePushback?: boolean;
+    shieldOverflowDiamonds?: number;
     consumeQuestion: boolean;
     nextStreak: number;
   }) => {
@@ -778,11 +815,25 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       streak: opts.nextStreak,
       statusGroup: statusMeta.id,
       enemyArmorPips,
-      enemyCurrentHp: monsterHp,
+      enemyCurrentHp: monsterHp + (isBossStage ? bossRageShieldHp : 0),
     });
 
-    const nextEnemyHp = Math.max(0, monsterHp - calc.damage);
+    const rageHit = isBossStage
+      ? resolveBossRageShieldHit(bossRageShieldHp, monsterHp, calc.damage)
+      : {
+          nextRageShieldHp: 0,
+          nextBossHp: Math.max(0, monsterHp - calc.damage),
+          shieldAbsorbed: 0,
+          shieldBroken: false,
+          overflowDamage: calc.damage,
+        };
+
+    const nextEnemyHp = rageHit.nextBossHp;
     const defeated = nextEnemyHp <= 0;
+
+    if (isBossStage) {
+      setBossRageShieldHp(rageHit.nextRageShieldHp);
+    }
 
     if (calc.armorBroken && enemyArmorPips > 0) {
       setEnemyArmorPips(0);
@@ -805,7 +856,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     let rageVictoryBonus = false;
     let farDefenseBonus = false;
     const nextZoneForAttack = isBossStage
-      ? advanceBossDefenseZone(bossZone, opts.isSuper ? 'super' : 'hit')
+      ? opts.suppressZonePushback
+        ? bossZone
+        : advanceBossDefenseZone(bossZone, opts.isSuper ? 'super' : 'hit')
       : bossZone;
 
     if (defeated) {
@@ -845,10 +898,15 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       if (opts.isSuper) {
         setCampfireWaveKey((k) => k + 1);
       }
-      setBossZone(nextZoneForAttack);
+      if (!opts.suppressZonePushback) {
+        setBossZone(nextZoneForAttack);
+      }
     }
 
-    const gemTag = earnedHere > 0 ? ` · +${earnedHere} 💎` : '';
+    const totalShownGems = earnedHere + (opts.shieldOverflowDiamonds ?? 0);
+    const gemTag = totalShownGems > 0 ? ` · +${totalShownGems} 💎` : '';
+    const dashTag = opts.dashInterrupted ? '⚡ СБИТО! ' : '';
+    const shieldRewardTag = (opts.shieldOverflowDiamonds ?? 0) > 0 ? '+1 💎 (щиты 3/3)' : '+1 🛡️';
     const extraBossTags = [
       rageVictoryBonus ? 'ЯРОСТЬ +2 💎' : '',
       farDefenseBonus ? 'В ЧАЩЕ +2 💎' : '',
@@ -857,15 +915,22 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       .join(' · ');
     if (opts.isSuper) {
       const prefix = isBossStage
-        ? 'ВСПЫШКА КОСТРА! +1 🛡️'
+        ? `${dashTag}ВСПЫШКА КОСТРА! ${shieldRewardTag}`
         : calc.frostBonusApplied
-        ? 'СУПЕР-ЖАР! +1 🛡️'
+        ? `СУПЕР-ЖАР! ${shieldRewardTag}`
         : calc.armorPierced
-        ? 'ПРОБИТИЕ! +1 🛡️'
-        : 'СУПЕР-УДАР! +1 🛡️';
+        ? `ПРОБИТИЕ! ${shieldRewardTag}`
+        : `СУПЕР-УДАР! ${shieldRewardTag}`;
       showPopup(`${prefix} -${calc.damage}${gemTag}`, '#f472b6');
     } else if (defeated && extraBossTags) {
-      showPopup(`ПОБЕДА! ${extraBossTags}${gemTag}`, '#fde047');
+      showPopup(`${dashTag}ПОБЕДА! ${extraBossTags}${gemTag}`, '#fde047');
+    } else if (rageHit.shieldBroken) {
+      const ov = rageHit.overflowDamage > 0 ? ` -${rageHit.overflowDamage} HP` : '';
+      showPopup(`${dashTag}💥 ЩИТ ЯРОСТИ СЛОМАН!${ov}${gemTag}`, '#38bdf8');
+    } else if (rageHit.shieldAbsorbed > 0) {
+      showPopup(`${dashTag}🛡️ Щит Ярости -${rageHit.shieldAbsorbed}${gemTag}`, '#38bdf8');
+    } else if (opts.dashInterrupted) {
+      showPopup(`⚡ СБИТО! -${calc.damage}${gemTag}`, '#34d399');
     } else if (swiftCritBonus) {
       showPopup(`ШУСТРЫЙ КРИТ +2 💎! -${calc.damage}`, '#38bdf8');
     } else if (calc.armorPierced) {
@@ -890,12 +955,13 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
     setMonsterHp(nextEnemyHp);
 
-    if (
+    const enteringEnrageNow =
       isBossStage &&
       !defeated &&
       !bossEnragedAnnounced &&
-      nextEnemyHp <= Math.floor(monsterMaxHp * enrageRatio)
-    ) {
+      nextEnemyHp <= Math.floor(monsterMaxHp * enrageRatio);
+
+    if (enteringEnrageNow) {
       setBossEnragedAnnounced(true);
       setRageFlashActive(true);
       scheduleTimeout(() => setRageFlashActive(false), 2400);
@@ -907,6 +973,24 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       scheduleTimeout(() => {
         audioEngine.playSfx('bossRoar');
       }, 180);
+    }
+
+    const triggeringRageShieldNow =
+      isBossStage &&
+      !defeated &&
+      !bossRageShieldTriggered &&
+      nextEnemyHp <= Math.floor(monsterMaxHp * 0.5);
+
+    if (triggeringRageShieldNow) {
+      setBossRageShieldTriggered(true);
+      setBossRageShieldHp(BOSS_RAGE_SHIELD_HP);
+      setRageFlashActive(true);
+      scheduleTimeout(() => setRageFlashActive(false), 2400);
+      if (!enteringEnrageNow) {
+        scheduleTimeout(() => {
+          audioEngine.playSfx('bossRoar');
+        }, 180);
+      }
     }
 
     const answeredPrompt = currentProblem?.prompt;
@@ -921,12 +1005,27 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         if (opts.consumeQuestion) {
           setQueue((prev) => ensureQueueBuffer(prev.slice(1), statusMeta.id, answeredPrompt));
           questionStartRef.current = Date.now();
+          if (isBossStage) {
+            const nowInRage =
+              isBossEnraged ||
+              bossEnragedAnnounced ||
+              enteringEnrageNow ||
+              triggeringRageShieldNow;
+            if (nowInRage && !opts.dashInterrupted) {
+              const nextRT = bossRageTurns + 1;
+              setBossRageTurns(nextRT);
+              setBossDashWarning(nextRT % 2 === 1);
+            } else {
+              setBossDashWarning(false);
+            }
+          }
         }
         actionLockRef.current = false;
         return;
       }
 
       // Enemy defeated!
+      setBossDashWarning(false);
       setIsTransitioning(true);
       setStatusTooltipOpen(false);
       audioEngine.playSfx(getDefeatSfxName(currentMonster.kind));
@@ -978,6 +1077,11 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
           setEnemyArmorPips(getInitialArmorPips(nextStatusMeta.id));
           setShadowVeilActive(getInitialShadowVeil(nextStatusMeta.id));
           setBossEnragedAnnounced(false);
+          setBossRageShieldHp(0);
+          setBossRageShieldTriggered(false);
+          setBossRageTurns(0);
+          setBossDashWarning(false);
+          setBossDashBanner('none');
           setRageFlashActive(false);
           setBossAlarmActive(false);
           setWaveBanner(null);
@@ -997,7 +1101,7 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
             const bossShieldGain =
               (weaponEffect === 'lantern' ? 1 : 0) + campfirePerks.bossShield;
             if (bossShieldGain > 0) {
-              setShieldCount((s) => s + bossShieldGain);
+              grantPlayerShields(bossShieldGain);
             }
             audioEngine.playSfx('bossRoar');
             if (petEffect === 'dragon') {
@@ -1041,14 +1145,55 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     }
     actionLockRef.current = true;
     setSuperCharge(0);
-    setShieldCount((s) => s + 1);
+    const shieldOverflowDiamonds = grantPlayerShields(1);
+    const interruptedDash = isBossStage && bossDashWarning;
+    if (interruptedDash) {
+      setBossDashWarning(false);
+      setBossDashBanner('interrupted');
+      scheduleTimeout(() => setBossDashBanner('none'), 1050);
+    }
     audioEngine.playSfx('superStrike', streak);
     applyAttackToCurrentEnemy({
       isCrit: false,
       isSuper: true,
+      dashInterrupted: interruptedDash,
+      shieldOverflowDiamonds,
       consumeQuestion: false,
       nextStreak: streak,
     });
+  };
+
+  const applyBossDefenseStrike = (opts: {atCampfireEdge: boolean; customMsg?: string}): {nextHp: number; triggeredSecondWind: boolean} => {
+    let nextHp = playerHp;
+    let triggeredSecondWind = false;
+
+    if (shieldCount > 0 && !opts.atCampfireEdge) {
+      audioEngine.playSfx('shieldBlock');
+      triggerHitFx('block');
+      setShieldCount((s) => Math.max(0, s - 1));
+      showPopup(opts.customMsg ?? 'Щит спас от урона!', '#38bdf8');
+    } else if (isBossStage && !secondWindUsed && playerHp <= 1) {
+      triggeredSecondWind = true;
+      setSecondWindUsed(true);
+      setSecondWindActive(true);
+      setCheerKey((k) => k + 1);
+      audioEngine.playSfx('shieldBlock');
+      triggerHitFx('block');
+      nextHp = 1;
+      setPlayerHp(1);
+      showPopup('ВТОРОЕ ДЫХАНИЕ! Звери спасли! 🛡️', '#fde047');
+      scheduleTimeout(() => setSecondWindActive(false), 1800);
+    } else {
+      audioEngine.playSfx('miss');
+      nextHp = Math.max(0, playerHp - 1);
+      setPlayerHp(nextHp);
+      setPlayerAnim('hurt');
+      showPopup(
+        opts.atCampfireEdge ? '🔥 У ОГНЯ! Промах -1 ❤️' : opts.customMsg ?? 'Ой, промах! -1 ❤️',
+        '#fb7185'
+      );
+    }
+    return {nextHp, triggeredSecondWind};
   };
 
   const handleAnswer = (answer: string) => {
@@ -1069,6 +1214,14 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
 
     const elapsedMs = Date.now() - questionStartRef.current;
     const isCorrect = answer.trim() === currentProblem.correctAnswer.trim();
+    const dashOutcome = resolveBossDashOutcome({
+      dashArmed: isBossStage && bossDashWarning,
+      isCorrect,
+      elapsedMs,
+    });
+    if (isBossStage && bossDashWarning) {
+      setBossDashWarning(false);
+    }
 
     setTotalAnswered((c) => c + 1);
     setTurnCounter((t) => t + 1);
@@ -1086,6 +1239,33 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     ]);
 
     if (isCorrect) {
+      let slowDashRetreated = false;
+      if (dashOutcome === 'struck') {
+        setBossDashBanner('struck');
+        scheduleTimeout(() => setBossDashBanner('none'), 1150);
+        setDomeFlickerKey((k) => k + 1);
+        setRageShieldFlashKey((k) => k + 1);
+        setBossZone((z) => advanceBossDefenseZone(z, 'miss'));
+        const strikeRes = applyBossDefenseStrike({
+          atCampfireEdge: bossZone === 0,
+          customMsg: '💥 Рывок босса (>10с)!',
+        });
+        if (strikeRes.nextHp <= 0 && !strikeRes.triggeredSecondWind) {
+          slowDashRetreated = true;
+          scheduleTimeout(() => {
+            setPlayerAnim('idle');
+            triggerBossRetreat();
+          }, 320);
+        }
+      } else if (dashOutcome === 'interrupted') {
+        setBossDashBanner('interrupted');
+        scheduleTimeout(() => setBossDashBanner('none'), 1050);
+      }
+
+      if (slowDashRetreated) {
+        return;
+      }
+
       const nextStreak = streak + 1;
       const critThresholdMs = getCritWindowMs(weaponEffect, statusMeta.id);
       const isCrit = config.tempo !== 'cozy' && elapsedMs < critThresholdMs;
@@ -1118,6 +1298,8 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
         isAttentionClear,
         wandBonusTriggered,
         bardBonusTriggered,
+        dashInterrupted: dashOutcome === 'interrupted',
+        suppressZonePushback: dashOutcome === 'struck',
         consumeQuestion: true,
         nextStreak,
       });
@@ -1129,47 +1311,33 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
       setSuperCharge(0);
       setMonsterShielded(true);
 
+      const atCampfireEdge = isBossStage && bossZone === 0;
       if (isBossStage) {
         setDomeFlickerKey((k) => k + 1);
         setBossZone((z) => advanceBossDefenseZone(z, 'miss'));
-        if (isBossEnraged) {
+        if (isBossEnraged || atCampfireEdge || dashOutcome === 'struck') {
           setRageShieldFlashKey((k) => k + 1);
+        }
+        if (dashOutcome === 'struck') {
+          setBossDashBanner('struck');
+          scheduleTimeout(() => setBossDashBanner('none'), 1150);
         }
       }
 
-      let nextHp = playerHp;
-      let triggeredSecondWind = false;
-
-      if (shieldCount > 0) {
-        audioEngine.playSfx('shieldBlock');
-        triggerHitFx('block');
-        setShieldCount((s) => s - 1);
-        showPopup('Щит спас от урона!', '#38bdf8');
-      } else if (isBossStage && !secondWindUsed && playerHp <= 1) {
-        // «Второе дыхание!» once per boss battle: rescued animals & pet hold the campfire shield!
-        triggeredSecondWind = true;
-        setSecondWindUsed(true);
-        setSecondWindActive(true);
-        setCheerKey((k) => k + 1);
-        audioEngine.playSfx('shieldBlock');
-        triggerHitFx('block');
-        nextHp = 1;
-        setPlayerHp(1);
-        showPopup('ВТОРОЕ ДЫХАНИЕ! Звери спасли! 🛡️', '#fde047');
-        scheduleTimeout(() => setSecondWindActive(false), 1800);
-      } else {
-        audioEngine.playSfx('miss');
-        nextHp = Math.max(0, playerHp - 1);
-        setPlayerHp(nextHp);
-        setPlayerAnim('hurt');
-        showPopup('Ой, промах! -1 ❤️', '#fb7185');
-      }
+      const {nextHp, triggeredSecondWind} = applyBossDefenseStrike({
+        atCampfireEdge,
+        customMsg: dashOutcome === 'struck' ? '💥 Удар рывком босса!' : undefined,
+      });
 
       scheduleTimeout(() => {
         setPlayerAnim('idle');
         actionLockRef.current = false;
         if (nextHp <= 0 && !triggeredSecondWind) {
-          finishExpedition(false);
+          if (isBossStage) {
+            triggerBossRetreat();
+          } else {
+            finishExpedition(false);
+          }
         } else {
           setHintModal(currentProblem);
         }
@@ -1187,6 +1355,11 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     setMonsterShielded(false);
     setQueue(updated);
     questionStartRef.current = Date.now();
+    if (isBossStage && (isBossEnraged || bossEnragedAnnounced)) {
+      const nextRT = bossRageTurns + 1;
+      setBossRageTurns(nextRT);
+      setBossDashWarning(nextRT % 2 === 1);
+    }
   };
 
   const handleCatchFirefly = () => {
@@ -1194,9 +1367,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
     audioEngine.playSfx('diamond');
     setFireflyId(null);
     setDiamondsEarned((d) => d + 2);
-    setShieldCount((s) => s + 1);
+    const overflowD = grantPlayerShields(1);
     setFirefliesCaught((c) => c + 1);
-    showPopup('+2 💎 +1 🛡️', '#fde047');
+    showPopup(overflowD > 0 ? '+3 💎 (щиты 3/3!)' : '+2 💎 +1 🛡️', '#fde047');
   };
 
   const handleChestTap = () => {
@@ -1352,9 +1525,12 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                 ))}
               </div>
               {shieldCount > 0 && (
-                <span className="inline-flex items-center gap-0.5 font-black text-sky-300 tabular-nums ml-1">
+                <span
+                  data-testid="player-shields"
+                  className="inline-flex items-center gap-0.5 font-black text-sky-300 tabular-nums ml-1"
+                >
                   <Shield className="w-3.5 h-3.5 fill-sky-400/30" />
-                  {shieldCount}
+                  {shieldCount}/{MAX_SHIELDS}
                 </span>
               )}
             </div>
@@ -1440,6 +1616,9 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               boss={currentMonster}
               bossHp={monsterHp}
               bossMaxHp={monsterMaxHp}
+              bossRageShieldHp={bossRageShieldHp}
+              bossDashWarning={bossDashWarning}
+              bossDashBanner={bossDashBanner}
               bossZone={bossZone}
               bossEnraged={isBossEnraged}
               rageFlashActive={rageFlashActive}
@@ -1645,6 +1824,21 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
                     }
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Calm Boss Retreat Banner */}
+          {retreatBannerVisible && (
+            <div
+              data-testid="boss-retreat-banner"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-35 rounded-2xl border-2 border-amber-300/75 bg-[#19133a]/95 px-5 py-3 text-center shadow-2xl"
+            >
+              <div className="font-display text-base font-black text-amber-200 whitespace-nowrap">
+                🕯️ Отступление к Костру!
+              </div>
+              <div className="text-[11px] font-bold text-indigo-100">
+                Собранные алмазы остаются с тобой
               </div>
             </div>
           )}
@@ -1982,20 +2176,21 @@ export const MathBattleArena: React.FC<MathBattleArenaProps> = ({
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
                 <strong className="text-emerald-300">Ход похода и удары:</strong> В походе 2–4 крепких
-                монстра (<strong>95–140 HP</strong>, 3–4 удара, <strong>+3 💎</strong> за победу)
-                и финальный Босс у Костра (<strong>150–230 HP</strong>). Обычный удар{' '}
+                монстра (<strong>85–110 HP</strong>, 2–3 удара, <strong>+3 💎</strong> за победу)
+                и финальный Босс у Костра (<strong>240–340 HP</strong>). Обычный удар{' '}
                 <strong>30 HP</strong>, быстрый Крит — <strong>45 HP</strong>, а лишний урон (до
                 30 HP) переносится дальше!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
                 <strong className="text-pink-300">Супер-удар ({superMax}/{superMax}):</strong>{' '}
                 Наносит <strong>60 HP</strong> (или <strong>75 HP</strong> по Боссу), пробивает
-                любую броню и сразу дарит <strong>+1 🛡️ щит</strong>!
+                любую броню и дарит <strong>+1 🛡️ щит</strong> (макс. 3, лишние дают +1 💎)!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
-                <strong className="text-orange-300">Оборона Костра (Босс):</strong> Каждый верный
-                ответ отбрасывает Босса к чаще, а «Вспышка Костра!» сдвигает его в самый дальний
-                край. Звери лагеря держат щит и помогут «Вторым дыханием»!
+                <strong className="text-orange-300">Оборона Костра (Босс):</strong> На 50% HP босс
+                ставит одноразовый <strong>Щит Ярости (50 HP)</strong> и иногда готовит{' '}
+                <strong>Рывок</strong> (ответь до 10 с, чтобы сбить!). Если босс дошёл до{' '}
+                <strong>🔥 У огня</strong>, промах снимает ❤️ напрямую!
               </div>
               <div className="rounded-2xl bg-indigo-950/80 p-2.5">
                 <strong className="text-amber-300">Питомец ({petShortNoun}):</strong>{' '}

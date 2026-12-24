@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Flame,
   Gem,
@@ -30,11 +30,13 @@ import {IntroCinemaFlow} from './components/onboarding/IntroCinemaFlow';
 import {ParentDashboard, type ParentDashboardTab} from './components/parent/ParentDashboard';
 import {PWAInstallBanner} from './components/pwa/PWAInstallBanner';
 import {QuestsScreen} from './components/quests/QuestsScreen';
+import {type ChestOpenMode} from './components/quests/LuckyChestModal';
+import {getLuckyChestStatus} from './components/quests/luckyChestLogic';
 import {TouchSparkles} from './components/fx/TouchSparkles';
 import {ArtStudioScreen, type CreativeStudioTab} from './components/art/ArtStudioScreen';
 import {completeGuitarMelody} from './data/guitarMelodies';
 import {UralGemIcon} from './components/gems/UralGemIcon';
-import {type ChestOpenMode, WardrobeScreen} from './components/wardrobe/WardrobeScreen';
+import {WardrobeScreen} from './components/wardrobe/WardrobeScreen';
 import {
   CAMPFIRE_TIERS,
   SAVED_ANIMALS_INFO,
@@ -73,6 +75,7 @@ import {
   GEM_RARITY_LABELS,
   GEM_RARITY_STYLES,
   URAL_GEMS,
+  exchangeDuplicateGem,
   rollGemDrop,
   type GemDropResult,
 } from './data/uralGems';
@@ -101,8 +104,18 @@ import {
   hasExistingProgress,
   hashOutfit,
   loadPlayerState,
+  previewPlayerStateJson,
+  readStateFromIndexedDb,
   savePlayerState,
+  wasLocalStorageEmptyOrCorruptOnBoot,
 } from './state/storage';
+import {
+  hasMeaningfulProgress,
+  loadCloudBackupConfig,
+  saveCloudBackupConfig,
+  shouldAutoBackup,
+  uploadCloudBackup,
+} from './state/cloudBackup';
 import {
   STARTER_QUEST_REWARD,
   STARTER_WARDROBE_GIFT_ITEM_ID,
@@ -215,6 +228,13 @@ export default function App() {
   const [diamondBounceKey, setDiamondBounceKey] = useState(0);
   const prevDiamondsRef = useRef<number>(state.diamonds);
   const claimInFlightRef = useRef<Set<string>>(new Set());
+  const [idbChecked, setIdbChecked] = useState<boolean>(
+    () => !wasLocalStorageEmptyOrCorruptOnBoot()
+  );
+  const cloudBackupInFlightRef = useRef(false);
+  const lastCloudAttemptRef = useRef<number | undefined>(undefined);
+  const urgentCloudBackupRef = useRef(false);
+  const prevHighestTowerFloorRef = useRef<number>(state.wordTower?.highestFloor ?? 0);
 
   const guardClaim = (key: string, fn: () => void, lockMs = 650) => {
     if (claimInFlightRef.current.has(key)) return;
@@ -260,9 +280,106 @@ export default function App() {
     return undefined;
   }, []);
 
+  // Restore latest mirror from IndexedDB if localStorage was empty or corrupt on boot
   useEffect(() => {
+    if (idbChecked) return;
+    let cancelled = false;
+    void readStateFromIndexedDb()
+      .then((raw) => {
+        if (cancelled) return;
+        if (raw) {
+          const preview = previewPlayerStateJson(raw);
+          if (preview && hasMeaningfulProgress(preview.state)) {
+            savePlayerState(preview.state);
+            setState(preview.state);
+          }
+        }
+      })
+      .catch(() => {
+        // Silently ignore IndexedDB failures
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIdbChecked(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [idbChecked]);
+
+  useEffect(() => {
+    if (!idbChecked) return;
     savePlayerState(state);
-  }, [state]);
+  }, [state, idbChecked]);
+
+  const runSilentCloudBackup = useCallback(
+    (snapshot: PlayerState, ignoreThrottle: boolean) => {
+      if (cloudBackupInFlightRef.current) return;
+      if (!hasMeaningfulProgress(snapshot)) return;
+      const cfg = loadCloudBackupConfig();
+      const serverUrl = (snapshot.push?.serverUrl || cfg.serverUrl || '').trim();
+      const backupKey = (snapshot.cloudBackupKey || cfg.backupKey || '').trim();
+      if (!serverUrl || !backupKey) return;
+
+      const now = Date.now();
+      const lastAttempt =
+        lastCloudAttemptRef.current ?? snapshot.lastCloudBackupAt ?? cfg.lastBackupAt;
+      if (!ignoreThrottle && !shouldAutoBackup(now, lastAttempt)) return;
+
+      cloudBackupInFlightRef.current = true;
+      lastCloudAttemptRef.current = now;
+
+      void uploadCloudBackup({
+        serverUrl,
+        backupKey,
+        state: snapshot,
+        force: false,
+      })
+        .then((res) => {
+          if (res.ok) {
+            const savedAt = res.savedAt ?? Date.now();
+            lastCloudAttemptRef.current = savedAt;
+            saveCloudBackupConfig({serverUrl, backupKey, lastBackupAt: savedAt});
+            setState((prev) =>
+              prev.lastCloudBackupAt === savedAt
+                ? prev
+                : {...prev, lastCloudBackupAt: savedAt}
+            );
+          }
+        })
+        .catch(() => {
+          // Silently swallow offline/network errors during automatic backup
+        })
+        .finally(() => {
+          cloudBackupInFlightRef.current = false;
+        });
+    },
+    []
+  );
+
+  // Detect Word Tower floor completion for immediate silent cloud backup
+  useEffect(() => {
+    if (!idbChecked) return;
+    const curFloor = state.wordTower?.highestFloor ?? 0;
+    if (curFloor > prevHighestTowerFloorRef.current) {
+      urgentCloudBackupRef.current = true;
+    }
+    prevHighestTowerFloorRef.current = curFloor;
+  }, [state.wordTower?.highestFloor, idbChecked]);
+
+  // Quiet cloud auto-backup: immediate after key milestones, otherwise ~every 5 min
+  useEffect(() => {
+    if (!idbChecked) return;
+    const urgent = urgentCloudBackupRef.current;
+    if (urgent) {
+      urgentCloudBackupRef.current = false;
+      const t = window.setTimeout(() => runSilentCloudBackup(state, true), 180);
+      return () => window.clearTimeout(t);
+    }
+    const t = window.setTimeout(() => runSilentCloudBackup(state, false), 2000);
+    return () => window.clearTimeout(t);
+  }, [state, idbChecked, runSilentCloudBackup]);
 
   // Track calm evening visit after 20:00 local time once per calendar day
   useEffect(() => {
@@ -373,8 +490,9 @@ export default function App() {
     const calReady = CAMPFIRE_CALENDAR.some(
       (c) => c.day <= state.quests.loginStreak && !state.quests.claimedLoginDays.includes(c.day)
     );
-    return qReady || calReady;
-  }, [effectiveFtue, state.quests, state.starterQuestClaimed]);
+    const chestReady = getLuckyChestStatus(state, getLocalDateKey()).showRedDot;
+    return qReady || calReady || chestReady;
+  }, [effectiveFtue, state.diamonds, state.quests, state.starterQuestClaimed]);
 
   const handleToggleAudio = () => {
     audioEngine.unlockAudio();
@@ -518,6 +636,48 @@ export default function App() {
     });
   };
 
+  const handleBuyItems = (items: CatalogItem[]) => {
+    setState((prev) => {
+      const ownedSet = new Set(prev.ownedItems);
+      const uniqueToBuy = items.filter((it, idx, arr) =>
+        !it.unlockHint &&
+        !ownedSet.has(it.id) &&
+        arr.findIndex((x) => x.id === it.id) === idx
+      );
+      if (uniqueToBuy.length === 0) return prev;
+      const totalPrice = uniqueToBuy.reduce((acc, it) => acc + Math.max(0, it.price), 0);
+      if (prev.diamonds < totalPrice) return prev;
+
+      const nextAvatar = {...prev.avatar};
+      const nextOwned = [...prev.ownedItems];
+      for (const it of uniqueToBuy) {
+        nextOwned.push(it.id);
+        nextAvatar[it.category] = it.id;
+      }
+      const nextHash = hashOutfit(nextAvatar);
+      return {
+        ...prev,
+        diamonds: prev.diamonds - totalPrice,
+        ownedItems: nextOwned,
+        avatar: nextAvatar,
+        outfitChangedSinceLastBattle:
+          prev.outfitChangedSinceLastBattle || nextHash !== prev.lastBattleOutfitHash,
+      };
+    });
+  };
+
+  const handleExchangeGem = (gemId: string) => {
+    setState((prev) => {
+      const result = exchangeDuplicateGem(prev.uralGems, gemId);
+      if (!result) return prev;
+      return {
+        ...prev,
+        diamonds: prev.diamonds + result.diamondsEarned,
+        uralGems: result.nextGemsState,
+      };
+    });
+  };
+
   const handleOpenChest = (reward: {
     mode: ChestOpenMode;
     item?: CatalogItem;
@@ -534,8 +694,14 @@ export default function App() {
         nextDiamonds += reward.bonusDiamonds;
       } else if (reward.mode === 'key') {
         const keys = prev.quests.luckyKeys ?? 0;
-        if (keys <= 0) return prev;
-        nextQuests.luckyKeys = keys - 1;
+        const bossWins = prev.quests.bossWinsTowardKey ?? 0;
+        if (keys > 0) {
+          nextQuests.luckyKeys = keys - 1;
+        } else if (bossWins >= BOSS_WINS_FOR_KEY) {
+          nextQuests.bossWinsTowardKey = bossWins - BOSS_WINS_FOR_KEY;
+        } else {
+          return prev;
+        }
         nextDiamonds += reward.bonusDiamonds;
       } else {
         const openedToday =
@@ -547,13 +713,10 @@ export default function App() {
       }
 
       if (reward.item) {
-        const nextAvatar = {...prev.avatar, [reward.item.category]: reward.item.id};
         return {
           ...prev,
           diamonds: nextDiamonds,
           ownedItems: Array.from(new Set([...prev.ownedItems, reward.item.id])),
-          avatar: nextAvatar,
-          outfitChangedSinceLastBattle: true,
           quests: nextQuests,
         };
       }
@@ -570,6 +733,7 @@ export default function App() {
     updater: SavedArtwork | ((prev: SavedArtwork) => SavedArtwork),
     completionRewardDiamonds = 0
   ) => {
+    urgentCloudBackupRef.current = true;
     setState((prev) => {
       const curStudio = prev.artStudio ?? {artworks: {}, framedPageId: null, artSparks: 0};
       const prevArt = curStudio.artworks[pageId] ?? {
@@ -892,6 +1056,7 @@ export default function App() {
 
       return nextState;
     });
+    urgentCloudBackupRef.current = true;
 
     // Trigger celebration modals cleanly outside the state updater (suppressed during FTUE)
     const suppressPostBattlePopups = isFtueActive(state);
@@ -1387,7 +1552,11 @@ export default function App() {
     (screen === 'focus-labyrinth' && focusImmersive);
 
   return (
-    <div className="relative flex flex-col min-h-[100dvh] overflow-x-hidden bg-[#13112c] text-slate-50">
+    <div
+      className={`relative flex flex-col bg-[#13112c] text-slate-50 overflow-x-hidden ${
+        screen === 'wardrobe' ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'
+      }`}
+    >
       {/* Compact Top Game HUD */}
       {!hideGlobalChrome && (
       <header
@@ -1607,7 +1776,9 @@ export default function App() {
       {/* Main Content Area with smooth 200ms fade+slide screen transition */}
       <main
         key={screen}
-        className="app-screen-frame screen-enter relative flex-1 flex flex-col w-full no-scrollbar"
+        className={`app-screen-frame screen-enter relative flex-1 flex flex-col w-full no-scrollbar ${
+          screen === 'wardrobe' ? 'min-h-0 overflow-hidden' : ''
+        }`}
       >
         {screen === 'hub' && (
           <div className="relative flex-1 w-full min-h-[520px]">
@@ -1740,6 +1911,7 @@ export default function App() {
                   },
                 };
               });
+              urgentCloudBackupRef.current = true;
             }}
             onBackToHub={() => navigateTo('hub')}
             onActiveModeChange={setFocusImmersive}
@@ -1753,11 +1925,10 @@ export default function App() {
             seasonalTheme={activeSeasonalTheme}
             onEquipItem={handleEquipItem}
             onBuyItem={handleBuyItem}
-            onOpenChest={handleOpenChest}
+            onBuyItems={handleBuyItems}
             onClaimStarterGift={handleClaimStarterWardrobeGift}
             onBackToHub={() => navigateTo('hub')}
             onApplyPresetLook={handleApplyPresetLook}
-            onOpenArtStudio={artStudioOpen ? () => navigateTo('art-studio') : undefined}
           />
         )}
 
@@ -1789,6 +1960,8 @@ export default function App() {
               setCollectionInitialTab('animals');
               setCollectionModalOpen(true);
             }}
+            onOpenChest={handleOpenChest}
+            onEquipItem={handleEquipItem}
           />
         )}
 
@@ -1832,10 +2005,18 @@ export default function App() {
         >
           <div className="w-full max-w-sm rounded-3xl border border-amber-400/40 bg-[#1a1640] p-6 text-center shadow-2xl space-y-4">
             <div className="text-xs font-extrabold text-emerald-300">
-              {battleSummary.won ? 'Экспедиция пройдена!' : 'Возвращение к костру'}
+              {battleSummary.won
+                ? 'Экспедиция пройдена!'
+                : battleSummary.bossRetreat
+                ? '🕯️ Отступление к Костру!'
+                : 'Возвращение к костру'}
             </div>
             <h2 className="font-display text-2xl font-black text-white">
-              {battleSummary.won ? 'Блестящая победа!' : 'Хорошая тренировка!'}
+              {battleSummary.won
+                ? 'Блестящая победа!'
+                : battleSummary.bossRetreat
+                ? 'Кристаллы спасены, силы восстановлены!'
+                : 'Хорошая тренировка!'}
             </h2>
 
             {battleSummary.won && MILESTONE_NIGHTS.has(state.nightsSurvived) && (
@@ -1889,7 +2070,7 @@ export default function App() {
                   <div className="text-[11px] text-indigo-100/95 leading-snug">
                     {freshGemDrop.isNew
                       ? freshGemDrop.gem.facts[0]
-                      : `Уже в шкатулке! Бонус +${freshGemDrop.duplicateBonusDiamonds} 💎`}
+                      : 'Повторный самоцвет (+1 шт.) — обменяй лишний в Шкатулке!'}
                   </div>
                   {freshGemDrop.unlockedMilestones.length > 0 && (
                     <div className="text-[10px] font-black text-emerald-300 pt-0.5">
@@ -2073,6 +2254,7 @@ export default function App() {
           initialTab={collectionInitialTab}
           onToggleCampfireFriend={handleToggleCampfireFriend}
           onClaimAchievement={handleClaimAchievement}
+          onExchangeGem={handleExchangeGem}
           onOpenPostcard={() => setPostcardOpen(true)}
           onReadStory={handleRecordOwlLetterRead}
           onWatchCartoons={() => {
@@ -2147,6 +2329,12 @@ export default function App() {
           seasonalTheme={activeSeasonalTheme}
           onStartOrContinue={handleSplashStartOrContinue}
           onOpenStory={handleOpenStoryReplay}
+          onOpenCloudRestore={() => {
+            setShowSplash(false);
+            setParentPreUnlocked(false);
+            setParentInitialTab('system');
+            navigateTo('parent');
+          }}
         />
       )}
 

@@ -50,6 +50,8 @@ import type {PlayerState} from '../../types/game';
 import {PetSprite} from '../avatar/PetSprite';
 import {MonsterSprite} from '../monsters/MonsterSprite';
 import {
+  GEM_BOX_TITLE,
+  GEM_EXCHANGE_DIAMONDS,
   GEM_MASTER_BONUS_DIAMONDS,
   GEM_MASTER_TITLE,
   GEM_RARITY_LABELS,
@@ -79,6 +81,7 @@ interface CollectionModalProps {
   initialTab?: CollectionTab;
   onToggleCampfireFriend?: (friendId: string) => void;
   onClaimAchievement?: (achievementId: string) => void;
+  onExchangeGem?: (gemId: string) => void;
   onOpenPostcard?: () => void;
   onReadStory?: () => void;
   onWatchCartoons?: () => void;
@@ -90,6 +93,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
   initialTab = 'animals',
   onToggleCampfireFriend,
   onClaimAchievement,
+  onExchangeGem,
   onOpenPostcard,
   onReadStory,
   onWatchCartoons,
@@ -978,7 +982,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                     <div>
                       <div className="text-xs font-black text-amber-200 flex items-center gap-1.5">
                         <Gem className="w-3.5 h-3.5 text-cyan-300" />
-                        <span>Шкатулка Уральских Самоцветов</span>
+                        <span>{GEM_BOX_TITLE}</span>
                       </div>
                       <div className="text-[10.5px] font-semibold text-indigo-200/90 mt-0.5">
                         {state.uralGems?.masterTitleUnlocked
@@ -1053,7 +1057,10 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                           }`}
                         >
                           {found && count > 1 && (
-                            <span className="absolute top-1.5 right-1.5 rounded-md bg-black/50 px-1 text-[8.5px] font-black text-amber-200 tabular-nums">
+                            <span
+                              data-testid={`gem-count-badge-${gem.id}`}
+                              className="absolute top-1.5 right-1.5 rounded-md border border-emerald-300/60 bg-emerald-950/90 px-1 text-[8.5px] font-black text-emerald-200 tabular-nums"
+                            >
                               ×{count}
                             </span>
                           )}
@@ -1533,70 +1540,91 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
       )}
 
       {/* Ural Gem Fact Detail Modal */}
-      {activeGem && (
-        <div
-          data-testid="gem-detail-modal"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Самоцвет: ${activeGem.name}`}
-        >
+      {activeGem && (() => {
+        const gemCount = state.uralGems?.counts?.[activeGem.id] ?? 0;
+        const canExchangeExtra = gemCount >= 2 && Boolean(onExchangeGem);
+        const exchangeDiamonds = GEM_EXCHANGE_DIAMONDS[activeGem.rarity];
+        return (
           <div
-            className={`w-full max-w-xs rounded-3xl border ${GEM_RARITY_STYLES[activeGem.rarity].ring} bg-gradient-to-b from-[#2f1747] via-[#1c1033] to-[#110c24] p-5 text-center shadow-2xl space-y-3`}
+            data-testid="gem-detail-modal"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Самоцвет: ${activeGem.name}`}
           >
-            <div className="flex items-center justify-between">
-              <span
-                className={`rounded-xl border px-2.5 py-0.5 text-[10px] font-black ${GEM_RARITY_STYLES[activeGem.rarity].badge}`}
-              >
-                {GEM_RARITY_LABELS[activeGem.rarity]}
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveGem(null)}
-                aria-label="Закрыть карточку самоцвета"
-                className="game-btn rounded-xl p-1 text-indigo-200 hover:bg-white/10"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <div
+              className={`w-full max-w-xs max-h-[88dvh] flex flex-col rounded-3xl border ${GEM_RARITY_STYLES[activeGem.rarity].ring} bg-gradient-to-b from-[#2f1747] via-[#1c1033] to-[#110c24] p-4 text-center shadow-2xl gap-2.5`}
+            >
+              <div className="shrink-0 flex items-center justify-between">
+                <span
+                  className={`rounded-xl border px-2.5 py-0.5 text-[10px] font-black ${GEM_RARITY_STYLES[activeGem.rarity].badge}`}
+                >
+                  {GEM_RARITY_LABELS[activeGem.rarity]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveGem(null)}
+                  aria-label="Закрыть карточку самоцвета"
+                  className="game-btn rounded-xl p-1 text-indigo-200 hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex justify-center py-1">
-              <UralGemIcon gem={activeGem} className="w-28 h-28" />
-            </div>
+              <div className="shrink-0 flex flex-col items-center">
+                <UralGemIcon gem={activeGem} className="w-22 h-22" />
+                <h3 className="font-display text-lg font-black text-amber-200 mt-1">
+                  {activeGem.name}
+                </h3>
+                <div
+                  data-testid="gem-detail-count"
+                  className="text-[11px] font-bold text-indigo-200"
+                >
+                  {activeGem.colorName}
+                  {gemCount > 0 && <span> · Найдено: {gemCount} шт.</span>}
+                </div>
+              </div>
 
-            <div>
-              <h3 className="font-display text-xl font-black text-amber-200">
-                {activeGem.name}
-              </h3>
-              <div className="text-xs font-bold text-indigo-200 mt-0.5">
-                {activeGem.colorName}
-                {(state.uralGems?.counts?.[activeGem.id] ?? 0) > 0 && (
-                  <span> · Найдено: {state.uralGems?.counts?.[activeGem.id]} шт.</span>
+              <div
+                data-testid="gem-detail-facts"
+                className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-1.5 text-left pr-0.5"
+              >
+                {activeGem.facts.map((fact, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] font-semibold text-indigo-50 leading-relaxed"
+                  >
+                    ✨ {fact}
+                  </div>
+                ))}
+              </div>
+
+              <div className="shrink-0 space-y-1.5 pt-0.5">
+                {canExchangeExtra && (
+                  <button
+                    type="button"
+                    data-testid="gem-exchange-btn"
+                    onClick={() => {
+                      audioEngine.playSfx('diamond');
+                      onExchangeGem?.(activeGem.id);
+                    }}
+                    className="game-btn w-full rounded-2xl bg-gradient-to-r from-emerald-400 via-lime-300 to-amber-300 py-2.5 px-3 text-xs font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+                  >
+                    💎 Обменять лишний (+{exchangeDiamonds} 💎)
+                  </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setActiveGem(null)}
+                  className="game-btn w-full rounded-2xl bg-amber-400/90 py-2 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  Обратно в шкатулку
+                </button>
               </div>
             </div>
-
-            <div className="space-y-2 text-left">
-              {activeGem.facts.map((fact, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11.5px] font-semibold text-indigo-50 leading-relaxed"
-                >
-                  ✨ {fact}
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveGem(null)}
-              className="game-btn w-full rounded-2xl bg-amber-400 py-2.5 text-xs font-black text-slate-950 hover:bg-amber-300"
-            >
-              Обратно в шкатулку
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </>
   );
 };

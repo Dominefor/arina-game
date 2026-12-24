@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import cors from 'cors';
@@ -8,9 +9,12 @@ import webpush from 'web-push';
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 8080);
-const DATA_DIR = process.env.DATA_DIR || '/app/data';
+const DATA_DIR = path.resolve(process.env.DATA_DIR || '/app/data');
 const SUBS_FILE = path.join(DATA_DIR, 'subscriptions.json');
 const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
+const BACKUP_FILE = path.join(DATA_DIR, 'backup-arina.json');
+const BACKUP_PREV_FILE = path.join(DATA_DIR, 'backup-arina-prev.json');
+const BACKUP_SECRET = (process.env.BACKUP_SECRET || '').trim();
 
 fs.mkdirSync(DATA_DIR, {recursive: true});
 
@@ -132,9 +136,66 @@ async function sendNotificationSafe(record, payloadObj) {
   }
 }
 
+function assertInsideDataDir(filePath) {
+  const resolved = path.resolve(filePath);
+  const base = DATA_DIR.endsWith(path.sep) ? DATA_DIR : DATA_DIR + path.sep;
+  if (!resolved.startsWith(base)) {
+    throw new Error('Invalid backup file path');
+  }
+  return resolved;
+}
+
+function writeJsonAtomic(filePath, data) {
+  const target = assertInsideDataDir(filePath);
+  const tmp = assertInsideDataDir(`${filePath}.${process.pid}.${Date.now()}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, target);
+}
+
+function extractProgressMetrics(state) {
+  const nights = typeof state?.nightsSurvived === 'number' && Number.isFinite(state.nightsSurvived)
+    ? state.nightsSurvived
+    : 0;
+  const totalWins = Math.max(
+    typeof state?.stats?.expeditionsWon === 'number' && Number.isFinite(state.stats.expeditionsWon)
+      ? state.stats.expeditionsWon
+      : 0,
+    typeof state?.totalWins === 'number' && Number.isFinite(state.totalWins)
+      ? state.totalWins
+      : 0
+  );
+  return {nightsSurvived: nights, totalWins};
+}
+
+function requireBackupAuth(req, res, next) {
+  if (!BACKUP_SECRET) {
+    return res.status(503).json({ok: false, error: 'Backup secret not configured'});
+  }
+  const provided = String(req.get('x-backup-key') || '');
+  const expectedBuf = Buffer.from(BACKUP_SECRET, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (
+    expectedBuf.length !== providedBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    return res.status(401).json({ok: false, error: 'Unauthorized'});
+  }
+  next();
+}
+
 const app = express();
-app.use(cors());
-app.use(express.json({limit: '256kb'}));
+const corsOptions = {
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'x-backup-key'],
+  optionsSuccessStatus: 204,
+};
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
+const backupJsonParser = express.json({limit: '2mb'});
+app.use((req, res, next) => {
+  if (req.path === '/backup') return next();
+  return express.json({limit: '256kb'})(req, res, next);
+});
 
 app.get('/health', (_req, res) => {
   const subs = readSubscriptions();
@@ -233,6 +294,70 @@ app.delete('/unsubscribe', (req, res) => {
   const filtered = list.filter((item) => item.subscription?.endpoint !== endpoint);
   writeSubscriptions(filtered);
   res.json({ok: true, remaining: filtered.length});
+});
+
+app.post('/backup', backupJsonParser, requireBackupAuth, (req, res) => {
+  const {state, force} = req.body || {};
+  if (
+    !state ||
+    typeof state !== 'object' ||
+    Array.isArray(state) ||
+    typeof state.diamonds !== 'number' ||
+    !Number.isFinite(state.diamonds) ||
+    typeof state.nightsSurvived !== 'number' ||
+    !Number.isFinite(state.nightsSurvived)
+  ) {
+    return res.status(400).json({ok: false, error: 'Invalid state payload'});
+  }
+
+  const incoming = extractProgressMetrics(state);
+  if (fs.existsSync(BACKUP_FILE)) {
+    try {
+      const existingRaw = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
+      const existingMetrics = extractProgressMetrics(existingRaw?.state);
+      const existingHasProgress =
+        existingMetrics.nightsSurvived > 1 || existingMetrics.totalWins > 0;
+      const incomingIsFresh = incoming.nightsSurvived <= 1 && incoming.totalWins === 0;
+      if (!force && existingHasProgress && incomingIsFresh) {
+        return res.status(409).json({
+          ok: false,
+          error: 'Refusing to overwrite progress with fresh state',
+        });
+      }
+      fs.copyFileSync(BACKUP_FILE, BACKUP_PREV_FILE);
+    } catch {
+      // If existing file is unreadable, proceed to write fresh backup
+    }
+  }
+
+  const savedAt = Date.now();
+  try {
+    writeJsonAtomic(BACKUP_FILE, {savedAt, state});
+    return res.json({ok: true, savedAt});
+  } catch (err) {
+    console.error('Backup write error:', err?.message);
+    return res.status(500).json({ok: false, error: 'Failed to save backup'});
+  }
+});
+
+app.get('/backup', requireBackupAuth, (_req, res) => {
+  if (!fs.existsSync(BACKUP_FILE)) {
+    return res.status(404).json({ok: false, error: 'Backup not found'});
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
+    if (!raw || typeof raw.state !== 'object' || !raw.state) {
+      return res.status(500).json({ok: false, error: 'Backup file corrupted'});
+    }
+    return res.json({
+      ok: true,
+      savedAt: typeof raw.savedAt === 'number' ? raw.savedAt : null,
+      state: raw.state,
+    });
+  } catch (err) {
+    console.error('Backup read error:', err?.message);
+    return res.status(500).json({ok: false, error: 'Failed to read backup'});
+  }
 });
 
 // Check scheduled reminders every minute

@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOSS_DASH_TIMELIMIT_MS,
+  BOSS_RAGE_SHIELD_HP,
   BOSS_ZONE_START,
+  MAX_SHIELDS,
   PET_SHORT_BADGE,
   WEAPON_SHORT_BADGE,
   advanceBossDefenseZone,
   applyCarryoverToNextMonster,
+  applyShieldGain,
   calculatePlayerAttack,
   computeOverkillCarryover,
   getCritWindowMs,
@@ -16,6 +20,8 @@ import {
   getMonsterStatusMeta,
   getPetShortLabel,
   getWeaponShortLabel,
+  resolveBossDashOutcome,
+  resolveBossRageShieldHit,
 } from './combatLogic';
 import {WARDROBE_CATALOG} from '../../data/wardrobeCatalog';
 import {BOSS_MONSTERS, REGULAR_MONSTERS} from './content/biomesAndMonsters';
@@ -257,3 +263,67 @@ test('generateProblem favors attention formats when preferAttentionChance is 1 (
   }
   assert.equal(attentionCount, 30);
 });
+
+test('applyShieldGain caps player shields at MAX_SHIELDS (3) and converts excess to bonus diamonds', () => {
+  assert.equal(MAX_SHIELDS, 3);
+  assert.deepEqual(applyShieldGain(0, 1), {nextShields: 1, bonusDiamonds: 0});
+  assert.deepEqual(applyShieldGain(2, 1), {nextShields: 3, bonusDiamonds: 0});
+  assert.deepEqual(applyShieldGain(3, 1), {nextShields: 3, bonusDiamonds: 1});
+  assert.deepEqual(applyShieldGain(2, 3), {nextShields: 3, bonusDiamonds: 2});
+});
+
+test('resolveBossRageShieldHit absorbs damage cleanly, breaks at 0, and overflows remaining damage to boss HP', () => {
+  assert.equal(BOSS_RAGE_SHIELD_HP, 50);
+
+  const partial = resolveBossRageShieldHit(50, 140, 30);
+  assert.deepEqual(partial, {
+    nextRageShieldHp: 20,
+    nextBossHp: 140,
+    shieldAbsorbed: 30,
+    shieldBroken: false,
+    overflowDamage: 0,
+  });
+
+  const broken = resolveBossRageShieldHit(20, 140, 45);
+  assert.deepEqual(broken, {
+    nextRageShieldHp: 0,
+    nextBossHp: 115,
+    shieldAbsorbed: 20,
+    shieldBroken: true,
+    overflowDamage: 25,
+  });
+
+  const noShield = resolveBossRageShieldHit(0, 80, 35);
+  assert.deepEqual(noShield, {
+    nextRageShieldHp: 0,
+    nextBossHp: 45,
+    shieldAbsorbed: 0,
+    shieldBroken: false,
+    overflowDamage: 35,
+  });
+});
+
+test('resolveBossDashOutcome interrupts on fast correct answer and strikes on slow or wrong answer', () => {
+  assert.equal(BOSS_DASH_TIMELIMIT_MS, 10000);
+  assert.equal(
+    resolveBossDashOutcome({dashArmed: false, isCorrect: true, elapsedMs: 12000}),
+    'none'
+  );
+  assert.equal(
+    resolveBossDashOutcome({dashArmed: true, isCorrect: true, elapsedMs: 4500}),
+    'interrupted'
+  );
+  assert.equal(
+    resolveBossDashOutcome({dashArmed: true, isCorrect: true, elapsedMs: 10000}),
+    'interrupted'
+  );
+  assert.equal(
+    resolveBossDashOutcome({dashArmed: true, isCorrect: true, elapsedMs: 10001}),
+    'struck'
+  );
+  assert.equal(
+    resolveBossDashOutcome({dashArmed: true, isCorrect: false, elapsedMs: 1800}),
+    'struck'
+  );
+});
+

@@ -1,5 +1,5 @@
 import React from 'react';
-import {BookOpen, Play} from 'lucide-react';
+import {BookOpen, CloudDownload, Play} from 'lucide-react';
 import {BG_SPLASH} from '../../assets/backgrounds';
 import {audioEngine} from '../../audio/AudioEngine';
 import type {AvatarConfig} from '../../types/game';
@@ -14,6 +14,7 @@ interface SplashScreenProps {
   seasonalTheme?: ActiveSeasonalTheme;
   onStartOrContinue: () => void;
   onOpenStory: () => void;
+  onOpenCloudRestore?: () => void;
 }
 
 const STARS = [
@@ -47,6 +48,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   seasonalTheme = 'default',
   onStartOrContinue,
   onOpenStory,
+  onOpenCloudRestore,
 }) => {
   const isNewYear = seasonalTheme === 'new_year';
   const handleMainAction = () => {
@@ -307,6 +309,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           >
             <BookOpen className="w-4 h-4 text-amber-300 shrink-0" />
             <span>Смотреть историю</span>
+          </button>
+        )}
+
+        {!isReturning && onOpenCloudRestore && (
+          <button
+            type="button"
+            data-testid="splash-cloud-restore-btn"
+            onClick={() => {
+              audioEngine.playSfx('tap');
+              onOpenCloudRestore();
+            }}
+            className="game-btn flex w-full items-center justify-center gap-1.5 rounded-2xl border border-indigo-300/25 bg-[#151238]/72 py-2 px-3 text-xs font-bold text-indigo-200/95 backdrop-blur-sm hover:bg-indigo-900/80 hover:text-white active:scale-[0.99] transition"
+          >
+            <CloudDownload className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span>Для родителей · Восстановить из облака</span>
           </button>
         )}
       </div>

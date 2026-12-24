@@ -96,13 +96,13 @@ export const BossDefenseOnboarding: React.FC<BossDefenseOnboardingProps> = ({
           <div className="flex items-start gap-2.5 rounded-2xl border border-rose-400/25 bg-rose-500/10 p-2.5">
             <span className="text-lg leading-none shrink-0">⚠️</span>
             <span>
-              <strong className="text-rose-200">Промах</strong> — босс подходит на <strong className="text-white">−1 шаг ближе</strong> к огню. На половине HP он входит в <strong className="text-rose-200">ЯРОСТЬ!</strong> (победа дарит ещё +2 💎).
+              <strong className="text-rose-200">Ярость и Рывок</strong> — на 50% HP босс ставит <strong className="text-sky-200">Щит Ярости (50 HP)</strong> и иногда готовит <strong className="text-amber-200">Рывок</strong> (ответь до 10 с — собьёшь!). На зоне <strong className="text-rose-200">🔥 У огня</strong> ошибка бьёт напрямую по ❤️!
             </span>
           </div>
           <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300/35 bg-amber-400/12 p-2.5">
             <Sparkles className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
             <span>
-              <strong className="text-amber-200">Супер-Удар</strong> — мощно отталкивает босса на <strong className="text-white">+2 шага вправо</strong> и даёт <strong className="text-sky-200">+1 <Shield className="inline w-3.5 h-3.5 -mt-0.5" /> щит</strong>!
+              <strong className="text-amber-200">Супер-Удар</strong> — мощно отталкивает босса на <strong className="text-white">+2 шага вправо</strong> и даёт <strong className="text-sky-200">+1 <Shield className="inline w-3.5 h-3.5 -mt-0.5" /> щит</strong> (макс. 3)!
             </span>
           </div>
         </div>

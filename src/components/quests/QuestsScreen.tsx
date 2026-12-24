@@ -1,9 +1,25 @@
-import React, {useState} from 'react';
-import {BookOpen, CheckCircle2, Flame, Gem, ScrollText, Sparkles, TreePine} from 'lucide-react';
+import React, {useEffect, useRef, useState} from 'react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Flame,
+  Gem,
+  PackageOpen,
+  ScrollText,
+  Sparkles,
+  TreePine,
+} from 'lucide-react';
 import {audioEngine} from '../../audio/AudioEngine';
-import {CAMPFIRE_CALENDAR} from '../../quests/questGenerator';
+import {
+  BOSS_WINS_FOR_KEY,
+  CHEST_COST,
+  rollLuckyChest,
+} from '../../data/wardrobeCatalog';
+import {CAMPFIRE_CALENDAR, getLocalDateKey} from '../../quests/questGenerator';
 import {STARTER_QUEST_REWARD, getEffectiveFtueStage} from '../../state/ftue';
-import type {PlayerState, QuestInstance} from '../../types/game';
+import type {ItemCategory, PlayerState, QuestInstance} from '../../types/game';
+import {LuckyChestModal, type ChestOpenMode, type LuckyChestReward} from './LuckyChestModal';
+import {getLuckyChestStatus} from './luckyChestLogic';
 
 interface QuestsScreenProps {
   state: PlayerState;
@@ -11,6 +27,8 @@ interface QuestsScreenProps {
   onClaimStarterQuest?: () => void;
   onClaimLoginDay: (day: number) => void;
   onOpenCollection: () => void;
+  onOpenChest: (reward: LuckyChestReward) => void;
+  onEquipItem: (category: ItemCategory, itemId: string) => void;
 }
 
 /**
@@ -37,8 +55,28 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
   onClaimStarterQuest,
   onClaimLoginDay,
   onOpenCollection,
+  onOpenChest,
+  onEquipItem,
 }) => {
   const [claimingIds, setClaimingIds] = useState<Set<string>>(() => new Set());
+  const [chestReward, setChestReward] = useState<LuckyChestReward | null>(null);
+  const [chestToast, setChestToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showChestToast = (msg: string) => {
+    setChestToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setChestToast(null);
+    }, 4200);
+  };
+
   const triggerClaimOnce = (key: string, fn: () => void) => {
     if (claimingIds.has(key)) return;
     setClaimingIds((prev) => new Set(prev).add(key));
@@ -56,18 +94,55 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
     !state.starterQuestClaimed &&
     (effectiveFtue === 'quests' || (state.stats?.expeditionsWon ?? 0) >= 1);
   const [questTab, setQuestTab] = useState<'today' | 'week' | 'calendar'>('today');
+  const todayKey = getLocalDateKey();
+  const chestStatus = getLuckyChestStatus(state, todayKey);
+
   const owlQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'owl'));
   const dailyQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'daily'));
   const weeklyQuests = sortQuestsForDisplay(state.quests.items.filter((q) => q.scope === 'weekly'));
 
   const owlHasReady = owlQuests.some((q) => !q.claimed && q.progress >= q.target);
   const dailyHasReady = dailyQuests.some((q) => !q.claimed && q.progress >= q.target);
-  const todayHasReady = owlHasReady || dailyHasReady;
+  const todayHasReady = owlHasReady || dailyHasReady || chestStatus.showRedDot;
   const weekHasReady = weeklyQuests.some((q) => !q.claimed && q.progress >= q.target);
   const calendarHasReady = CAMPFIRE_CALENDAR.some(
     (entry) =>
       entry.day <= state.quests.loginStreak && !state.quests.claimedLoginDays.includes(entry.day)
   );
+
+  const handleTriggerChest = (mode: ChestOpenMode) => {
+    if (chestReward) return;
+    if (mode === 'free' && !chestStatus.hasFreeDailyChest) return;
+    if (mode === 'key' && !chestStatus.hasLuckyKeyReady) return;
+    if (mode === 'diamonds') {
+      if (chestStatus.paidOpenedToday) {
+        audioEngine.playSfx('miss');
+        showChestToast(
+          'Платный сундук открывается 1 раз в день — следующий завтра или за 3 победы над боссом!'
+        );
+        return;
+      }
+      if (state.diamonds < CHEST_COST) {
+        audioEngine.playSfx('miss');
+        showChestToast(`Нужно ${CHEST_COST} 💎, чтобы открыть платный сундук.`);
+        return;
+      }
+    }
+
+    audioEngine.playSfx('chestCrack');
+    const rolled = rollLuckyChest(state.ownedItems, Math.random, {
+      nightsSurvived: state.nightsSurvived,
+      mode,
+    });
+    const reward: LuckyChestReward = {
+      mode,
+      item: rolled.item,
+      bonusDiamonds: rolled.bonusDiamonds,
+    };
+    setChestToast(null);
+    setChestReward(reward);
+    onOpenChest(reward);
+  };
 
   const renderQuestCard = (q: QuestInstance, accent: string) => {
     const ready = q.progress >= q.target && !q.claimed;
@@ -294,8 +369,134 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
       </section>
       )}
 
-      {/* Owl Special Quest & Daily Quests (ready-to-claim section promoted strictly to top) */}
+      {/* Lucky Chest + Owl Special Quest & Daily Quests */}
       {questTab === 'today' && (() => {
+        const luckyChestSection = (
+          <section
+            key="lucky-chest"
+            data-testid="lucky-chest-card"
+            className="rounded-3xl border border-amber-400/45 bg-gradient-to-br from-[#302159] via-[#221b4a] to-[#1a163d] p-4 shadow-xl space-y-3"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border ${
+                    chestStatus.showRedDot
+                      ? 'border-amber-300/75 bg-amber-400/25 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)]'
+                      : 'border-indigo-300/25 bg-indigo-900/60 text-indigo-200'
+                  }`}
+                >
+                  <PackageOpen className="w-6 h-6" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h2 className="font-display text-base font-black text-white leading-tight">
+                      Сундук Удачи
+                    </h2>
+                    {chestStatus.showRedDot && (
+                      <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div
+                    data-testid="boss-key-counter"
+                    className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-extrabold text-amber-200 tabular-nums"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <span>🔑</span>
+                      <span>
+                        {chestStatus.hasLuckyKeyReady
+                          ? `Ключ за боссов: ${
+                              chestStatus.luckyKeys > 0
+                                ? `готов (${chestStatus.totalReadyKeys} шт.)`
+                                : `${Math.min(BOSS_WINS_FOR_KEY, chestStatus.bossWinsTowardKey)} / ${BOSS_WINS_FOR_KEY}`
+                            }`
+                          : `Ключ за боссов: ${chestStatus.bossWinsTowardKey} / ${BOSS_WINS_FOR_KEY}`}
+                      </span>
+                    </span>
+                    {chestStatus.luckyKeys > 0 && (
+                      <span className="text-[11px] font-bold text-indigo-200/90">
+                        (до следующего: {chestStatus.bossWinsTowardKey} / {BOSS_WINS_FOR_KEY})
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-bold text-indigo-200/90">
+                    {chestStatus.hasFreeDailyChest
+                      ? '🎁 Сегодня доступен бесплатный сундук дня!'
+                      : chestStatus.paidOpenedToday
+                      ? 'Платный сундук открывается 1 раз в день'
+                      : 'Доступен 1 раз в день'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              {chestStatus.hasFreeDailyChest && (
+                  <button
+                  type="button"
+                  data-testid="chest-free-btn"
+                  onClick={() => handleTriggerChest('free')}
+                  className="game-btn btn-shimmer flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-4 py-2.5 text-xs sm:text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+                >
+                  <span>🎁 Открыть бесплатно!</span>
+                </button>
+              )}
+
+              {chestStatus.hasLuckyKeyReady && (
+                <button
+                  type="button"
+                  data-testid="chest-key-btn"
+                  onClick={() => handleTriggerChest('key')}
+                  className="game-btn flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-emerald-400 via-lime-300 to-amber-300 px-4 py-2.5 text-xs sm:text-sm font-black text-slate-950 shadow-lg hover:brightness-105 active:scale-95 transition"
+                >
+                  <span>
+                    🔑 Открыть за ключ!
+                    {chestStatus.totalReadyKeys > 1 ? ` (${chestStatus.totalReadyKeys})` : ''}
+                  </span>
+                </button>
+              )}
+
+              {!chestStatus.hasFreeDailyChest && !chestStatus.hasLuckyKeyReady && (
+                chestStatus.paidOpenedToday ? (
+                  <button
+                    type="button"
+                    data-testid="chest-diamond-locked-btn"
+                    aria-disabled="true"
+                    onClick={() => handleTriggerChest('diamonds')}
+                    className="game-btn flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-500/40 bg-slate-800/75 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-slate-300 hover:bg-slate-800 active:scale-[0.99] transition"
+                  >
+                    <span>🔒 Платный сундук: завтра</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="chest-diamond-btn"
+                    aria-disabled={state.diamonds < CHEST_COST}
+                    onClick={() => handleTriggerChest('diamonds')}
+                    className={`game-btn flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-black transition ${
+                      state.diamonds >= CHEST_COST
+                        ? 'bg-amber-400 text-slate-950 shadow-lg hover:bg-amber-300 active:scale-95'
+                        : 'border border-slate-500/40 bg-slate-800/70 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>Открыть за {CHEST_COST} 💎</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {chestToast && (
+              <div
+                data-testid="lucky-chest-toast"
+                role="status"
+                className="rounded-xl border border-amber-300/45 bg-indigo-950/95 px-3 py-2 text-center text-xs font-extrabold text-amber-100"
+              >
+                {chestToast}
+              </div>
+            )}
+          </section>
+        );
+
         const owlSection = (
           <section key="owl" className="space-y-2">
             <div className="flex items-center gap-2 px-1">
@@ -320,11 +521,13 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
         );
         return dailyHasReady && !owlHasReady ? (
           <>
+            {luckyChestSection}
             {dailySection}
             {owlSection}
           </>
         ) : (
           <>
+            {luckyChestSection}
             {owlSection}
             {dailySection}
           </>
@@ -342,6 +545,17 @@ export const QuestsScreen: React.FC<QuestsScreenProps> = ({
           {weeklyQuests.map((q) => renderQuestCard(q, '#38bdf8'))}
         </div>
       </section>
+      )}
+
+      {chestReward && (
+        <LuckyChestModal
+          reward={chestReward}
+          onEquipNow={(item) => {
+            onEquipItem(item.category, item.id);
+            setChestReward(null);
+          }}
+          onClose={() => setChestReward(null)}
+        />
       )}
     </div>
   );

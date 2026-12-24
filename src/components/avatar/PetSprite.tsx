@@ -1,9 +1,14 @@
 import React from 'react';
 import {getItemById} from '../../data/wardrobeCatalog';
 
-export const PetSprite: React.FC<{petId: string; className?: string}> = ({
+export const PetSprite: React.FC<{
+  petId: string;
+  className?: string;
+  santaHat?: boolean;
+}> = ({
   petId,
   className = 'w-12 h-12',
+  santaHat = false,
 }) => {
   const item = getItemById(petId);
   const species = item?.variant || 'fawn';
@@ -300,13 +305,27 @@ export const PetSprite: React.FC<{petId: string; className?: string}> = ({
         </g>
       )}
 
-      {hasCrown && (
+      {hasCrown && !santaHat && (
         <polygon
           points="24,12 27,4 32,10 37,4 40,12"
           fill="#fde047"
           stroke="#92400e"
           strokeWidth="1.5"
         />
+      )}
+
+      {santaHat && (
+        <g data-testid="pet-santa-hat" transform="translate(17, -4) scale(0.92)">
+          <path
+            d="M5 20 Q12 4 24 6 Q28 7 30 12 Q24 12 20 20 Z"
+            fill="#e11d48"
+            stroke="#881337"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <rect x="4" y="18" width="22" height="6" rx="3" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+          <circle cx="30" cy="13" r="3.6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1" />
+        </g>
       )}
     </svg>
   );
