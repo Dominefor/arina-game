@@ -14,7 +14,6 @@ import {
   Sparkles,
   Sun,
   Wand2,
-  Zap,
 } from 'lucide-react';
 import {BG_WARDROBE} from '../../assets/backgrounds';
 import {audioEngine} from '../../audio/AudioEngine';
@@ -141,6 +140,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
     [previewLook, state.ownedItems]
   );
   const isTryingOn = unownedPreview.allUnowned.length > 0;
+  const showPetOnPortrait =
+    activeCategory === 'pet' || unownedPreview.allUnowned.some((it) => it.category === 'pet');
   const canAffordAllPreview =
     unownedPreview.purchasable.length > 0 && state.diamonds >= unownedPreview.totalPrice;
 
@@ -491,20 +492,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
 
               <div className="w-full flex-1 flex flex-col justify-between gap-1.5">
                 <div>
-                  <div className="flex items-center justify-between gap-1">
-                    <div className={`text-[10px] font-bold ${RARITY_STYLES[item.rarity]}`}>
-                      {RARITY_LABELS[item.rarity]}
-                    </div>
-                    {(item.petBonus || item.weaponBonus) && (
-                      <span
-                        data-testid={`wardrobe-perk-badge-${item.id}`}
-                        title={item.petBonus || item.weaponBonus}
-                        className="inline-flex items-center gap-0.5 rounded-md border border-amber-300/45 bg-amber-400/20 px-1 py-0.2 text-[9px] font-black text-amber-200"
-                      >
-                        <Zap className="w-2.5 h-2.5" />
-                        <span>Бонус</span>
-                      </span>
-                    )}
+                  <div className={`text-[10px] font-bold ${RARITY_STYLES[item.rarity]}`}>
+                    {RARITY_LABELS[item.rarity]}
                   </div>
                   <div className="text-[13px] font-extrabold text-white leading-tight mt-0.5">
                     {item.name}
@@ -585,7 +574,9 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
       >
         <div className="flex items-center gap-2.5">
           <div
-            className={`relative shrink-0 rounded-2xl border px-1 pt-2.5 pb-6 shadow-inner ${
+            className={`relative shrink-0 rounded-2xl border pt-2.5 pb-6 shadow-inner transition-all ${
+              showPetOnPortrait ? 'pl-8 pr-1.5' : 'px-1.5'
+            } ${
               isTryingOn
                 ? 'border-pink-400/75 bg-gradient-to-b from-[#3d1e5b] to-[#1a1338]'
                 : 'border-indigo-300/30 bg-gradient-to-b from-[#2c2564] to-[#171436]'
@@ -615,7 +606,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 <ArinaAvatar
                   avatar={previewLook}
                   className="w-20 h-[82px]"
-                  showPet
+                  showPet={showPetOnPortrait}
+                  petClassName="absolute -left-7 bottom-0.5 w-10 h-10"
                   view={avatarView}
                 />
               </div>
@@ -671,25 +663,26 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1">
+            <div className="space-y-0.5 pt-0.5">
               {previewPet?.petBonus && (
-                <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-400/15 border border-amber-400/30 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200 max-w-full">
-                  <PawPrint className="w-2.5 h-2.5 text-amber-200 shrink-0" />
-                  <span className="truncate">{previewPet.petBonus}</span>
-                </span>
+                <p className="flex items-start gap-1 text-[10px] font-semibold text-amber-200/90 leading-tight">
+                  <PawPrint className="w-3 h-3 text-amber-300 shrink-0 mt-[1px]" />
+                  <span className="line-clamp-1">{previewPet.petBonus}</span>
+                </p>
               )}
-              {previewWeapon?.weaponBonus && (
-                <span
+              {previewWeapon && (
+                <p
                   data-testid="wardrobe-weapon-perk-mobile"
-                  className="rounded-md bg-sky-400/15 border border-sky-400/30 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-200 truncate max-w-full"
+                  className="flex items-center gap-1 text-[10px] font-semibold text-sky-200/90 leading-tight"
                 >
-                  ⚔️ {previewWeapon.name}
-                </span>
+                  <Wand2 className="w-3 h-3 text-sky-300 shrink-0" />
+                  <span className="truncate">{previewWeapon.name}</span>
+                </p>
               )}
             </div>
 
             {onApplyPresetLook && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
                   data-testid="wardrobe-classic-arina-btn"
@@ -699,7 +692,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     setPreviewLook((prev) => ({...prev, ...CLASSIC_ARINA_LOOK}));
                     triggerCelebration('Мой классический образ надет!');
                   }}
-                  className="game-btn inline-flex items-center gap-1 rounded-xl border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
+                  className="game-btn inline-flex items-center gap-1 rounded-xl border border-amber-300/60 border-b-2 border-b-amber-600/80 bg-gradient-to-b from-amber-300/95 to-amber-500/90 px-2.5 py-1 text-[10.5px] font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
                 >
                   <Sparkles className="w-3 h-3 shrink-0" />
                   <span>Классика</span>
@@ -708,7 +701,7 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                   type="button"
                   data-testid="wardrobe-random-mix-btn"
                   onClick={handleRandomOwnedMix}
-                  className="game-btn inline-flex items-center gap-1 rounded-xl border border-sky-300/45 bg-sky-400/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-100 hover:bg-sky-400/25 transition"
+                  className="game-btn inline-flex items-center gap-1 rounded-xl border border-sky-300/60 border-b-2 border-b-indigo-700/85 bg-gradient-to-b from-sky-400/95 to-indigo-500/90 px-2.5 py-1 text-[10.5px] font-black text-white shadow-md hover:brightness-105 active:scale-95 transition"
                 >
                   <span>🎲 Микс</span>
                 </button>
@@ -801,7 +794,8 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                 <ArinaAvatar
                   avatar={previewLook}
                   className="w-40 h-44"
-                  showPet
+                  showPet={showPetOnPortrait}
+                  petClassName="absolute -left-11 bottom-1 w-14 h-14"
                   view={avatarView}
                 />
               </div>
@@ -816,25 +810,29 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
               <span className="text-amber-300 font-bold">{previewPet?.name}</span>
             </div>
 
-            <div className="relative z-10 mt-2 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="relative z-10 mt-2 w-full flex flex-col items-center gap-1 text-center">
               {previewPet?.petBonus && (
-                <div className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 text-center">
-                  <PawPrint className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-200/95">
+                  <PawPrint className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>{previewPet.petBonus}</span>
-                </div>
+                </p>
               )}
-              {previewWeapon?.weaponBonus && (
-                <div
+              {previewWeapon && (
+                <p
                   data-testid="wardrobe-weapon-perk"
-                  className="rounded-xl bg-sky-400/10 border border-sky-400/30 px-2.5 py-1.5 text-[11px] font-bold text-sky-200 text-center"
+                  className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold text-sky-200/95"
                 >
-                  ⚔️ {previewWeapon.name}: {previewWeapon.weaponBonus}
-                </div>
+                  <Wand2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                  <span>
+                    {previewWeapon.name}
+                    {previewWeapon.weaponBonus ? `: ${previewWeapon.weaponBonus}` : ''}
+                  </span>
+                </p>
               )}
             </div>
 
             {onApplyPresetLook && (
-              <div className="relative z-10 mt-2.5 flex flex-wrap justify-center gap-2">
+              <div className="relative z-10 mt-3.5 flex flex-wrap justify-center gap-2.5">
                 <button
                   type="button"
                   data-testid="wardrobe-classic-arina-btn-desktop"
@@ -844,16 +842,16 @@ export const WardrobeScreen: React.FC<WardrobeScreenProps> = ({
                     setPreviewLook((prev) => ({...prev, ...CLASSIC_ARINA_LOOK}));
                     triggerCelebration('Мой классический образ надет!');
                   }}
-                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/45 bg-amber-400/15 px-3.5 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/25 transition"
+                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/60 border-b-2 border-b-amber-600/80 bg-gradient-to-b from-amber-300/95 to-amber-500/90 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-md hover:brightness-105 active:scale-95 transition"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Мой образ (Классика)</span>
+                  <span>Классика</span>
                 </button>
                 <button
                   type="button"
                   data-testid="wardrobe-random-mix-btn-desktop"
                   onClick={handleRandomOwnedMix}
-                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-sky-300/45 bg-sky-400/15 px-3.5 py-1.5 text-xs font-extrabold text-sky-100 hover:bg-sky-400/25 transition"
+                  className="game-btn inline-flex items-center gap-1.5 rounded-2xl border border-sky-300/60 border-b-2 border-b-indigo-700/85 bg-gradient-to-b from-sky-400/95 to-indigo-500/90 px-3.5 py-1.5 text-xs font-black text-white shadow-md hover:brightness-105 active:scale-95 transition"
                 >
                   <span>🎲 Микс образа</span>
                 </button>
